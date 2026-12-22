@@ -1180,10 +1180,7 @@ class ExperimentBulkAssessmentDataView(LoginRequiredMixin, View):
             # fetch needs the full form -- no skip_form_json=True shortcut here.
             if visits_missing_case_info:
                 try:
-                    backfill_visits = data_access.pipeline.fetch_raw_visits(
-                        opportunity_id=opportunity_id,
-                        filter_visit_ids=visits_missing_case_info,
-                    )
+                    backfill_visits = data_access.pipeline.visits_for_display(opportunity_id, visits_missing_case_info)
                     # RawVisitCache.visit_id is a CharField, so keys here are strings — normalize
                     # to str on both sides since assessment["visit_id"] is stored as an int.
                     case_info_by_visit = {}
@@ -1212,10 +1209,8 @@ class ExperimentBulkAssessmentDataView(LoginRequiredMixin, View):
             link_ids_by_visit: dict[str, tuple[str | None, str | None]] = {}
             if visit_ids_for_links:
                 try:
-                    link_visits = data_access.pipeline.fetch_raw_visits(
-                        opportunity_id=opportunity_id,
-                        skip_form_json=True,
-                        filter_visit_ids=visit_ids_for_links,
+                    link_visits = data_access.pipeline.visits_for_display(
+                        opportunity_id, visit_ids_for_links, skip_form_json=True
                     )
                     # RawVisitCache.visit_id is a CharField, so keys here are strings — normalize
                     # to str on both sides since assessment["visit_id"] is stored as an int.

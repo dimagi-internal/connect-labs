@@ -831,6 +831,26 @@ class SQLBackend:
             polled = True
             time.sleep(COLD_SLOT_PEER_POLL_SECONDS)
 
+    def stored_visits_by_id(
+        self, opportunity_id: int, visit_ids: set[int], skip_form_json: bool = False
+    ) -> list[dict] | None:
+        """These visits as the shared slot last stored them, expired or not. Never fetches, never waits.
+
+        For a page that only labels visits it already holds (names, link ids), where a copy an hour
+        old is as good as a new one and re-reading a whole opportunity is not. A visit the slot does
+        not hold is left out. None means the slot has no whole copy at all, so the caller can decide
+        whether a fetch is worth it.
+        """
+        cache_manager = SQLCacheManager(opportunity_id)
+        rows = cache_manager.get_stored_visits_queryset().filter(visit_id__in={str(v) for v in visit_ids})
+        if skip_form_json:
+            rows = rows.defer("form_json")
+        found = [_model_to_visit_dict(row, skip_form_json=skip_form_json) for row in rows.iterator()]
+        # Counted after the read: a copy purged or replaced in between must not pass for "none of these exist".
+        if not found and not cache_manager.whole_raw_visit_count(ignore_ttl=True):
+            return None
+        return found
+
     def _fetch_raw_visits_uncached(
         self,
         opportunity_id: int,

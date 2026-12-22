@@ -235,8 +235,8 @@ def test_assessment_case_info_backfills_for_legacy_sessions(labs_client, monkeyp
     session = _make_session(username)  # no case info on the stored image
 
     class FakePipeline:
-        def fetch_raw_visits(self, opportunity_id, filter_visit_ids, skip_form_json=False):
-            assert 111 in filter_visit_ids
+        def visits_for_display(self, opportunity_id, visit_ids, skip_form_json=False):
+            assert 111 in visit_ids
             assert skip_form_json is False
             return [
                 {
