@@ -45,7 +45,6 @@ skip_glob = ["**/migrations/*.py"]
 [tool.pylint.MASTER]
 load-plugins = [
     "pylint_django",
-    "pylint_celery",
 ]
 django-settings-module = "config.settings.local"
 
