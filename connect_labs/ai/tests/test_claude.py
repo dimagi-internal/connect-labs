@@ -23,9 +23,23 @@ def env_key(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_with_nothing_saved_the_environments_key_is_used(env_key):
-    assert claude.client().api_key == "sk-ant-env"
-    assert claude.model(NAME) == NAME
+def test_with_nothing_saved_a_claude_call_fails_whatever_the_environment_holds(env_key):
+    for call in (claude.api_key, claude.client, lambda: claude.model(NAME)):
+        with pytest.raises(claude.NoClaudeKey, match="Labs Admin"):
+            call()
+    assert claude.model("openai:gpt-4o") == "openai:gpt-4o"  # needs no Claude key
+
+
+@pytest.mark.django_db
+def test_the_chat_says_there_is_no_key():
+    from connect_labs.ai.views import AIStreamView
+
+    args = dict.fromkeys(
+        ["current_definition", "current_render_code", "user", "access_token", "program_id"]
+        + ["definition_id", "opportunity_id"]
+    )
+    [event] = AIStreamView()._run_streaming_agent(agent_type="workflow", prompt="hi", model=NAME, **args)
+    assert "No Claude API key is set" in event
 
 
 @pytest.mark.django_db
@@ -39,21 +53,21 @@ def test_a_saved_key_reaches_both_kinds_of_call(env_key):
 
 
 @pytest.mark.django_db
-def test_a_pool_thread_is_left_with_no_open_connection(env_key):
+def test_a_pool_thread_is_left_with_no_open_connection():
     from concurrent.futures import ThreadPoolExecutor
 
     from django.db import connection
 
     with ThreadPoolExecutor(1) as pool:
-        assert pool.submit(claude.api_key).result().source == claude.ENV
+        assert isinstance(pool.submit(claude.api_key).exception(), claude.NoClaudeKey)
         assert pool.submit(lambda: connection.connection).result() is None
     assert connection.connection is not None  # one that was already open is left alone
 
 
 @pytest.mark.django_db
-def test_neither_the_key_nor_the_model_prints_it():
+def test_neither_the_row_nor_the_model_prints_it():
     ClaudeAPIKey.objects.create(pk=1, key=SAVED)
-    assert SAVED not in f"{claude.api_key()!r} {claude.api_key()} {claude.model(NAME)!r} {ClaudeAPIKey.load()!r}"
+    assert SAVED not in f"{claude.model(NAME)!r} {ClaudeAPIKey.load()!r}"
 
 
 @pytest.mark.django_db
@@ -108,7 +122,7 @@ def test_check_reads_anthropics_answer(monkeypatch, status, verdict):
 
 
 def test_nothing_builds_its_own_anthropic_client():
-    """A call that does would keep the environment's key after an admin replaced it."""
+    """A call that does would miss the key saved at Labs Admin."""
     root = Path(connect_labs.__file__).parent
     own = re.compile(r"\b(Async)?Anthropic(Provider|Model)?\(|ANTHROPIC_API_KEY[\"']")
     found = [

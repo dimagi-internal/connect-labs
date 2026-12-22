@@ -11,8 +11,14 @@ import pytest
 
 from connect_labs.labs.ai_review_agents.agents.ors_pack_check import ORSPackCheckAgent
 from connect_labs.labs.ai_review_agents.types import ReviewContext
+from connect_labs.labs.models import ClaudeAPIKey
 
-pytestmark = pytest.mark.django_db  # the agent asks `ai.claude` for the API key
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def claude_key(db):
+    ClaudeAPIKey.objects.create(pk=1, key="sk-ant-invented")
 
 
 def _mock_response(text: str):

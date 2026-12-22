@@ -86,12 +86,8 @@ Saves to `~/.commcare-connect/commcare_token.json`. Needs `COMMCARE_OAUTH_CLIENT
 
 ### AI Integrations
 
-Add API keys to your `.env` file:
-
-```
-OPENAI_API_KEY=sk...
-ANTHROPIC_API_KEY=sk-ant-...
-```
+Add the OpenAI key to your `.env` file (`OPENAI_API_KEY=sk...`). Save a Claude key at Labs Admin › Claude API Key
+(`/labs/admin/claude-key/`), on your machine as on AWS: `ANTHROPIC_API_KEY` is not read.
 
 ## Retained Non-Labs Apps
 

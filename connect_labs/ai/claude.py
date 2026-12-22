@@ -1,12 +1,11 @@
 """The Claude API key labs calls Anthropic with: the one place it is read.
 
-Labs Admin › Claude API key (`labs.models.ClaudeAPIKey`, one row) wins when it holds a key;
-otherwise the `ANTHROPIC_API_KEY` environment variable (Secrets Manager on AWS), so dev, tests
-and CI keep working with nothing saved.
+It is the one saved at Labs Admin › Claude API key (`labs.models.ClaudeAPIKey`, one row), on a
+laptop as on AWS. There is no fallback: with none saved, a Claude call raises `NoClaudeKey`. In
+particular `ANTHROPIC_API_KEY` is ignored, though the SDK and pydantic-ai would both read it.
 
 Every Claude call goes through `client()` (the plain SDK) or `model()` (pydantic-ai), which
-`ai/tests/test_claude.py` enforces: a call that builds its own client would keep using the
-environment's key after an admin replaced it.
+`ai/tests/test_claude.py` enforces.
 
 Read from the database on every use (one primary-key read), never cached: a save at Labs Admin
 is in force at once on the web and worker tiers. That makes both functions synchronous database
@@ -18,7 +17,6 @@ The key never goes into a log line, an exception message or a page.
 from __future__ import annotations
 
 import logging
-import os
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
@@ -27,23 +25,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DB = "db"
-ENV = "env"
-NONE = "none"
-
 PREFIX = "anthropic:"
 
 
-class Key(NamedTuple):
-    value: str
-    source: str  # DB | ENV | NONE
+class NoClaudeKey(RuntimeError):
+    """No usable Claude API key is saved."""
 
-    def __repr__(self) -> str:  # never the key, even in a traceback's locals
-        return f"Key({'<set>' if self.value else '<empty>'}, source={self.source!r})"
+    def __init__(self):
+        super().__init__("No Claude API key is set. Dimagi staff can set one at Labs Admin > Claude API key.")
 
 
-def api_key() -> Key:
-    """The key in force: Labs Admin's when one is saved, else the environment's, else empty."""
+def api_key() -> str:
+    """The saved key. Raises `NoClaudeKey` when there is none, or it cannot be decrypted."""
     from django.db import connection
 
     from connect_labs.labs.models import ClaudeAPIKey
@@ -55,23 +48,21 @@ def api_key() -> Key:
     try:
         row = ClaudeAPIKey.load()
     except EncryptionKeyError:
-        logger.error("claude: the saved API key cannot be decrypted; falling back to the environment's")
+        logger.error("claude: the saved API key cannot be decrypted")
         row = None
     finally:
         if opened_here:
             connection.close()
-    if row and row.key:
-        return Key(row.key, DB)
-    value = os.environ.get("ANTHROPIC_API_KEY", "")
-    return Key(value, ENV if value else NONE)
+    if row is None or not row.key:
+        raise NoClaudeKey
+    return row.key
 
 
 def client() -> anthropic.Anthropic:
     """An Anthropic SDK client on the key in force."""
     import anthropic
 
-    # `or None` leaves the SDK its own "no key" error.
-    return anthropic.Anthropic(api_key=api_key().value or None)
+    return anthropic.Anthropic(api_key=api_key())
 
 
 def model(name: str) -> Model | str:
@@ -81,14 +72,10 @@ def model(name: str) -> Model | str:
     """
     if not name.startswith(PREFIX):
         return name
-    key = api_key()
-    if key.source != DB:
-        return name  # pydantic-ai reads the environment itself
-
     from pydantic_ai.models.anthropic import AnthropicModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
 
-    return AnthropicModel(name.removeprefix(PREFIX), provider=AnthropicProvider(api_key=key.value))
+    return AnthropicModel(name.removeprefix(PREFIX), provider=AnthropicProvider(api_key=api_key()))
 
 
 #: What `check` can say about a key.

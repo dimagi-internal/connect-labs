@@ -15,7 +15,7 @@ API Details:
   `anthropic` SDK (same package already used by automation/update_docs.py and
   automation/regenerate_confluence.py) -- no pydantic-ai, no streaming.
 - Auth: `connect_labs.ai.claude`, the key every Claude call in labs uses (set at
-  Labs Admin > Claude API key, else ANTHROPIC_API_KEY).
+  Labs Admin > Claude API key).
 """
 
 import base64

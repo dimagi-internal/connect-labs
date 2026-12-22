@@ -227,10 +227,6 @@
           "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-openai-api-key-tjvcF2"
         },
         {
-          "name": "ANTHROPIC_API_KEY",
-          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-anthropic-api-key-kly6rK"
-        },
-        {
           "name": "COMMCARE_OAUTH_CLIENT_ID",
           "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-commcare-oauth-client-id-JKsDA0"
         },
