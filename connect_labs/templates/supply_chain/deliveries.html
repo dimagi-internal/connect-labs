@@ -1,0 +1,99 @@
+{% extends 'supply_chain/base.html' %}
+{% load supply_chain_extras %}
+
+{% comment %}
+Deliveries: supplier to store, then store to each partner's store, one card per trip with its photos.
+The arranging is in supply_chain/deliveries.py. The layout is plain CSS here, so nothing waits on the
+stylesheet being rebuilt.
+{% endcomment %}
+
+{% block supply_content %}
+{% if not has_program_context %}
+  <div class="rounded-lg border border-amber-200 bg-amber-50 p-4"><h3 class="text-lg font-semibold text-blue-900">No program selected</h3></div>
+{% else %}
+<style>
+  .dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1rem; margin-bottom: 1.75rem; }
+  .dl-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e4e3ea; border-radius: 0.75rem; background: #fff; box-shadow: 0 1px 2px rgb(22 0 109 / 0.05); }
+  .dl-photos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; background: #e4e3ea; }
+  .dl-photos figure { position: relative; margin: 0; }
+  .dl-photos img { display: block; width: 100%; height: 11rem; object-fit: cover; background: #f3f3f7; }
+  .dl-photos figcaption { position: absolute; inset: auto 0 0 0; padding: 0.3rem 0.5rem; background: rgb(22 0 60 / 0.72); color: #fff; font-size: 0.75rem; line-height: 1.2; }
+  .dl-none { display: flex; align-items: center; justify-content: center; height: 4.5rem; background: #f7f7fb; color: #5b6072; font-size: 0.8125rem; }
+  .dl-body { display: flex; flex: 1; flex-direction: column; gap: 0.6rem; padding: 0.9rem 1rem 1rem; }
+  .dl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+  .dl-who { font-size: 1rem; font-weight: 600; color: #16006d; }
+  .dl-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; padding: 0.5rem 0; border-block: 1px solid #efeef5; }
+  .dl-steps dt { font-size: 0.75rem; color: #5b6072; } .dl-steps dd { margin: 0; font-size: 0.875rem; font-weight: 600; color: #1f2333; }
+  .dl-lines { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.875rem; }
+  .dl-lines li { display: flex; justify-content: space-between; gap: 0.75rem; }
+</style>
+<div class="mb-4">
+  <h2 class="text-xl font-semibold text-brand-deep-purple">Deliveries</h2>
+  <p class="mt-0.5 text-sm text-gray-600">Each trip from the supplier to the store, and from the store to each local partner (LLO).</p>
+</div>
+
+<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5" data-testid="delivery-roll-up">
+  <div class="stat-tile"><div class="stat-tile-label">Arrived</div><div class="stat-tile-value">{{ roll.arrived }}</div></div>
+  <div class="stat-tile"><div class="stat-tile-label">On the way</div><div class="stat-tile-value">{{ roll.on_the_way }}</div></div>
+  <div class="stat-tile"><div class="stat-tile-label">Late</div><div class="stat-tile-value">{{ roll.late }}</div></div>
+  <div class="stat-tile"><div class="stat-tile-label">Arrived short or damaged</div><div class="stat-tile-value">{{ roll.short }}</div></div>
+  <div class="stat-tile"><div class="stat-tile-label">Photos</div><div class="stat-tile-value">{{ roll.photos }}</div></div>
+</div>
+
+<h3 class="mb-2 text-sm font-semibold text-gray-900">1. From the supplier to the store</h3>
+{% if supplier_legs %}
+<div class="dl-grid" data-testid="supplier-legs">
+  {% for leg in supplier_legs %}
+  <article class="dl-card" data-testid="supplier-leg">
+    {% include "supply_chain/_delivery_photos.html" %}
+    <div class="dl-body">
+      <div class="dl-head">
+        <div><div class="dl-who">{{ leg.supplier|default:"Supplier" }}</div><div class="text-xs text-gray-600">{% if leg.to %}to {{ leg.to }}{% endif %}</div></div>
+        {% include "supply_chain/_delivery_status.html" %}
+      </div>
+      {% include "supply_chain/_delivery_steps.html" %}
+      <ul class="dl-lines">
+        {% for line in leg.lines %}<li><span class="text-gray-700">{{ line.product|short_product }}</span><span class="font-medium tabular-nums">{{ line.quantity|qty:line.unit }}</span></li>{% endfor %}
+        {% for line in leg.refused %}<li class="text-amber-800" data-testid="refused"><span>Refused{% if line.reason %}: {{ line.reason }}{% endif %}</span><span class="tabular-nums whitespace-nowrap">{{ line.quantity|qty:line.unit }}</span></li>{% endfor %}
+      </ul>
+      <div class="mt-auto flex flex-wrap gap-4 text-sm">
+        <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:shipment_detail' leg.id %}">Shipment {{ leg.reference }}</a>
+        {% if not supply_as_of %}<a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:shipment_document_attach' leg.id %}?kind=photo">Add a photo</a>{% endif %}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="mb-6 rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">No supplier has sent anything yet.</p>
+{% endif %}
+
+<h3 class="mb-2 text-sm font-semibold text-gray-900">2. From the store to each partner</h3>
+{% if partner_legs %}
+<div class="dl-grid" data-testid="partner-legs">
+  {% for leg in partner_legs %}
+  <article class="dl-card" data-testid="partner-leg">
+    {% include "supply_chain/_delivery_photos.html" %}
+    <div class="dl-body">
+      <div class="dl-head">
+        <div><div class="dl-who">{{ leg.partner|default:leg.to }}</div><div class="text-xs text-gray-600">{{ leg.from }} to {{ leg.to }}</div></div>
+        {% include "supply_chain/_delivery_status.html" %}
+      </div>
+      {% include "supply_chain/_delivery_steps.html" %}
+      <ul class="dl-lines">
+        {% for line in leg.lines %}<li><span class="text-gray-700">{{ line.product|short_product }}</span><span class="font-medium tabular-nums whitespace-nowrap">{% if line.received is not None %}{{ line.received|qty:line.unit }}{% else %}{{ line.quantity|qty:line.unit }}{% endif %}</span></li>
+        {% if line.short %}<li class="text-amber-800" data-testid="short"><span>Missing on arrival</span><span class="tabular-nums">{{ line.short|qty:line.unit }}</span></li>{% endif %}{% endfor %}
+      </ul>
+      {% if not supply_as_of %}<div class="mt-auto flex flex-wrap gap-4 text-sm">
+        {% if not leg.arrived %}<a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:consignment_receive' leg.id %}">Record that it arrived</a>{% endif %}
+        <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:consignment_photo' leg.id %}">Add a photo</a>
+      </div>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="mb-6 rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">Nothing has been sent to a partner yet.{% if not supply_as_of %} <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:consignment_dispatch' %}">Send stock</a>{% endif %}</p>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -325,6 +325,8 @@ DOCUMENT_LINKS = (
     "stock_count",
     # a photo or a screenshot of the message that shows stock missing, taken or damaged
     "stock_issue",
+    # a photo of the cartons as they left or arrived, or the note signed for them
+    "consignment",
     "supply_point",
     # the organisations and things themselves: a certification, a spec sheet, a
     # photograph of the product

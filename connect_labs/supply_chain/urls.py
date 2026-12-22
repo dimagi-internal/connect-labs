@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path, re_path
 from django.views.generic import RedirectView
 
-from connect_labs.supply_chain import api_views, cells, llo_views, start_here, views
+from connect_labs.supply_chain import api_views, cells, delivery_views, llo_views, start_here, views
 from connect_labs.supply_chain.alerts import views as alert_views
 from connect_labs.supply_chain.distribution import views as distribution_views
 from connect_labs.supply_chain.fulfilment import views as fulfilment_views
@@ -137,6 +137,13 @@ urlpatterns = [
     path("stock-by-llo/<int:org_id>/", llo_views.LLOStockView.as_view(), name="llo_stock"),
     path("this-week/", llo_views.ThisWeekView.as_view(), name="this_week"),
     path("this-week/<int:org_id>/", llo_views.LLOWeekView.as_view(), name="llo_week"),
+    # Every delivery on one page: supplier to store, then store to each partner, with its photos.
+    path("deliveries/", delivery_views.DeliveriesView.as_view(), name="deliveries"),
+    path(
+        "deliveries/<int:consignment_id>/photo/",
+        delivery_views.ConsignmentPhotoView.as_view(),
+        name="consignment_photo",
+    ),
     path("purchases/", purchase_views.PurchasesView.as_view(), name="purchases"),
     path("purchases/<int:tender_id>/", purchase_views.PurchaseView.as_view(), name="purchase"),
     path(
