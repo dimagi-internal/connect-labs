@@ -525,6 +525,9 @@ class SolicitationResponse(models.Model):
     MATCH_EMAIL = "email"
     MATCH_NAME = "name"
     MATCH_HUMAN = "human"
+    # Put with its organisation by `marketplace.separate`, when one name turned out to
+    # be two organisations. An import keeps it: name and email would undo it.
+    MATCH_SEPARATED = "separated"
     # Not an absence but a decision: some submissions are not organisations at
     # all, and without a way to say so they sit in the review queue for ever,
     # indistinguishable from work nobody has got to yet.
@@ -534,6 +537,7 @@ class SolicitationResponse(models.Model):
         (MATCH_EMAIL, "matched on a contact email"),
         (MATCH_NAME, "matched on organisation name"),
         (MATCH_HUMAN, "attributed by a person"),
+        (MATCH_SEPARATED, "told apart from an organisation of the same name by a person"),
         (MATCH_NOT_LLO, "not an organisation — dismissed by a person"),
     ]
     match_state = models.CharField(max_length=12, choices=MATCH_STATES, default=MATCH_UNMATCHED)

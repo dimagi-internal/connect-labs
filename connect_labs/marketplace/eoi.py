@@ -18,7 +18,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from connect_labs.marketplace import responses as response_reader
-from connect_labs.marketplace.matching import match_submission, normalise
+from connect_labs.marketplace.matching import match_submission, names_agree, normalise
 from connect_labs.solicitations.answers import typed_answers
 from connect_labs.solicitations.local_models import (
     ACCESS_DENIED,
@@ -306,6 +306,30 @@ def apply_form_structure(round_: Solicitation, fetch=None) -> dict:
     return result
 
 
+def _keeps_its_organisation(stored, sub, state: str) -> bool:
+    """Whether this answer stays with the organisation it already has, whatever it matched now.
+
+    * A person told its organisation apart from one of the same name
+      (`marketplace.separate`). Only a verdict on the sheet outranks that.
+    * It gives its organisation's exact name, and that name stopped matching
+      because another organisation was filed under it since. A name that is
+      ambiguous today does not undo what was certain before.
+
+    Neither holds when the row now carries another applicant's name: a sheet
+    row that was sorted or deleted is somebody else's answer.
+    """
+    if stored is None or stored.llo_entity is None:
+        return False
+    if stored.match_state == SolicitationResponse.MATCH_SEPARATED:
+        verdicts = (SolicitationResponse.MATCH_HUMAN, SolicitationResponse.MATCH_NOT_LLO)
+        return state not in verdicts and names_agree(sub.org_name, stored.org_name)
+    return (
+        state == SolicitationResponse.MATCH_UNMATCHED
+        and stored.match_state == SolicitationResponse.MATCH_NAME
+        and sub.org_name.strip().lower() == stored.llo_entity.name.strip().lower()
+    )
+
+
 def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None) -> dict:
     """Store one round's submissions, matched to organisations where certain.
 
@@ -371,7 +395,8 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
     # than guessed at -- the same rule the rest of the matcher follows.
     resolved_verdicts = {}
     for key, (name, verdict, why) in (human_verdicts or {}).items():
-        org = LabsOrg.objects.real().filter(name=name).first() if name else None
+        # The first filed, when two share the name: always the same one.
+        org = LabsOrg.objects.real().filter(name=name).order_by("pk").first() if name else None
         if name and org is None:
             continue
         resolved_verdicts[key] = (org, verdict, why)
@@ -384,6 +409,9 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
             for q in questions
         ]
         stats["structure"] = apply_form_structure(round_, read_form)
+        stored = {
+            (r.source_form, r.source_row): r for r in round_.responses.select_related("llo_entity").defer("responses")
+        }
 
         for sub in submissions:
             # The key a human verdict is filed under: the form's own Slug,
@@ -396,6 +424,9 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
                 human=resolved_verdicts,
                 by_earlier_email=by_earlier_email,
             )
+            before = stored.get((sub.form_key, sub.source_row))
+            if _keeps_its_organisation(before, sub, state):
+                org, state, basis = before.llo_entity, before.match_state, before.match_basis
             SolicitationResponse.objects.update_or_create(
                 solicitation=round_,
                 source_form=sub.form_key,

@@ -39,7 +39,7 @@ one announcement: an announcement that ran two forms is two rows.
 verbatim, keyed by question id (from the sheet header, via
 `marketplace/responses.build_questions`). `llo_entity` is a real FK to the
 matched `LabsOrg`, with `match_state` (`unmatched`, `email`, `name`, `human`,
-`not_an_llo`) and `match_basis`. `source_row` and `source_url` point back at the
+`separated`, `not_an_llo`) and `match_basis`. `source_row` and `source_url` point back at the
 sheet row. The pair (`solicitation`, `source_row`) is unique, so a re-import
 updates the same row and does not duplicate it.
 
@@ -192,6 +192,28 @@ firm's behalf).
    unreadable. Unmatched submissions
    wait for a person's verdict on the `EOI Response Mapping` tab (`/labs/marketplace/unmatched/`).
 5. Set the criteria (below) before reviewing.
+
+### One name, two organisations
+
+Matching is by name and email, so two organisations with one name in two countries
+can land on one record. Labs never splits them from an answer: the form asks where an
+applicant works, not where it is based. Where a caller does know the home country (a
+supplier's), a namesake known to be based elsewhere gets its own record,
+"<name> (<country>)" (`identity._slot_for`).
+
+Suspected cases are listed on `/labs/marketplace/unmatched/` and, a run later, on the
+`Labs Findings` tab (`quality.same_name_two_countries`). To separate a pair, a Dimagi
+member or platform support:
+
+1. Calls `marketplace_org_separate` with `org_slug`, the other organisation's
+   `response_ids`, its `country` and `why`. It is a dry run by default.
+2. Reads what would move and the `check` list, then calls again with `dry_run: false`.
+3. Works through `check`: usually a row for the new organisation on the Organizations
+   tab, under the exact name it was given, and its contacts filed under that name.
+
+The answers are marked `separated` (`marketplace/separate.py`), and later imports leave
+them there unless the `EOI Response Mapping` tab says otherwise. `supply_chain_org_merge`
+undoes it.
 
 ## Criteria versions
 
@@ -457,6 +479,7 @@ as a demonstration, and a real response is never one.
 Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_orgs_get`: directory organisations by slug, with their delivery
   and application history; contacts only with `include_contacts`.
+- `marketplace_org_separate`: move answers to another organisation of the same name (dry run by default).
 - `marketplace_rounds_list`: rounds with counts; `slug` for one round,
   `include_applicants` for who answered it.
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).

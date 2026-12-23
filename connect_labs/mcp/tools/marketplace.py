@@ -11,11 +11,13 @@ members and platform support read them (``access.can_read_round_responses``).
 That covers ``marketplace_round_responses``, ``include_applicants`` on
 ``marketplace_rounds_list`` and the ``applied_programs`` an org row carries.
 
-Read-only, with one exception. Writing to the directory is the LLO Directory sheet's
+Read-only for the directory, with two exceptions. Writing to it is the LLO Directory sheet's
 job, and a tool that wrote rows here would be a second source of truth for rows a human
-maintains. The exception is ``marketplace_import``, which writes nothing of its own: it
-runs the importer that copies the sheet into labs, so a person or agent who has just
-edited the sheet does not have to wait for the daily beat or find an engineer.
+maintains. ``marketplace_import`` writes nothing of its own: it runs the importer that
+copies the sheet into labs, so a person or agent who has just edited the sheet does not
+have to wait for the daily beat or find an engineer. ``marketplace_org_separate`` moves
+answers to another organisation when one name turned out to be two, which a sheet joined
+by name cannot say.
 
 **These return contact details — real people's names, addresses and phone
 numbers.** That is deliberate: drafting an outreach email per organisation is
@@ -1161,6 +1163,75 @@ def marketplace_import(
         return run_import(eoi_rounds=eoi, dry_run=dry_run, open_only=open_only, rounds=rounds)
     except ImportFailed as e:
         raise MCPToolError(e.code, str(e)) from e
+
+
+@register(
+    name="marketplace_org_separate",
+    description=(
+        "Separate two organisations that share a name and were stored as one (the opposite of "
+        "`supply_chain_org_merge`): move the answers in `response_ids` from `org_slug` to the other "
+        "organisation. Give `country`, where the other one is based, to create it as "
+        "'<name> (<country>)', or `to_slug` when it is already on file. Reviews, Screen decisions and "
+        "labels move with each answer; follow-ups are matched again. The next import keeps the result. "
+        "All or nothing, recorded with who and `why`. `dry_run` (the default) reports exactly what would "
+        "happen and changes nothing; read its `check` list, get the requester's approval, then call "
+        "again with dry_run false. Suspected cases are listed at /labs/marketplace/unmatched/; answers "
+        "are `response_id` in `marketplace_round_responses`. An answer left unmatched because two "
+        "organisations share its name can be placed the same way. Refused for an answer the sheet's EOI "
+        "Response Mapping tab placed, an awarded one, and while an import runs. Only Dimagi members and "
+        "platform support, for calls they review; `move_members` (also move the members who sent only "
+        "those answers) is platform support only."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "org_slug": {"type": "string", "description": "The organisation the answers are with now."},
+            "response_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
+            "why": {"type": "string", "description": "How you know they are two organisations."},
+            "country": {"type": "string", "description": "Where the other one is based: a name or ISO code."},
+            "to_slug": {"type": "string", "description": "The other organisation, when it is on file."},
+            "move_members": {"type": "boolean", "default": False},
+            "dry_run": {"type": "boolean", "default": True},
+        },
+        "required": ["org_slug", "response_ids", "why"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_org_separate(
+    user,
+    org_slug: str,
+    response_ids: list[int],
+    why: str,
+    country: str = "",
+    to_slug: str = "",
+    move_members: bool = False,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.marketplace.separate import separate
+
+    slugs = [s for s in (org_slug, to_slug) if s]
+    found = {o.slug: o for o in LabsOrg.objects.filter(slug__in=slugs).select_related("marketplace_profile")}
+    missing = [s for s in slugs if s not in found]
+    if missing:
+        raise MCPToolError("NOT_FOUND", f"No organisation with slug {', '.join(map(repr, missing))}.")
+    try:
+        return separate(
+            user,
+            found[org_slug],
+            response_ids,
+            why=why,
+            country=country,
+            to=found.get(to_slug),
+            move_members=move_members,
+            dry_run=dry_run,
+        )
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValueError as e:
+        raise MCPToolError("BAD_REQUEST", str(e)) from e
 
 
 @register(

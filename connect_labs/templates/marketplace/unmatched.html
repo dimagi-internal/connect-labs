@@ -37,6 +37,30 @@
     </div>
   </div>
 
+  {% if two_countries %}
+    <div class="bg-white rounded-lg shadow-sm p-4 sm:p-6 mb-6">
+      <h2 class="text-lg font-semibold text-brand-deep-purple mb-2">One name, maybe two organizations</h2>
+      <p class="text-sm text-gray-600 max-w-3xl">
+        Each record below holds signs of two home countries. It may be one organization
+        that works in both, or two that share a name. If they are two, move the other
+        one's answers with <code class="px-1 py-0.5 bg-gray-100 rounded text-xs">marketplace_org_separate</code>
+        (try it with <code class="px-1 py-0.5 bg-gray-100 rounded text-xs">dry_run</code> first).
+        If they are one, link the answers to it on the {{ mapping_tab }} tab and it leaves this list.
+      </p>
+      <ul class="mt-4 divide-y divide-gray-100 text-sm text-gray-700">
+        {% for row in two_countries %}
+          <li class="py-3">
+            <a href="{% url 'marketplace:organisation' row.org.slug %}" class="font-medium text-brand-indigo hover:text-brand-deep-purple">{{ row.org.name }}</a>:
+            {{ row.why }}
+            {% for r in row.responses %}
+              <div class="text-gray-500">answer {{ r.pk }}, {{ r.solicitation.title }}, row {{ r.source_row }}{% if r.submission_date %}, {{ r.submission_date|date:"j M Y" }}{% endif %}</div>
+            {% endfor %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
   {% comment %}
   The paste-ready identifiers and the organization as submitted are what a
   person needs to act; the rest return as the viewport earns them and the

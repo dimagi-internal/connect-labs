@@ -287,6 +287,29 @@ def ingest(round_, rows_by_key: dict[str, list[list[str]]]) -> dict:
     return stats
 
 
+def relink(round_, response_ids) -> dict:
+    """Match again the follow-ups held by these submissions, after their organisations changed.
+
+    They hang on an organisation's latest submission, so two organisations told
+    apart may each hold the other's. Uses the import's own matching, so the next
+    import agrees. Returns {"moved", "not_linked"}.
+    """
+    links = {
+        key: {normalise(name): target for name, target in (form.get("links") or {}).items()}
+        for key, form in _forms(round_).items()
+    }
+    applicants = _Applicants(round_)
+    stats = {"moved": 0, "not_linked": 0}
+    for f in round_.followups.filter(response_id__in=response_ids).defer("answers"):
+        response, state, basis = applicants.match(f.org_name, _emails(f.email), links.get(f.form_key))
+        if response is not None and response.pk == f.response_id:
+            continue
+        f.response, f.match_state, f.match_basis = response, state, basis
+        f.save(update_fields=["response", "match_state", "match_basis"])
+        stats["moved" if response else "not_linked"] += 1
+    return stats
+
+
 def _source(form: dict) -> tuple:
     return (form.get("spreadsheet_id"), form.get("tab"))
 

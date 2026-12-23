@@ -358,7 +358,7 @@ def find_or_mint_supplier_org(name: str, *, country: str = "", connect_organizat
     Connect org, and is a complete organisation without one. A minted
     organisation carries a Connect id only when the caller gave one.
     """
-    from connect_labs.marketplace.identity import find_org, mint_org, slug_for
+    from connect_labs.marketplace.identity import based_elsewhere, find_org, mint_org, slug_for
 
     if connect_organization_id:
         linked = LabsOrg.objects.filter(connect_organization_id=connect_organization_id).first()
@@ -371,9 +371,13 @@ def find_or_mint_supplier_org(name: str, *, country: str = "", connect_organizat
     # supplier of that name, not a second one. Only an exact name, and only
     # when it picks out one organisation: "Nutriset" and "Nutriset Nigeria"
     # stay two. When two organisations share the name, the one holding the
-    # name's own slug is the one this name has always resolved to.
+    # name's own slug is the one this name has always resolved to. A supplier's
+    # country is where the company is based (`countries_served` is where it
+    # sells), so a namesake known to be based elsewhere is not it.
     named = list(LabsOrg.objects.real().filter(name__iexact=name.strip())[:2])
-    org = named[0] if len(named) == 1 else find_org(name)
+    org = find_org(name, country=country)
+    if (org is None or org.labs_only) and len(named) == 1 and not based_elsewhere(named[0], country):
+        org = named[0]
     if org is None:
         # A name somebody merged away. `org_merge` keeps the merged row's slug
         # as an alias on the survivor precisely so a lookup by that name still

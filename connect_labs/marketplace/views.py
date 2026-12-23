@@ -45,6 +45,7 @@ from connect_labs.marketplace import (
     followup_responses,
     goals,
     programs,
+    quality,
     queries,
     screen,
 )
@@ -1375,6 +1376,7 @@ def unmatched(request):
         "marketplace/unmatched.html",
         {
             "rows": rows,
+            "two_countries": quality.same_name_two_countries(readable),
             "mapping_tab": RESPONSE_MAPPING_TAB,
             "directory_url": f"https://docs.google.com/spreadsheets/d/{DIRECTORY_ID}/edit",
             "decided_count": SolicitationResponse.objects.directory_rounds()
@@ -1382,6 +1384,7 @@ def unmatched(request):
             .filter(
                 match_state__in=[
                     SolicitationResponse.MATCH_HUMAN,
+                    SolicitationResponse.MATCH_SEPARATED,
                     SolicitationResponse.MATCH_NOT_LLO,
                 ]
             )
