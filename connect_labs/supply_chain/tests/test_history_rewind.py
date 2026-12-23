@@ -449,6 +449,81 @@ def test_rewind_outside_a_transaction_is_refused():
         rewind(PROGRAM, T0)
 
 
+@pytest.mark.django_db
+class TestRewindOfARowNamedEarlier:
+    """A handout can be dated before the store it names was recorded."""
+
+    @pytest.fixture
+    def handouts(self, da):
+        def handout(when, point):
+            with at(when):
+                return Movement.objects.create(
+                    program_id=PROGRAM,
+                    kind="distribution",
+                    occurred_on=when.date(),
+                    to_supply_point=point,
+                    commodity=self.rutf,
+                    quantity=1,
+                    quantity_unit="sachet",
+                )
+
+        op(da, "commodity_upsert", T0, data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet"})
+        self.rutf = Commodity.objects.get(slug="rutf")
+        with at(T2):
+            self.store = self._point("store")
+            self.worker = self._point("worker", parent=self.store)
+            self.late = self._point("late", parent=self.store)
+        return handout(T1, self.worker), handout(T2, self.late)
+
+    def _point(self, slug, **fields):
+        return SupplyPoint.objects.create(
+            program_id=PROGRAM, slug=slug, name=slug, kind="user_held", source="we_recorded", **fields
+        )
+
+    def test_it_is_kept_with_what_it_names_and_nothing_else_is(self, handouts):
+        early, _late = handouts
+
+        def check():
+            assert set(Movement.objects.values_list("pk", flat=True)) == {early.pk}
+            assert set(SupplyPoint.objects.values_list("pk", flat=True)) == {self.worker.pk, self.store.pk}
+
+        rewound(BETWEEN_T1_T2, check)
+        assert SupplyPoint.objects.count() == 3
+
+    def test_it_goes_once_the_row_naming_it_is_undone_too(self, handouts):
+        # Putting back a unique value ends a batch, between the stores and the early handout.
+        with at(BETWEEN_T1_T2):
+            self.rutf.slug = "rutf-2"
+            self.rutf.save()
+
+        def check():
+            assert not Movement.objects.exists()
+            assert not SupplyPoint.objects.exists()
+
+        rewound(BETWEEN_T0_T1, check)
+        assert SupplyPoint.objects.count() == 3
+
+    def test_it_goes_once_the_change_that_named_it_is_undone(self, da):
+        with at(T0):
+            child = self._point("child")
+        op(da, "commodity_upsert", T0, data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet"})
+        with at(T2):
+            parent = self._point("parent")
+        with at(T1):
+            child.parent = parent
+            child.save()
+        # Ends a batch between the parent and the change that names it.
+        rutf = Commodity.objects.get(slug="rutf")
+        with at(BETWEEN_T1_T2):
+            rutf.slug = "rutf-2"
+            rutf.save()
+
+        rewound(
+            BETWEEN_T0_T1,
+            lambda: _assert_equal(list(SupplyPoint.objects.values_list("slug", "parent")), [("child", None)]),
+        )
+
+
 def _assert_equal(actual, expected):
     assert actual == expected
 

@@ -212,6 +212,19 @@ _QUERY_DATA_KEYS = ("http.query", "http.fragment")
 _URL_WITH_QUERY = re.compile(r"((?:[a-zA-Z][a-zA-Z0-9+.-]*://|/)[^\s?#\"'<>]*)[?#][^\s\"'<>]*")
 
 
+# Sentry refuses an event over its size limit (HTTP 413) and the error is lost.
+# The SDK cuts no string by default, and a breadcrumb holds a query's whole SQL:
+# a hundred of those, each naming thousands of rows, are too much on their own.
+MAX_BREADCRUMB_TEXT = 2_000
+MAX_MESSAGE_TEXT = 10_000
+
+
+def _shorten(text, limit):
+    if not isinstance(text, str) or len(text) <= limit:
+        return text
+    return f"{text[:limit]}... [{len(text) - limit} more characters]"
+
+
 def strip_query(text):
     """Replace the query/fragment of every URL inside ``text`` with [Filtered]."""
     if not isinstance(text, str) or ("?" not in text and "#" not in text):
@@ -267,7 +280,7 @@ def _scrub_frames(container) -> None:
 
 
 def scrub_breadcrumb(crumb):
-    """Remove query strings from a breadcrumb's URL, data and message."""
+    """Remove query strings from a breadcrumb's URL, data and message, and cut long text."""
     if not isinstance(crumb, dict):
         return crumb
     data = crumb.get("data")
@@ -277,9 +290,9 @@ def scrub_breadcrumb(crumb):
         if "url" in data:
             data["url"] = _strip_url(data["url"])
         for key, value in list(data.items()):
-            data[key] = strip_query(value)
+            data[key] = _shorten(strip_query(value), MAX_BREADCRUMB_TEXT)
     if "message" in crumb:
-        crumb["message"] = strip_query(crumb["message"])
+        crumb["message"] = _shorten(strip_query(crumb["message"]), MAX_BREADCRUMB_TEXT)
     return crumb
 
 
@@ -316,12 +329,12 @@ def scrub_event(event, template: str = ""):
         event["extra"] = _scrub_extra(extra)
 
     if "message" in event:
-        event["message"] = strip_query(event["message"])
+        event["message"] = _shorten(strip_query(event["message"]), MAX_MESSAGE_TEXT)
     logentry = event.get("logentry")
     if isinstance(logentry, dict):
         for key in ("message", "formatted"):
             if key in logentry:
-                logentry[key] = strip_query(logentry[key])
+                logentry[key] = _shorten(strip_query(logentry[key]), MAX_MESSAGE_TEXT)
         # Log-call arguments are interpolated values — often the data itself.
         if logentry.get("params"):
             logentry["params"] = []
@@ -330,7 +343,7 @@ def scrub_event(event, template: str = ""):
     if isinstance(exception, dict):
         for value in exception.get("values") or []:
             if "value" in value:
-                value["value"] = strip_query(value["value"])
+                value["value"] = _shorten(strip_query(value["value"]), MAX_MESSAGE_TEXT)
         _scrub_frames(exception)
     _scrub_frames(event.get("threads"))
 

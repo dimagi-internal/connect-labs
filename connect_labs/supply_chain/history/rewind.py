@@ -164,12 +164,17 @@ class _Batch:
     row created later, so it cannot point at one. The one way the order shows is
     a unique value a later row is still holding, so `add_update` refuses an
     update that could collide and the caller undoes it in its place.
+
+    A created row that a row still there names is left in place and carried into
+    the next batch, which may undo what names it. After the last one it is kept.
     """
 
     def __init__(self):
         self.updates = {}  # {(model, pk): {attname: old value, as stored}}
         self.creates = {}  # {model: [pk]}, models in the order their newest row was made
         self.rows = []  # [(model, pk)] of the creates, newest first
+        self.kept = []  # [(model, pk)] of the creates this undo left in place
+        self.new_creates = False  # whether any were added, beyond those carried over
 
     def add_update(self, model, pk, old):
         names, special = _unique(model)
@@ -182,14 +187,18 @@ class _Batch:
     def add_create(self, model, pk):
         self.creates.setdefault(model, []).append(pk)
         self.rows.append((model, pk))
+        self.new_creates = True
 
-    def undo(self):
+    def undo(self, last=False):
         same = {}  # rows that go back to the same values share one statement
         for (model, pk), old in self.updates.items():
             key = (model, json.dumps(old, sort_keys=True, cls=DjangoJSONEncoder))
             same.setdefault(key, (model, old, []))[2].append(pk)
         for model, old, pks in same.values():
             _put_back(model, pks, old)
+        if not (self.new_creates or last):
+            self.updates = {}  # only carried rows are left: they wait for more creates, or the end
+            return
         # Newest-made model first, but one whose rows another still names waits for it.
         waiting = list(self.creates)
         while waiting:
@@ -211,7 +220,11 @@ class _Batch:
                     if model in waiting:
                         model._base_manager.filter(pk=pk).delete()
                 break
+        kept = self.kept
         self.__init__()
+        for model, pk in kept:
+            self.add_create(model, pk)
+        self.new_creates = False
 
     def _keep_named(self, waiting):
         """Leave in place the rows a row that stays still names; True if there were any.
@@ -234,6 +247,7 @@ class _Batch:
                 named.update(str(pk) for pk in naming.values_list(key.attname, flat=True))
             if named:
                 kept = True
+                self.kept += [(m, pk) for m, pk in self.rows if m is model and str(pk) in named]
                 self.creates[model] = [pk for pk in going if str(pk) not in named]
                 self.rows = [(m, pk) for m, pk in self.rows if m is not model or str(pk) not in named]
         return kept
@@ -349,5 +363,5 @@ def rewind(program_id, as_of):
                 batch.undo()
                 values = _timestamps(model, rev, _known(model, rev.before))
                 model(**values).save_base(raw=True, force_insert=True)
-        batch.undo()
+        batch.undo(last=True)
     return undone
