@@ -45,13 +45,24 @@ class License(models.TextChoices):
     # IHME's Free-of-Charge Non-commercial User Agreement, and the owner's decision (Jon, 19 Dec 2026) that Labs uses
     # IHME's LBD estimates for internal testing only: never exported, never presented as cleared for external use.
     IHME_INTERNAL = "ihme-internal", "IHME non-commercial agreement; internal testing only"
+    # The publisher says nothing about reuse. Treated as non-commercial until someone has asked them.
+    NOT_STATED = "not-stated", "No reuse terms stated by the publisher"
     DERIVED = "derived", "Derived (inherits from inputs)"
 
 
 #: Licences that forbid commercial use. Values carrying one of these must not
 #: reach a commercially-framed surface. IHME's non-commercial agreement would
-#: land here too, if we ever licensed it — see the source research.
-NON_COMMERCIAL = frozenset({License.CC_BY_NC_SA_3_IGO, License.ESPEN_NC, License.WHO_DATA, License.IHME_INTERNAL})
+#: land here too, if we ever licensed it — see the source research. ``NOT_STATED`` is here as a
+#: precaution: silence is not permission.
+NON_COMMERCIAL = frozenset(
+    {
+        License.CC_BY_NC_SA_3_IGO,
+        License.ESPEN_NC,
+        License.WHO_DATA,
+        License.IHME_INTERNAL,
+        License.NOT_STATED,
+    }
+)
 #: Licences whose values never leave Labs: kept out of the indicator export, the methodology's source list and the
 #: published snapshot (``export.py``, ``snapshot.py``).
 INTERNAL_ONLY = frozenset({License.IHME_INTERNAL})
@@ -120,6 +131,8 @@ class Source(models.TextChoices):
     # IHME's Local Burden of Disease 5 km estimates aggregated on our boundaries. Internal
     # testing only (owner, 19 Dec 2026). See sources/ihme_lbd.py.
     IHME_LBD = "ihme_lbd", "IHME Local Burden of Disease (internal testing only)"
+    # FSNAU's expected yearly acute malnutrition cases for Somalia, by district. See sources/fsnau.py.
+    FSNAU = "fsnau", "FSNAU / FAO Somalia (acute malnutrition burden)"
     DERIVED = "derived", "Derived"
 
 
@@ -166,6 +179,7 @@ KIND_OF_SOURCE: dict[str, str] = {
     Source.WORLDBANK: EstimateKind.ESTIMATE,
     Source.WPP: EstimateKind.ESTIMATE,
     Source.UCDP: EstimateKind.ESTIMATE,
+    Source.FSNAU: EstimateKind.ESTIMATE,
     Source.DHS_CALIBRATED: EstimateKind.DERIVED,
     Source.MAP_WORLDPOP: EstimateKind.DERIVED,
     Source.GHSL: EstimateKind.DERIVED,

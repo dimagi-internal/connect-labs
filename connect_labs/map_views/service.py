@@ -12,6 +12,7 @@ from django.urls import reverse
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
 from . import layers as layers_mod
+from . import stored
 from .models import VISIBILITIES, VISIBILITY_PRIVATE, MapView
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
@@ -106,7 +107,10 @@ def save(
 
 
 def describe(view: MapView, user, *, geometry: bool = False) -> dict:
-    """A view as an MCP result: its layers as stored, internal ones withheld from a reader who may not see them."""
+    """A view as an MCP result: its layers as saved, with internal ones withheld from a reader who may not see them.
+
+    A layer that names stored indicators carries the figures it would draw now.
+    """
     caller = _caller(user)
     out_layers = []
     for layer in view.layers or []:
@@ -115,7 +119,7 @@ def describe(view: MapView, user, *, geometry: bool = False) -> dict:
                 {"id": layer["id"], "kind": layer["kind"], "title": layer["title"], "internal": True, "withheld": True}
             )
             continue
-        out_layers.append(layer if geometry else layers_mod.summary(layer))
+        out_layers.append(stored.with_stored(layer) if geometry else layers_mod.summary(layer))
     return {
         "slug": view.slug,
         "title": view.title,
@@ -142,11 +146,12 @@ def need_layer(ref: str) -> dict | None:
     layer = next((la for la in (view.layers or []) if la.get("id") == layer_id), None) if view else None
     if not layer or layer.get("kind") != "areas" or layer.get("style") != "choropleth" or layer.get("internal"):
         return None
+    layer = stored.with_stored(layer)
     drawn = layers_mod._render_areas(layer)
     ranked = layers_mod.ranking(layer)
     return {
         "title": layer["title"],
-        "source": layer.get("source", ""),
+        "source": drawn["source"],
         "provenance": layer["provenance"],
         "provenance_label": layers_mod.PROVENANCES[layer["provenance"]],
         "legend": drawn["legend"],

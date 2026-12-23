@@ -43,6 +43,21 @@ Choropleth bands come from `breaks` when given. Otherwise they are quantiles of 
 up to 5 bands, from one of the sequential palettes `orange`, `blue`, `purple` or `green`.
 The legend counts the areas in each band.
 
+**Figures from the indicator store.** A choropleth may name an `indicator` (a code from
+`indicators_list`) instead of giving each area a `value`, and a column may name one instead of being
+filled from `facts` (`{indicator: "malaria_incidence", format: "integer"}`; its label defaults to the
+indicator's). Each time the layer is drawn, listed or shown as a call's need, the figures come from
+labs' indicator store (`labs/indicators`), so loading a new release changes the map and nobody copies
+numbers (`map_views/stored.py`).
+
+- The source line is built from the stored rows; a `source` on the layer is added after it.
+- An area with no stored figure is grey, counted as "No data" in the legend, left off the ranked list
+  and named under the layer. It is never zero.
+- A figure is read for the area's own boundary, and for a first-level region also from the
+  geoBoundaries region of the same name, where most indicators are held. A figure for a wider place
+  is never used for a smaller one.
+- Values typed on a layer that names an indicator are not kept. Other layers are unchanged.
+
 **Ranked lists.** A choropleth with `ranked: true` is also written out beside the map, highest value
 first: rank, place, value, then up to six further `columns` filled from each area's `facts`, with the
 layer's `reasons` (why this figure, why this source) above and its source below. It is how a map of
