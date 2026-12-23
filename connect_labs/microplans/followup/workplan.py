@@ -7,7 +7,9 @@ A batch's households are dealt to enumerators by PROXIMITY and WORKLOAD:
    its share of enumerators), so territories are contiguous and their sizes differ by at most one.
 2. Route. Within a territory the households are toured nearest-neighbour from the westmost one,
    then improved with 2-opt, so consecutive households are close.
-3. Days. The tour is cut into days of at most ``interviews_per_day`` households, in tour order.
+3. Days. The tour is cut into days of at most ``interviews_per_day`` households, in tour order. The
+   cuts go where the households are far apart (``cut_days``): a day ends at a big gap rather than
+   crossing it, as long as that takes no more than ``EXTRA_DAYS_PER_FLAG`` extra days per flag saved.
 
 Each enumerator-day is then measured: straight-line route length, the longest single hop, and the
 day's hours (walking at ``speed_kmh`` plus each interview and its locate-and-consent overhead).
@@ -41,6 +43,10 @@ THRESHOLDS = {
     "overhead_min": 10,
     "interviews_per_day": 6,
 }
+
+#: How many extra field days it is worth to clear one flagged day. 1.5 means one extra day is always
+#: worth it and two are not, so an isolated household does not cost a day of its own on each side.
+EXTRA_DAYS_PER_FLAG = 1.5
 
 THRESHOLD_SOURCE = (
     "ACE research note, 9 Dec 2026: walking 4-5 km/h (Weiss et al. 2020; AccessMod 5); a 6-hour field "
@@ -158,6 +164,31 @@ def day_measures(points: list[tuple[float, float]], interviews: int, thresholds:
     }
 
 
+def cut_days(ordered: list[dict], thresholds: dict | None = None) -> list[list[dict]]:
+    """``ordered`` (a tour) cut into days of at most ``interviews_per_day``, keeping its order.
+
+    Of every way to cut it, the one with the lowest ``days + EXTRA_DAYS_PER_FLAG * flagged days``, and
+    among those the shortest total walk. With no flagged day possible that is the fewest days."""
+    t = {**THRESHOLDS, **(thresholds or {})}
+    cap = max(1, int(t["interviews_per_day"]))
+    pts = [_pt(r) for r in ordered]
+    # best[j] = (cost, km, where the last day starts) for the first j households.
+    best: list[tuple[float, float, int]] = [(0.0, 0.0, 0)]
+    for j in range(1, len(ordered) + 1):
+        options = []
+        for i in range(max(0, j - cap), j):
+            m = day_measures(pts[i:j], j - i, t)
+            cost = best[i][0] + 1 + (EXTRA_DAYS_PER_FLAG if m["status"] == "flag" else 0)
+            options.append((cost, round(best[i][1] + m["route_km"], 6), i))
+        best.append(min(options))
+    out, j = [], len(ordered)
+    while j:
+        i = best[j][2]
+        out.append(ordered[i:j])
+        j = i
+    return out[::-1]
+
+
 def plan_batch(rows: list[dict], enumerators: list[str], *, thresholds: dict | None = None) -> dict:
     """Assign ``rows`` (``id, lat, lon``) to ``enumerators`` and cut each one's route into days.
 
@@ -165,16 +196,13 @@ def plan_batch(rows: list[dict], enumerators: list[str], *, thresholds: dict | N
     households, route_km, max_hop_km, hours, flags, status, path}], enumerators: [{enumerator,
     households, days, route_km}], thresholds}``. ``day`` is 1-based within the batch."""
     t = {**THRESHOLDS, **(thresholds or {})}
-    cap = max(1, int(t["interviews_per_day"]))
     names = [str(e) for e in enumerators if str(e)] or ["enumerator-1"]
     groups = territories(rows, len(names))
     assignments, days, summary = [], [], []
     for name, members in zip(names, groups):
         ordered = tour(members)
         total_km, n_days = 0.0, 0
-        for start in range(0, len(ordered), cap):
-            chunk = ordered[start : start + cap]
-            day = start // cap + 1
+        for day, chunk in enumerate(cut_days(ordered, t), start=1):
             n_days = day
             pts = [_pt(r) for r in chunk]
             m = day_measures(pts, len(chunk), t)

@@ -44,6 +44,39 @@ def test_a_plan_caps_each_day_and_routes_near_neighbours():
     assert all(d["status"] == "ok" and d["route_km"] < 2 for d in made["days"])
 
 
+def _line(clusters, step=0.001, gap=0.03):
+    """Households in a west-to-east line: ``clusters`` sizes, ``step`` apart, ``gap`` (~3 km) between."""
+    rows, lon = [], 7.0
+    for size in clusters:
+        for _ in range(size):
+            rows.append({"id": f"HH-{len(rows):04d}", "lat": 12.0, "lon": round(lon, 6)})
+            lon += step
+        lon += gap - step
+    return rows
+
+
+def test_a_day_ends_at_a_big_gap_instead_of_crossing_it():
+    made = workplan.plan_batch(_line([4, 6]), ["a"])
+    assert [len(d["households"]) for d in made["days"]] == [4, 6]
+    assert made["flagged_days"] == 0
+    # One extra day clears a flag: 12 households fit in two days of six only by crossing gaps.
+    assert workplan.plan_batch(_line([4, 5, 3]), ["a"])["flagged_days"] == 0
+
+
+def test_scattered_households_do_not_each_get_a_day_of_their_own():
+    made = workplan.plan_batch(_line([1, 1, 1, 1]), ["a"])
+    assert len(made["days"]) < 4 and made["flagged_days"] >= 1
+
+
+@pytest.mark.parametrize("clusters", [[1], [6], [7], [2, 9, 1], [13, 5, 6]])
+def test_the_cuts_keep_the_tour_and_the_cap(clusters):
+    rows = _line(clusters)
+    days = workplan.cut_days(rows)
+    assert [r["id"] for d in days for r in d] == [r["id"] for r in rows]
+    assert all(1 <= len(d) <= workplan.THRESHOLDS["interviews_per_day"] for d in days)
+    assert workplan.cut_days([]) == []
+
+
 def test_days_are_flagged_against_the_thresholds():
     far = [{"id": "A", "lat": 12.0, "lon": 7.0}, {"id": "B", "lat": 12.0, "lon": 7.12}]  # ~13 km apart
     m = workplan.day_measures([(r["lat"], r["lon"]) for r in far], 2)
@@ -123,18 +156,35 @@ def test_the_monitor_checks_fieldwork_daily_by_enumerator_and_on_the_map(monkeyp
     da, plan = _recurring_plan(monkeypatch)
     actions.run(da, plan, "assign", {"enumerators": ["sim-enumerator-1", "sim-enumerator-2", recurring.SIM_CARELESS]})
     block = da.plans[plan.id].data["followup"]
-    visits = recurring.simulate_planned_visits(
-        service.issued_key_rows(block), service.batches(block), service.assignments(block), seed=2, completion=1.0
-    )
-    fw = fieldwork_monitor.fieldwork(
-        block["key"], service.batches(block), service.assignments(block), visits, [], [], {}, cadence="week"
-    )
+
+    def monitored(seed):
+        visits = recurring.simulate_planned_visits(
+            service.issued_key_rows(block),
+            service.batches(block),
+            service.assignments(block),
+            seed=seed,
+            completion=1.0,
+        )
+        return fieldwork_monitor.fieldwork(
+            block["key"], service.batches(block), service.assignments(block), visits, [], [], {}, cadence="week"
+        )
+
+    fw = monitored(2)
     assert fw["period_label"] == "Week" and fw["daily"]
     assert fw["daily"][-1]["cumulative_completed"] == fw["totals"]["completed"]
     assert fw["daily"][-1]["cumulative_planned"] == fw["totals"]["assigned"]
     assert {p["status"] for p in fw["map"]["points"]} <= {"to_go", "visited", "not_reached"}
-    careless = next(e for e in fw["enumerators"] if e["enumerator"] == recurring.SIM_CARELESS)
-    assert careless["median_minutes"] < 20 and careless["flags"]
+    # About five interviews each, so one draw can miss: over ten, the careless one is always the quick
+    # one and mostly flagged, and nobody else ever is.
+    flagged = 0
+    for seed in range(10):
+        for e in monitored(seed)["enumerators"]:
+            if e["enumerator"] == recurring.SIM_CARELESS:
+                assert e["median_minutes"] < 20
+                flagged += bool(e["flags"])
+            else:
+                assert not e["flags"]
+    assert flagged >= 6
     assert fw["distance"]["planned"] and fw["distance"]["actual"]
     assert "enum_speed_outlier" in fw["quality"]
 
