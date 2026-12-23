@@ -160,7 +160,10 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
             "initial": service_areas.without_geometry(initial),
             # {area key: {rank, value, colour}}: each picked place says how it ranks on the call's need map.
             "need": (
-                {k: {"rank": r["rank"], "value": r["value"], "colour": r["colour"]} for k, r in need["by_key"].items()}
+                {
+                    k: {"rank": r["rank"], "value": r["value"], "colour": r["colour"], "name": r["name"]}
+                    for k, r in need["by_key"].items()
+                }
                 if need
                 else {}
             ),
