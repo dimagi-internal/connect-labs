@@ -18,10 +18,83 @@ function WorkflowUI({
   // lead. Workers are listed soonest-to-run-out first: a date, not a verdict.
   // ES5 dialect (Babel transpiles JSX only).
   var cfg = (definition && definition.config) || {};
-  var src = (view && view.supply) || supply || {};
+  var base = (view && view.supply) || supply || {};
+
+  // ---- which item, and which day ----
+  // The page opens on the first item as it stands today (the eager sources). Another item
+  // (`config.items`) or an earlier day is asked of the same sources through querySupply, and kept.
+  var items =
+    cfg.items && cfg.items.length
+      ? cfg.items
+      : [{ item: cfg.item, label: '', course_size: cfg.course_size }];
+  var sItem = React.useState(0);
+  var itemIndex = sItem[0];
+  var setItemIndex = sItem[1];
+  var sAsOf = React.useState('');
+  var asOf = sAsOf[0];
+  var setAsOf = sAsOf[1];
+  var sAsked = React.useState({});
+  var asked = sAsked[0];
+  var setAsked = sAsked[1];
+  var picked = items[itemIndex] || items[0];
+  var aliases = picked.sources || {
+    stock: 'stock',
+    stores: 'stores',
+    days: 'days',
+    forecast: 'forecast',
+    worker: 'worker',
+  };
+  var declared = ((definition && definition.supply_sources) || []).map(
+    function (one) {
+      return one.alias;
+    },
+  );
+  var canAsk = !!(actions && actions.querySupply) && !(view && view.supply);
+  var askKey = itemIndex + '|' + asOf;
+  var opening = itemIndex === 0 && !asOf;
+  React.useEffect(
+    function () {
+      if (opening || !canAsk || asked[askKey]) return undefined;
+      var gone = false;
+      var names = ['stock', 'stores', 'days', 'forecast'].filter(function (n) {
+        return aliases[n] && declared.indexOf(aliases[n]) !== -1;
+      });
+      Promise.all(
+        names.map(function (n) {
+          return actions.querySupply(aliases[n], asOf ? { as_of: asOf } : {});
+        }),
+      )
+        .then(function (found) {
+          if (gone) return;
+          var got = {};
+          names.forEach(function (n, i) {
+            got[n] = found[i];
+          });
+          setAsked(function (prev) {
+            var next = Object.assign({}, prev);
+            next[askKey] = got;
+            return next;
+          });
+        })
+        .catch(function (e) {
+          if (gone) return;
+          setAsked(function (prev) {
+            var next = Object.assign({}, prev);
+            next[askKey] = { error: String(e.message || e) };
+            return next;
+          });
+        });
+      return function () {
+        gone = true;
+      };
+    },
+    [askKey],
+  );
+  var src = opening ? base : asked[askKey] || {};
+  var asking = !opening && !asked[askKey];
   var stock = src.stock;
   var stores = src.stores;
-  var courseLabel = cfg.course_label || 'courses';
+  var courseLabel = picked.course_label || cfg.course_label || 'courses';
   // One course, the same one the Forecast page uses: the expected course
   // (measured from the children who finished) when the forecast has one, else
   // the protocol's, else this report's own setting. A course taken from the
@@ -61,8 +134,8 @@ function WorkflowUI({
       forecastCourse.chosen !== 'low'
         ? ' (low estimate ' + Math.round(Number(forecastCourse.low)) + ')'
         : '');
-  } else if (Number(cfg.course_size) > 0) {
-    courseSize = Number(cfg.course_size);
+  } else if (Number(picked.course_size || cfg.course_size) > 0) {
+    courseSize = Number(picked.course_size || cfg.course_size);
     courseNote = 'assumed course of ' + Math.round(courseSize);
   }
 
@@ -75,6 +148,17 @@ function WorkflowUI({
   var sLine = React.useState({});
   var lines = sLine[0];
   var setLines = sLine[1];
+
+  // Stock over time: the store whose workers are shown, the day under the pointer, and the list's length.
+  var sStore = React.useState(null);
+  var storeId = sStore[0];
+  var setStoreId = sStore[1];
+  var sHover = React.useState(null);
+  var hover = sHover[0];
+  var setHover = sHover[1];
+  var sAll = React.useState(false);
+  var allWorkers = sAll[0];
+  var setAllWorkers = sAll[1];
 
   function amount(cell) {
     if (cell === null || cell === undefined || cell === '') return null;
@@ -124,16 +208,86 @@ function WorkflowUI({
     return whole + (whole === 1 ? ' day left' : ' days left');
   }
 
+  // The day shown, and which item: ordinary controls, above everything they change.
+  var today =
+    (base.stock && base.stock.metadata && base.stock.metadata.today) || '';
+  var controls = canAsk && (
+    <div className="flex flex-wrap items-center gap-3">
+      {items.length > 1 && (
+        <div
+          className="inline-flex rounded-md border border-gray-300 bg-white overflow-hidden"
+          role="group"
+          aria-label="Item"
+        >
+          {items.map(function (one, i) {
+            var on = i === itemIndex;
+            return (
+              <button
+                key={one.item}
+                type="button"
+                aria-pressed={on}
+                onClick={function () {
+                  setItemIndex(i);
+                  setOpen(null);
+                }}
+                className={
+                  'px-3 py-1.5 text-sm ' +
+                  (on ? 'bg-gray-900 text-white' : 'text-gray-700')
+                }
+              >
+                {one.label || one.item}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <label className="inline-flex items-center gap-2 text-sm text-gray-700">
+        Stock as of
+        <input
+          type="date"
+          value={asOf || today}
+          max={today}
+          onChange={function (e) {
+            var v = e.target.value;
+            if (v && v.length === 10) {
+              setAsOf(v >= today ? '' : v);
+              setOpen(null);
+            }
+          }}
+          className="rounded-md border border-gray-300 px-2 py-1 text-sm"
+        />
+      </label>
+      {asOf && (
+        <button
+          type="button"
+          className="text-sm text-brand-indigo underline"
+          onClick={function () {
+            setAsOf('');
+          }}
+        >
+          Back to today
+        </button>
+      )}
+    </div>
+  );
+
   if (!stock) {
     var err = src && src.stock === undefined;
     return (
-      <div className="p-6 text-sm text-gray-600">
-        {err ? 'Loading stock…' : 'No stock source on this workflow.'}
+      <div className="space-y-4">
+        {controls}
+        <div className="p-6 text-sm text-gray-600">
+          {src.error
+            ? src.error
+            : asking || err
+              ? 'Loading stock…'
+              : 'No stock source on this workflow.'}
+        </div>
       </div>
     );
   }
 
-  var unit = (stock.rows[0] && stock.rows[0].unit) || 'sachet';
+  var unit = (stock.rows[0] && stock.rows[0].unit) || picked.unit || 'sachet';
   var units = unit + 's';
   var rollup = stock.rollup || {};
   var totals = (rollup.by_unit || {})[unit] || {};
@@ -271,24 +425,26 @@ function WorkflowUI({
   function openWorker(r) {
     if (open === r.key) return setOpen(null);
     setOpen(r.key);
-    if (lines[r.key] || !actions || !actions.querySupply) return;
+    var lineKey = askKey + ':' + r.key;
+    if (lines[lineKey] || !actions || !actions.querySupply) return;
     actions
-      .querySupply('worker', {
+      .querySupply(aliases.worker || 'worker', {
         args: { supply_point_id: r.raw.supply_point_id },
         opportunity_id: r.opp,
+        as_of: asOf || undefined,
       })
       .then(function (res) {
         var one = res.rows && res.rows[0];
         setLines(function (prev) {
           var next = Object.assign({}, prev);
-          next[r.key] = (one && one.timeline) || { days: [], counts: [] };
+          next[lineKey] = (one && one.timeline) || { days: [], counts: [] };
           return next;
         });
       })
       .catch(function (e) {
         setLines(function (prev) {
           var next = Object.assign({}, prev);
-          next[r.key] = { error: String(e.message || e) };
+          next[lineKey] = { error: String(e.message || e) };
           return next;
         });
       });
@@ -381,12 +537,622 @@ function WorkflowUI({
     );
   }
 
+  // ══ Stock over time: every worker's bag, day by day ══
+  //
+  // `days` (worker_stock_days) is the ledger's own daily figures per worker; this only adds
+  // them up by store and draws them. Held is a line, a hand-out a column in the same unit, so
+  // one axis serves both and each re-supply shows as the column that lifts the line.
+  var HELD = '#4f46e5';
+  var HANDED = '#0d9488';
+  var DAY = 86400000;
+  function ms(iso) {
+    return Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
+  }
+  function shortDay(iso) {
+    return new Date(ms(iso)).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  }
+  var dayRows = ((src.days && src.days.rows) || []).filter(function (w) {
+    return w.days.length > 0 || w.opening > 0;
+  });
+  var axis = [];
+  if (dayRows.length) {
+    var firstMs = Math.min.apply(
+      null,
+      dayRows.map(function (w) {
+        return w.days.length ? ms(w.days[0].on) : ms(fromDay);
+      }),
+    );
+    for (var t = firstMs; t <= ms(fromDay); t += DAY)
+      axis.push(new Date(t).toISOString().slice(0, 10));
+  }
+  var rowByKey = {};
+  rows.forEach(function (r) {
+    rowByKey[r.key] = r;
+  });
+  // One worker's days on the shared axis, with the days they had nothing.
+  var held = dayRows.map(function (w) {
+    var on = {};
+    w.days.forEach(function (d) {
+      on[d.on] = d;
+    });
+    var bag = Number(w.opening) || 0;
+    var started = bag > 0;
+    var got = [];
+    var empty = 0;
+    var series = axis.map(function (iso) {
+      var d = on[iso];
+      var received = d ? Number(d.received) || 0 : 0;
+      if (received > 0) {
+        got.push({ on: iso, quantity: received, first: !started });
+        started = true;
+      }
+      if (d) bag = Number(d.held);
+      if (started && bag <= 0) empty += 1;
+      return { on: iso, held: bag, received: received, started: started };
+    });
+    return {
+      key: w.opportunity_id + ':' + w.supply_point_id,
+      name: w.name,
+      opp: w.opportunity_id,
+      store: w.store_id,
+      storeName: w.store_name || 'No store',
+      series: series,
+      got: got,
+      empty: empty,
+      row: rowByKey[w.opportunity_id + ':' + w.supply_point_id],
+    };
+  });
+  var groups = [];
+  held.forEach(function (w) {
+    var g = groups.filter(function (x) {
+      return x.id === w.store;
+    })[0];
+    if (!g) {
+      g = { id: w.store, name: w.storeName, workers: [] };
+      groups.push(g);
+    }
+    g.workers.push(w);
+  });
+  groups.forEach(function (g) {
+    g.series = axis.map(function (iso, i) {
+      return g.workers.reduce(
+        function (sum, w) {
+          sum.held += w.series[i].held;
+          sum.received += w.series[i].received;
+          if (w.series[i].received > 0) sum.workers += 1;
+          if (w.series[i].started && w.series[i].held <= 0) sum.empty += 1;
+          return sum;
+        },
+        { on: iso, held: 0, received: 0, workers: 0, empty: 0 },
+      );
+    });
+  });
+  groups.sort(function (a, b) {
+    return b.workers.length - a.workers.length || a.name.localeCompare(b.name);
+  });
+
+  function niceTop(v) {
+    var power = Math.pow(10, Math.floor(Math.log(Math.max(v, 1)) / Math.LN10));
+    var steps = [1, 1.5, 2, 3, 4, 5, 6, 8, 10];
+    for (var i = 0; i < steps.length; i++)
+      if (v <= steps[i] * power) return steps[i] * power;
+    return 10 * power;
+  }
+  function compact(v, top) {
+    return top >= 10000 && v
+      ? (v / 1000).toLocaleString() + 'K'
+      : v.toLocaleString();
+  }
+
+  // One store's workers added up. `big` is the store picked; four small ones share a row otherwise.
+  function StoreChart(g, big) {
+    var W = big ? 1120 : 560;
+    var H = big ? 270 : 210;
+    var L = 46;
+    var R = 14;
+    var T = 14;
+    var B = 26;
+    var n = axis.length;
+    var slot = (W - L - R) / Math.max(n, 1);
+    var top = niceTop(
+      Math.max.apply(
+        null,
+        g.series.map(function (d) {
+          return Math.max(d.held, d.received);
+        }),
+      ),
+    );
+    function x(i) {
+      return L + slot * (i + 0.5);
+    }
+    function y(v) {
+      return H - B - (Math.max(v, 0) / top) * (H - T - B);
+    }
+    var line = g.series
+      .map(function (d, i) {
+        return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(d.held).toFixed(1);
+      })
+      .join('');
+    var area =
+      line + 'L' + x(n - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z';
+    var barW = Math.min(slot * 0.62, 24);
+    var every = Math.max(1, Math.ceil(n / (big ? 14 : 7)));
+    var at = hover && hover.group === g.id ? hover.i : null;
+    var d = at !== null ? g.series[at] : null;
+    var last = g.series[n - 1];
+    var left = at !== null && at > n / 2;
+    return (
+      <div className="relative">
+        <svg
+          viewBox={'0 0 ' + W + ' ' + H}
+          className="w-full h-auto"
+          role="img"
+          aria-label={
+            g.name +
+            ': ' +
+            units +
+            " in workers' hands each day, and " +
+            units +
+            ' handed out'
+          }
+          onMouseLeave={function () {
+            setHover(null);
+          }}
+        >
+          {[0, 0.5, 1].map(function (f) {
+            return (
+              <g key={f}>
+                <line
+                  x1={L}
+                  x2={W - R}
+                  y1={y(top * f)}
+                  y2={y(top * f)}
+                  stroke={f ? '#eef0f3' : '#d1d5db'}
+                />
+                <text
+                  x={L - 6}
+                  y={y(top * f) + 4}
+                  fontSize="11"
+                  fill="#6b7280"
+                  textAnchor="end"
+                >
+                  {compact(top * f, top)}
+                </text>
+              </g>
+            );
+          })}
+          <path d={area} fill={HELD} fillOpacity="0.1" />
+          {g.series.map(function (one, i) {
+            if (!one.received) return null;
+            var h = Math.max(y(0) - y(one.received), 1);
+            var r = Math.min(4, h, barW / 2);
+            var x0 = x(i) - barW / 2;
+            return (
+              <path
+                key={one.on}
+                fill={HANDED}
+                d={
+                  'M' +
+                  x0 +
+                  ',' +
+                  y(0) +
+                  'V' +
+                  (y(0) - h + r) +
+                  'Q' +
+                  x0 +
+                  ',' +
+                  (y(0) - h) +
+                  ' ' +
+                  (x0 + r) +
+                  ',' +
+                  (y(0) - h) +
+                  'H' +
+                  (x0 + barW - r) +
+                  'Q' +
+                  (x0 + barW) +
+                  ',' +
+                  (y(0) - h) +
+                  ' ' +
+                  (x0 + barW) +
+                  ',' +
+                  (y(0) - h + r) +
+                  'V' +
+                  y(0) +
+                  'Z'
+                }
+              />
+            );
+          })}
+          <path
+            d={line}
+            fill="none"
+            stroke={HELD}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <circle
+            cx={x(n - 1)}
+            cy={y(last.held)}
+            r="4"
+            fill={HELD}
+            stroke="#fff"
+            strokeWidth="2"
+          />
+          {axis.map(function (iso, i) {
+            if (i % every) return null;
+            return (
+              <text
+                key={iso}
+                x={x(i)}
+                y={H - 8}
+                fontSize="11"
+                fill="#6b7280"
+                textAnchor="middle"
+              >
+                {shortDay(iso)}
+              </text>
+            );
+          })}
+          {at !== null && (
+            <line
+              x1={x(at)}
+              x2={x(at)}
+              y1={T}
+              y2={y(0)}
+              stroke="#6b7280"
+              strokeWidth="1"
+            />
+          )}
+          {axis.map(function (iso, i) {
+            return (
+              <rect
+                key={iso}
+                x={x(i) - slot / 2}
+                y={0}
+                width={slot}
+                height={H}
+                fill="transparent"
+                onMouseEnter={function () {
+                  setHover({ group: g.id, i: i });
+                }}
+              />
+            );
+          })}
+        </svg>
+        {d && (
+          <div
+            className="absolute rounded-md border border-gray-200 bg-white shadow-lg px-3 py-2 text-xs text-gray-700 pointer-events-none"
+            style={{
+              top: 8,
+              left: left ? undefined : ((x(at) + 10) / W) * 100 + '%',
+              right: left ? ((W - x(at) + 10) / W) * 100 + '%' : undefined,
+              zIndex: 5,
+            }}
+          >
+            <div className="font-semibold text-gray-900">{day(d.on)}</div>
+            <div>
+              {fmt(d.held) + ' ' + units + ' held at the end of the day'}
+            </div>
+            {d.received > 0 && (
+              <div>
+                {fmt(d.received) +
+                  ' handed out to ' +
+                  d.workers +
+                  (d.workers === 1 ? ' worker' : ' workers')}
+              </div>
+            )}
+            {d.empty > 0 && (
+              <div>
+                {d.empty +
+                  (d.empty === 1 ? ' worker with none' : ' workers with none')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // One worker's bag, small: the same line, a dot on each re-supply, a red foot on days with none.
+  function WorkerLine(w, top) {
+    var W = 620;
+    var H = 58;
+    var n = axis.length;
+    var step = (W - 12) / Math.max(n - 1, 1);
+    function x(i) {
+      return 6 + i * step;
+    }
+    function y(v) {
+      return H - 6 - (Math.max(v, 0) / top) * (H - 14);
+    }
+    var path = '';
+    var begun = false;
+    w.series.forEach(function (d, i) {
+      if (!d.started) return;
+      path +=
+        (begun ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(d.held).toFixed(1);
+      begun = true;
+    });
+    return (
+      <svg
+        viewBox={'0 0 ' + W + ' ' + H}
+        className="w-full h-auto"
+        role="img"
+        aria-label={
+          w.name +
+          ': re-supplied ' +
+          w.got
+            .filter(function (g) {
+              return !g.first;
+            })
+            .map(function (g) {
+              return shortDay(g.on);
+            })
+            .join(', ')
+        }
+      >
+        <line x1="6" x2={W - 6} y1={y(0)} y2={y(0)} stroke="#e5e7eb" />
+        <path
+          d={path}
+          fill="none"
+          stroke={HELD}
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        {w.series.map(function (d, i) {
+          if (!d.started || d.held > 0) return null;
+          return (
+            <rect
+              key={d.on}
+              x={x(i) - step / 2}
+              y={y(0) - 2}
+              width={step}
+              height="5"
+              fill="#dc2626"
+            >
+              <title>{shortDay(d.on) + ': none left'}</title>
+            </rect>
+          );
+        })}
+        {w.series.map(function (d, i) {
+          if (!d.received) return null;
+          return (
+            <circle
+              key={d.on}
+              cx={x(i)}
+              cy={y(d.held)}
+              r="4.5"
+              fill={HANDED}
+              stroke="#fff"
+              strokeWidth="2"
+            >
+              <title>
+                {shortDay(d.on) + ': given ' + fmt(d.received) + ' ' + units}
+              </title>
+            </circle>
+          );
+        })}
+      </svg>
+    );
+  }
+
+  function StockOverTime() {
+    var shownGroups = storeId
+      ? groups.filter(function (g) {
+          return g.id === storeId;
+        })
+      : groups;
+    if (!shownGroups.length) shownGroups = groups;
+    var team = shownGroups.reduce(function (all, g) {
+      return all.concat(g.workers);
+    }, []);
+    // Soonest to run out first, as in the list below; then the days they had none.
+    team.sort(function (a, b) {
+      var da = a.row && a.row.band !== 'out' ? a.row.days : -1;
+      var db = b.row && b.row.band !== 'out' ? b.row.days : -1;
+      if (da === null) da = 1e9;
+      if (db === null) db = 1e9;
+      return da - db || b.empty - a.empty || a.name.localeCompare(b.name);
+    });
+    var most = Math.max.apply(
+      null,
+      team.map(function (w) {
+        return Math.max.apply(
+          null,
+          w.series.map(function (d) {
+            return d.held;
+          }),
+        );
+      }),
+    );
+    var list = allWorkers ? team : team.slice(0, 10);
+    return (
+      <div>
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <span className="text-sm font-semibold text-gray-900 mr-1">
+            Stock in workers' hands, day by day
+          </span>
+          {groups.length > 1 &&
+            [{ id: null, name: 'All stores' }].concat(groups).map(function (g) {
+              var on = storeId === g.id;
+              return (
+                <button
+                  key={String(g.id)}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={function () {
+                    setStoreId(g.id);
+                    setAllWorkers(false);
+                  }}
+                  className={
+                    'rounded-full border px-2.5 py-1 text-xs ' +
+                    (on
+                      ? 'border-gray-900 bg-gray-900 text-white'
+                      : 'border-gray-300 bg-white text-gray-700')
+                  }
+                >
+                  {g.name}
+                </button>
+              );
+            })}
+          <span className="inline-flex items-center gap-1.5 text-xs text-gray-600 ml-auto">
+            <span
+              style={{ width: 16, height: 2, background: HELD }}
+              className="inline-block"
+            ></span>
+            {'held at the end of the day'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs text-gray-600">
+            <span
+              style={{ width: 10, height: 10, background: HANDED }}
+              className="inline-block rounded-sm"
+            ></span>
+            {'handed out that day'}
+          </span>
+        </div>
+        <div
+          className={
+            shownGroups.length > 1
+              ? 'grid grid-cols-1 lg:grid-cols-2 gap-3'
+              : ''
+          }
+        >
+          {shownGroups.map(function (g) {
+            var now = g.series[g.series.length - 1];
+            var pace = g.workers.reduce(function (sum, w) {
+              return sum + ((w.row && w.row.perDay) || 0);
+            }, 0);
+            return (
+              <div
+                key={String(g.id)}
+                className="rounded-lg border border-gray-200 bg-white p-3"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+                  <span className="text-sm font-medium text-gray-900">
+                    {g.name}
+                  </span>
+                  <span className="text-xs text-gray-600">
+                    {g.workers.length +
+                      (g.workers.length === 1 ? ' worker' : ' workers') +
+                      ' · ' +
+                      fmt(now.held) +
+                      ' ' +
+                      units +
+                      ' held' +
+                      (pace > 0
+                        ? ' · ' + daysLeft(now.held / pace) + ' at recent pace'
+                        : '')}
+                  </span>
+                </div>
+                {StoreChart(g, shownGroups.length === 1)}
+              </div>
+            );
+          })}
+        </div>
+        {shownGroups.length > 1 && (
+          <div className="text-xs text-gray-500 mt-1">
+            {'In ' + units + '. Each chart has its own scale.'}
+          </div>
+        )}
+
+        <div className="mt-4 rounded-lg border border-gray-200 bg-white">
+          <div className="px-4 py-2 text-xs text-gray-600 border-b border-gray-100">
+            Each worker, soonest to run out first. A dot is a hand-out; red is a
+            day that ended with none.
+          </div>
+          <div className="divide-y divide-gray-100">
+            {list.map(function (w) {
+              var again = w.got.filter(function (g) {
+                return !g.first;
+              });
+              var r = w.row;
+              return (
+                <div
+                  key={w.key}
+                  className="px-4 py-1.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3"
+                >
+                  <div className="sm:w-40 shrink-0">
+                    <div className="text-sm font-medium text-gray-900">
+                      {w.name}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {groups.length > 1 && !storeId
+                        ? w.storeName
+                        : multi
+                          ? 'opportunity ' + w.opp
+                          : ''}
+                    </div>
+                  </div>
+                  <div className="flex-1 min-w-0" style={{ flexGrow: 2 }}>
+                    {WorkerLine(w, most)}
+                  </div>
+                  <div className="sm:w-40 shrink-0 text-xs text-gray-700">
+                    <div className="font-medium text-gray-900">
+                      {fmt(w.series[w.series.length - 1].held) + ' ' + units}
+                    </div>
+                    <div>
+                      {r && r.band === 'out'
+                        ? 'none left'
+                        : r && r.days !== null && r.days !== undefined
+                          ? daysLeft(r.days)
+                          : 'no run-out date yet'}
+                    </div>
+                  </div>
+                  <div className="flex-1 min-w-0 text-xs text-gray-700">
+                    <div>
+                      {again.length
+                        ? 'Re-supplied ' +
+                          again
+                            .map(function (g) {
+                              return (
+                                shortDay(g.on) + ' (' + fmt(g.quantity) + ')'
+                              );
+                            })
+                            .join(', ')
+                        : 'Starting stock only'}
+                    </div>
+                    {w.empty > 0 && (
+                      <div className="text-red-700">
+                        {'None in hand on ' +
+                          w.empty +
+                          (w.empty === 1 ? ' day' : ' days')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {team.length > 10 && (
+            <button
+              type="button"
+              className="w-full px-4 py-2 text-xs text-brand-indigo border-t border-gray-100"
+              onClick={function () {
+                setAllWorkers(!allWorkers);
+              }}
+            >
+              {allWorkers
+                ? 'Show the first 10'
+                : 'Show all ' + team.length + ' workers'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   var storeRows = ((stores && stores.rows) || []).filter(function (s) {
     return s.kind !== 'user_held';
   });
 
   return (
     <div className="space-y-6">
+      {controls}
       {oppErrors.length > 0 && (
         <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
           {oppErrors.map(function (k) {
@@ -486,17 +1252,23 @@ function WorkflowUI({
         </div>
       </div>
 
+      {dayRows.length > 0 && StockOverTime()}
+
       <div>
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <span className="text-sm font-semibold text-gray-900 mr-1">
             How long it lasts
           </span>
           <span className="text-xs text-gray-600 mr-2">
-            Days until each FLW runs out, based on the children they're
-            treating.
-            {rows.some(function (r) {
-              return r.method === 'pace';
-            }) &&
+            {src.forecast
+              ? "Days until each FLW runs out, based on the children they're treating."
+              : "Days until each FLW runs out, at each FLW's own pace over their last " +
+                paceWindow +
+                ' days.'}
+            {src.forecast &&
+              rows.some(function (r) {
+                return r.method === 'pace';
+              }) &&
               (usesChildren
                 ? ' Where we do not know their children yet, it is their recent pace instead, marked on the row.'
                 : " We do not know their children yet, so this is each FLW's recent pace (their last " +
@@ -652,7 +1424,7 @@ function WorkflowUI({
                       Stock held, day by day (deliveries step it up, visits step
                       it down); orange dots are their counts.
                     </div>
-                    <Spark line={lines[r.key]} />
+                    <Spark line={lines[askKey + ':' + r.key]} />
                   </div>
                 )}
               </div>

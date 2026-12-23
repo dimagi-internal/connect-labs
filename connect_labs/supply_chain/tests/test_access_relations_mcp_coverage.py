@@ -161,6 +161,7 @@ UNCOVERED_TODAY = frozenset(
         "view_pin",
         "view_unpin",
         "worker_stock",
+        "worker_stock_days",
         "worker_stock_get",
     }
 )
@@ -204,6 +205,7 @@ PHASE_4_AGGREGATES = frozenset(
         "tender_compare",
         "tender_outstanding_questions",
         "worker_stock",
+        "worker_stock_days",
         "worker_stock_get",
     }
 )

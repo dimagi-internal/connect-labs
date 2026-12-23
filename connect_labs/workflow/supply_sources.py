@@ -65,6 +65,8 @@ SOURCES: dict[str, Source] = {
         args=("supply_point_id",),
         params=("window_days",),
     ),
+    # Every worker's stock day by day, for a chart of many of them; one worker in full is worker_stock_get.
+    "worker_stock_days": Source("worker_stock_days", OPPORTUNITY, "workers", item=True, as_of=True, params=("days",)),
     "network_stock": Source("network_stock", PROGRAM, "points", item=True, as_of=True, params=("window_days",)),
     "network_tree": Source("network_tree", PROGRAM, "roots", item=True, as_of=True, params=("window_days",)),
     "stock_flow": Source("stock_flow", PROGRAM, "*", item=True, as_of=True),
@@ -221,7 +223,11 @@ def run(request, definition, spec: dict, *, opportunity_ids, as_of: date | None 
                     payload["item_id"] = item
             if source.as_of and as_of is not None:
                 payload["as_of"] = as_of.isoformat()
-            if source.scope == OPPORTUNITY and spec["source"] in ("worker_stock", "distribution_list"):
+            if source.scope == OPPORTUNITY and spec["source"] in (
+                "worker_stock",
+                "worker_stock_days",
+                "distribution_list",
+            ):
                 payload["opportunity_id"] = opp
             if spec["source"] == "stock_forecast":
                 # Run once for the programme, over the workflow's own opportunities in it.
