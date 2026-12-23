@@ -205,7 +205,8 @@ so a regeneration applies them again. Training and pay are read on
 - `stock_outs` reads the supply chain: the handouts to each worker, and the dispensing rule
   for what one visit uses. It is skipped on a first build, which has no stock yet; apply it
   in place once stock has been handed out. It takes the removed visits' use back out of the
-  stock ledger; if the visits are restored later, the visit reader books their use again.
+  stock ledger. If you restore those visits later, their use is NOT booked again (the visit
+  reader lists them as `reinstated_after_reversal`), so settle the handouts before applying it.
 - `payments` pays approved visits at one declared rate. A clone has no payment unit.
 
 The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
