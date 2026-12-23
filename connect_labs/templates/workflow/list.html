@@ -1192,11 +1192,11 @@
                                         if (this.jobStatus === 'running' && this.jobId) {
                                             this.startPolling();
                                         }
-                                        // Cleanup on component destroy
-                                        this.$cleanup(() => {
-                                            if (this.eventSource) this.eventSource.close();
-                                            if (this.pollInterval) clearInterval(this.pollInterval);
-                                        });
+                                    },
+                                    // Alpine calls this when the row is removed.
+                                    destroy() {
+                                        if (this.eventSource) this.eventSource.close();
+                                        if (this.pollInterval) clearInterval(this.pollInterval);
                                     },
                                     connectToJobStream() {
                                         if (this.eventSource) this.eventSource.close();
