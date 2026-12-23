@@ -2,6 +2,8 @@
 web pages have is a tool, and a new operation needs no work here.
 """
 
+import jsonschema
+
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.mcp.connect_token import require_connect_token
 from connect_labs.mcp.tool_registry import register
@@ -110,4 +112,6 @@ for _operation in agent_operations().values():
         description=_operation.summary,
         input_schema=_schema_with_scope(_operation.input_schema),
         is_write=_operation.is_write,
+        # What an operation raises to refuse a payload: the HTTP adapter (api_views) answers 400 to both.
+        refusals=(jsonschema.ValidationError, ValueError),
     )(_make_handler(_operation))

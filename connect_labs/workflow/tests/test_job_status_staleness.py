@@ -78,3 +78,24 @@ def test_a_running_job_whose_heartbeat_has_gone_stale_is_reported_failed():
     snapshot = job_status_snapshot("task-abc", active_job)
     assert snapshot["status"] == "failed"
     assert "didn't finish" in snapshot["error"]
+
+
+def test_the_stream_survives_a_job_waiting_to_be_retried():
+    """Celery keeps the exception that caused the retry where progress normally is."""
+    from celery.exceptions import Retry
+    from django.test import RequestFactory
+
+    from connect_labs.workflow import views
+
+    metas = [{"status": "RETRY", "result": Retry("again")}, {"status": "REVOKED", "result": None}]
+    task = mock.Mock(_get_task_meta=mock.Mock(side_effect=metas))
+    request = RequestFactory().get("/", {"run_id": "1"})
+    request.user = mock.Mock(is_authenticated=True)
+    with (
+        mock.patch("celery.result.AsyncResult", return_value=task),
+        mock.patch.object(views, "read_active_job", return_value={"status": "running"}),
+        mock.patch("time.sleep"),
+    ):
+        response = views.JobStatusStreamView().get(request, "task-abc")
+        body = "".join(c.decode() if isinstance(c, bytes) else c for c in response.streaming_content)
+    assert "Processing..." in body and "Cancelled" in body

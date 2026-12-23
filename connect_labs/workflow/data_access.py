@@ -2351,7 +2351,9 @@ class WorkflowDataAccess(BaseDataAccess):
             ) as client:
                 records = client.fetch_all(endpoint)
         except ExportAPIError as e:
-            logger.log(export_failure_level(e), f"Failed to fetch workers for opp {opportunity_id}: {e}")
+            # Connect answers 404 for an opportunity this viewer may not read: its answer, not a failure.
+            level = logging.WARNING if e.status_code == 404 else export_failure_level(e)
+            logger.log(level, f"Failed to fetch workers for opp {opportunity_id}: {e}")
             return []
 
         workers = []

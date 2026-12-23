@@ -56,6 +56,13 @@ EVENT_DOWNLOAD = "download"
 EVENT_RESULT = "result"
 EVENT_ERROR = "error"
 
+#: The table holding each stage's finished rows, as CacheConcurrencyError names it.
+STAGE_CACHE_TABLES = {
+    CacheStage.VISIT_LEVEL: "labs_computed_visit_cache",
+    CacheStage.ENTITY: "labs_computed_entity_cache",
+    CacheStage.AGGREGATED: "labs_computed_flw_cache",
+}
+
 # A reader that loses the race to fill a gdrive raw slot waits this long for the
 # winner's rows before reading Drive itself (bounded, failing open into a read, like
 # backend.FORCED_REFRESH_PEER_WAIT_SECONDS). The measured worst case is ~4 minutes:
@@ -1128,7 +1135,7 @@ class AnalysisPipeline:
                             f"[Pipeline/{self.backend_name}] Processing {n_visits} visits " "with unfiltered config"
                         )
 
-                        self.backend.process_and_cache(
+                        unfiltered_result = self.backend.process_and_cache(
                             self.request,
                             unfiltered_config,
                             opp_id,
@@ -1145,6 +1152,10 @@ class AnalysisPipeline:
 
                         # expected_count=0: we just wrote this cache, skip count validation
                         filtered_result = _get_cached_for_stage(0)
+                        if filtered_result is None and n_visits == 0:
+                            # An opportunity with no visits leaves no cache rows to read back, and no filter
+                            # changes that: the answer is the empty result just computed.
+                            filtered_result = unfiltered_result
 
                         if filtered_result:
                             yield (EVENT_STATUS, {"message": "Complete!"})
@@ -1287,7 +1298,7 @@ class AnalysisPipeline:
                     yield (EVENT_STATUS, {"message": f"Processing {n_visits} visits..."})
                     logger.info(f"[Pipeline/{self.backend_name}] Processing {n_visits} visits with unfiltered config")
 
-                    self.backend.process_and_cache(
+                    unfiltered_result = self.backend.process_and_cache(
                         self.request,
                         unfiltered_config,
                         opp_id,
@@ -1304,6 +1315,10 @@ class AnalysisPipeline:
 
                     # expected_count=0: we just wrote this cache, skip count validation
                     filtered_result = _get_cached_for_stage(0)
+                    if filtered_result is None and n_visits == 0:
+                        # An opportunity with no visits leaves no cache rows to read back, and no filter
+                        # changes that: the answer is the empty result just computed.
+                        filtered_result = unfiltered_result
 
                     if filtered_result:
                         yield (EVENT_STATUS, {"message": "Complete!"})
@@ -1609,8 +1624,25 @@ class AnalysisPipeline:
             yield (EVENT_RESULT, result)
 
         except Exception as e:
+            from connect_labs.labs.analysis.backends.sql.cache import CacheConcurrencyError
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
             from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
+
+            if (
+                type(e) is CacheConcurrencyError
+                and e.table == STAGE_CACHE_TABLES.get(terminal_stage)
+                and not force_refresh
+            ):
+                # Another run wrote this same result first. The unique key only refuses us once that
+                # run has committed all its rows, so they are the answer: serve them. This run began
+                # with a cache miss, so rows found now are new; a forced refresh began without looking,
+                # and could be handed the old rows it was asked to replace.
+                peer_result = _get_cached_for_stage(0)
+                if peer_result is not None:
+                    logger.warning(f"[Pipeline/{self.backend_name}] Serving the result a parallel run stored: {e}")
+                    yield (EVENT_STATUS, {"message": "Complete!"})
+                    yield (EVENT_RESULT, peer_result)
+                    return
 
             if isinstance(e, GDriveSourceError | OpportunityNotServedError):
                 # Unauthorized / unshared / unparseable Drive input, or a synthetic opportunity

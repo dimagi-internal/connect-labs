@@ -245,3 +245,11 @@ def test_the_mcp_path_rejects_an_undeclared_top_level_key():
                 undeclared_key="x",
             )
     assert not fake_access.create_quote.called
+
+
+def test_a_payload_an_operation_refuses_is_a_refusal_to_the_tool_server():
+    """The HTTP adapter answers 400 to these; the MCP surface must not log them as labs' own errors."""
+    import connect_labs.supply_chain.mcp_tools  # noqa: F401
+
+    for name in agent_operations():
+        assert get_tool(f"{TOOL_PREFIX}{name}").refusals == (jsonschema.ValidationError, ValueError), name

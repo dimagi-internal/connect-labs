@@ -14,6 +14,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import timedelta
 
 import pytest
@@ -219,3 +220,44 @@ def test_run_registry_tool_maps_mcptoolerror_code(monkeypatch):
     assert "nope" in str(excinfo.value)
     assert isinstance(excinfo.value.__cause__, MCPToolError)
     assert excinfo.value.__cause__.code == "PERMISSION_DENIED"
+
+
+@pytest.mark.parametrize(
+    "raised, refused",
+    [
+        (ValueError("give it at least one line"), True),
+        (json.JSONDecodeError("bad", "x", 0), False),
+        (KeyError("x"), False),
+    ],
+    ids=["a refusal", "unreadable data", "a bug"],
+)
+def test_a_tools_own_refusal_is_an_answer_not_a_fault(monkeypatch, caplog, raised, refused):
+    from fastmcp.exceptions import ToolError
+
+    from connect_labs.mcp import server
+    from connect_labs.mcp.tool_registry import Tool as RegistryToolSpec
+
+    def _handler(user):
+        raise raised
+
+    codes = []
+    spec = RegistryToolSpec(
+        name="t",
+        description="d",
+        input_schema={"type": "object"},
+        handler=_handler,
+        is_write=False,
+        refusals=(ValueError,),
+    )
+    monkeypatch.setattr(server, "_write_audit", lambda *a, **k: codes.append(k.get("error_code")))
+    monkeypatch.setattr(server, "current_user", lambda: None)
+
+    with pytest.raises(ToolError) as excinfo:
+        server._run_registry_tool(spec, {})
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    if refused:
+        assert str(excinfo.value) == "give it at least one line"
+        assert codes == ["INVALID_ARGUMENT"] and not errors
+    else:
+        assert "Traceback" in str(excinfo.value)
+        assert codes == ["UPSTREAM_ERROR"] and errors

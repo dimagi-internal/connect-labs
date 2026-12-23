@@ -6859,7 +6859,10 @@ class JobStatusStreamView(LoginRequiredMixin, View):
                     )
                     break
                 else:
-                    meta = task_meta.get("result", {}) or {}
+                    # A task waiting to be retried holds the exception that made it retry here, not progress.
+                    meta = task_meta.get("result")
+                    if not isinstance(meta, dict):
+                        meta = {}
 
                     # Build event data with stage info
                     event_data = {
