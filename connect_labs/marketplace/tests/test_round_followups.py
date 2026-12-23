@@ -345,9 +345,55 @@ class TestTheTool:
         with pytest.raises(MCPToolError):
             tools.marketplace_round_followups_set(outsider, "followups-2026", FORMS)
 
+    def test_forms_that_leave_links_out_keep_them(self, call, ace):
+        linked = [{**FORMS[0], "links": {"Cypress Group": ":3"}}]
+        tools.marketplace_round_followups_set(ace, "followups-2026", linked)
+        kept = tools.marketplace_round_followups_set(ace, "followups-2026", FORMS)["followup_forms"][0]
+        assert kept["links"] == {"Cypress Group": ":3"}
+        cleared = tools.marketplace_round_followups_set(ace, "followups-2026", [{**FORMS[0], "links": {}}])
+        assert "links" not in cleared["followup_forms"][0]
+
     def test_the_rounds_list_never_gives_the_sheet_address(self, imported, ace):
         forms = tools.marketplace_rounds_list(ace, slug="followups-2026")["rounds"][0]["followup_forms"]
         assert forms and all("spreadsheet_id" not in f and "tab" not in f for f in forms)
+
+
+class TestLinkingOne:
+    def _link(self, user, name, response, form="prog-a"):
+        return tools.marketplace_round_followup_link(
+            user, "followups-2026", form, name, response.pk if response else None
+        )
+
+    @pytest.fixture
+    def birch(self, imported):
+        return imported.responses.get(llo_entity__slug="birch")
+
+    def test_links_now_leaves_the_others_and_survives_an_import(self, imported, ace, birch):
+        alder = imported.responses.get(llo_entity__slug="alder")
+        self._link(ace, "Birch Health", alder)
+        out = self._link(ace, "cypress group", birch)
+        assert [f["response_id"] for f in out["followups"]] == [birch.pk]
+        assert out["links_on_form"] == 2
+        imported.refresh_from_db()
+        followup_responses.ingest(imported, _rows())
+        linked = {f.org_name: f.response_id for f in imported.followups.filter(form_key="prog-a")}
+        assert linked["Cypress Group"] == birch.pk and linked["Birch Health"] == alder.pk
+
+    def test_taking_it_back_matches_again(self, imported, ace, birch):
+        self._link(ace, "Cypress Group", birch)
+        out = self._link(ace, "Cypress Group", None)
+        assert out["followups"][0]["response_id"] is None and out["links_on_form"] == 0
+
+    @pytest.mark.parametrize("name, form", [("Nobody", "prog-a"), ("", "prog-a"), ("Cypress Group", "nope")])
+    def test_refuses_what_it_cannot_find(self, imported, ace, birch, name, form):
+        with pytest.raises(MCPToolError):
+            self._link(ace, name, birch, form)
+
+    def test_refuses_another_rounds_application_and_other_people(self, imported, ace, outsider, birch):
+        with pytest.raises(MCPToolError):
+            tools.marketplace_round_followup_link(ace, "followups-2026", "prog-a", "Cypress Group", 999999)
+        with pytest.raises(MCPToolError):
+            self._link(outsider, "Cypress Group", birch)
 
 
 class TestTheImport:

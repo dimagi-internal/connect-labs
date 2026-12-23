@@ -879,14 +879,16 @@ def marketplace_round_screen_decide(user, response_id: int, result: str, why: st
         "already applied. Their answers are shown on each applicant's submission page and in the "
         "round table, and never count as submissions, organisations or countries. Each is linked "
         "to an applicant by email, then by organisation; one that matches nobody is listed on the "
-        "round page as not linked. Replaces the round's list whole; [] clears it. Each form: "
+        "round page as not linked. Replaces the round's list whole; [] clears it. To link one "
+        "follow-up, use `marketplace_round_followup_link` instead. Each form: "
         "{key, label, spreadsheet_id, tab, program (the program it is about) or program_question "
         "(the header of the column saying which program a row is about), area_questions (ids of "
         "its questions about where they would work and what need or data guided that; read with "
         "the round's 'how did you choose your areas' answers by the area-choice goal), links (a "
         "person's decisions on rows the import left not linked, such as a misspelt name: "
         "{organisation name as written on the follow-up: '<form>:<source_row>' of its application, "
-        "both from `marketplace_round_responses`}; they outrank the matching)}. Read at the "
+        "both from `marketplace_round_responses`}; they outrank the matching; a form that leaves "
+        "`links` out keeps the ones it has, {} clears them)}. Read at the "
         "next import (`marketplace_import` with `rounds`), after which `marketplace_rounds_list` "
         "with `slug` shows each form's question ids. The directory's service account needs read "
         "access to the sheet. Only members of the organisation that ran the round may set them. "
@@ -922,6 +924,66 @@ def marketplace_round_followups_set(user, slug: str, forms: list) -> dict[str, A
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "followup_forms": round_.followup_forms}
+
+
+@register(
+    name="marketplace_round_followup_link",
+    description=(
+        "Say which application one follow-up of a marketplace round belongs to, when the import "
+        "could not tell (the round page lists those as not linked). Changes only that decision, "
+        "takes effect at once, outranks the matching and is kept by later imports. `response_id` "
+        "null takes the decision back. It covers every follow-up on that form giving that "
+        "organisation name, so check `followups` in the result. Only members of the organisation "
+        "that ran the round. Get the requester's approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string", "description": "The round's slug."},
+            "form": {
+                "type": "string",
+                "description": "The follow-up form's `key`, from `marketplace_rounds_list` with `slug`.",
+            },
+            "org_name": {"type": "string", "description": "The organisation name as written on the follow-up."},
+            "response_id": {
+                "type": ["integer", "null"],
+                "description": "The application it belongs to; null to take the decision back.",
+            },
+        },
+        "required": ["slug", "form", "org_name", "response_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_followup_link(user, slug: str, form: str, org_name: str, response_id: int | None) -> dict:
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import Solicitation
+
+    try:
+        round_, rows = SolicitationsDataAccess(user=user).link_round_followup(slug, form, org_name, response_id)
+    except Solicitation.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValidationError as e:
+        raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
+    return {
+        "slug": round_.slug,
+        "form": form,
+        "followups": [
+            {
+                "org_name": f.org_name,
+                "source_row": f.source_row,
+                "submitted_at": f.submitted_at.isoformat() if f.submitted_at else None,
+                "response_id": f.response_id,
+                "basis": f.match_basis,
+            }
+            for f in rows
+        ],
+        "links_on_form": len(next(x for x in round_.followup_forms if x["key"] == form).get("links") or {}),
+    }
 
 
 @register(

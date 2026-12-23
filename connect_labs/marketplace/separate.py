@@ -248,7 +248,7 @@ def _left_to_do(org, target, responses, followups, retired, wanted) -> list[str]
     if followups["not_linked"]:
         out.append(
             f"{followups['not_linked']} follow-up(s) gave only the shared name and are now not linked; "
-            "link each with marketplace_round_followups_set."
+            "link each with marketplace_round_followup_link."
         )
     if retired:
         out.append(f"{retired} credibility score(s) read both organisations' follow-ups; score the round again.")

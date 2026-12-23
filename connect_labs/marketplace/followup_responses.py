@@ -20,7 +20,8 @@ Where the forms are is the round's `followup_forms`, a list of:
     links             a person's decisions on rows nothing could link for certain (a
                       misspelt name, another email): {organisation name as written on
                       the follow-up: "<form slug>:<row>" of the application it belongs
-                      to}. They outrank the matching below
+                      to}. They outrank the matching below. `set_link` adds or removes
+                      one; a list of forms that leaves them out keeps them
     questions         [{id, text}] as last read, written by the import
 
 The daily directory import (`importer._import_rounds`) reads every round's forms
@@ -67,13 +68,15 @@ def normalise_forms(raw, previous: list[dict] | None = None) -> list[dict]:
     """The round's follow-up forms as stored. Refuses what could never be read.
 
     A form keeps the questions an earlier import read for it, so changing a
-    label does not blank the page until the next import.
+    label does not blank the page until the next import. It keeps its `links`
+    too when they are left out, since they are people's decisions; {} clears them.
     """
     if raw in (None, ""):
         return []
     if not isinstance(raw, list):
         raise ValidationError("followup_forms must be a list of forms.")
     read_before = {f.get("key"): f.get("questions") or [] for f in previous or []}
+    linked_before = {f.get("key"): f.get("links") for f in previous or []}
     out, seen = [], set()
     for item in raw:
         if not isinstance(item, dict):
@@ -106,7 +109,7 @@ def normalise_forms(raw, previous: list[dict] | None = None) -> list[dict]:
                 form[name] = value
         if area:
             form["area_questions"] = [str(q).strip() for q in area if str(q).strip()]
-        links = _normalise_links(key, item.get("links"))
+        links = _normalise_links(key, item["links"] if "links" in item else linked_before.get(key))
         if links:
             form["links"] = links
         out.append(form)
@@ -309,15 +312,56 @@ def relink(round_, response_ids) -> dict:
     apart may each hold the other's. Uses the import's own matching, so the next
     import agrees. Returns {"moved", "not_linked"}.
     """
+    return _match_again(round_, round_.followups.filter(response_id__in=response_ids).defer("answers"))
+
+
+def set_link(round_, form_key: str, org_name: str, response_id: int | None) -> list:
+    """Record a person's decision on one form's follow-ups from `org_name`, and apply it now.
+
+    `response_id` is the application they belong to; None takes the decision
+    back, so they are matched as if nobody had decided. Every other decision
+    is left as it is. Returns the follow-ups it covers: more than one when
+    the same name answered the form more than once.
+    """
+    wanted = normalise(org_name or "")
+    with transaction.atomic():
+        current = type(round_).objects.select_for_update().only("pk", "followup_forms").get(pk=round_.pk)
+        forms = current.followup_forms or []
+        form = next((f for f in forms if f["key"] == form_key), None)
+        if form is None:
+            raise ValidationError(
+                f"No follow-up form {form_key!r} on this round; it has: {', '.join(f['key'] for f in forms) or 'none'}."
+            )
+        rows = [
+            f
+            for f in round_.followups.filter(form_key=form_key).defer("answers")
+            if wanted and normalise(f.org_name) == wanted
+        ]
+        if not rows:
+            raise ValidationError(f"No follow-up on form {form_key!r} is from {org_name!r}.")
+        links = {name: target for name, target in (form.get("links") or {}).items() if normalise(name) != wanted}
+        if response_id is not None:
+            application = round_.responses.defer("responses").filter(pk=response_id).first()
+            if application is None:
+                raise ValidationError(f"Application {response_id} is not one of this round's.")
+            links[rows[0].org_name.strip()] = f"{application.source_form}:{application.source_row}"
+        form["links"] = _normalise_links(form_key, links)
+        current.save(update_fields=["followup_forms"])
+        round_.followup_forms = current.followup_forms
+        _match_again(round_, rows)
+    return rows
+
+
+def _match_again(round_, followups) -> dict:
     links = {
         key: {normalise(name): target for name, target in (form.get("links") or {}).items()}
         for key, form in _forms(round_).items()
     }
     applicants = _Applicants(round_)
     stats = {"moved": 0, "not_linked": 0}
-    for f in round_.followups.filter(response_id__in=response_ids).defer("answers"):
+    for f in followups:
         response, state, basis = applicants.match(f.org_name, _emails(f.email), links.get(f.form_key))
-        if response is not None and response.pk == f.response_id:
+        if (response and response.pk) == f.response_id and basis == f.match_basis:
             continue
         f.response, f.match_state, f.match_basis = response, state, basis
         f.save(update_fields=["response", "match_state", "match_basis"])
