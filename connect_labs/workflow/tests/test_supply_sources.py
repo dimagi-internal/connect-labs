@@ -405,3 +405,6 @@ def test_the_stock_review_draws_the_days_and_asks_for_another_day_or_item_throug
     render = template["render_code"]
     assert "Stock in workers' hands, day by day" in render
     assert "actions.querySupply(" in render and "asOf ? { as_of: asOf } : {}" in render
+    # `view.supply` is set on a live run too, so only a completed or stamped run hides the controls.
+    assert "!(view && view.supply)" not in render
+    assert "view.isCompleted" in render and "instance.snapshot" in render
