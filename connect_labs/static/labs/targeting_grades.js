@@ -64,12 +64,12 @@
     return null;
   }
 
-  // How a place ranks on the call's map of need ("Need 82%: rank 3 of 74"), or '' when it is not ranked.
+  // How a place ranks on the call's map of need ("Need 82%, #3 of 74"), or '' when it is not ranked.
   function needText(cfg, key) {
     const n = needOf(cfg, key);
     if (!n) return '';
     const whole = n.key === key ? '' : ` (${n.name} as a whole)`;
-    return `Need ${n.value}: rank ${n.rank} of ${cfg.need_of}${whole}`;
+    return `Need ${n.value}, #${n.rank} of ${cfg.need_of}${whole}`;
   }
 
   function el(tag, attrs, text) {

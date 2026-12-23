@@ -93,7 +93,7 @@ test('a picked place says how it ranks on the need map, and an unranked one says
     need: { 'b-baidoa': { rank: 3, value: '82%', colour: '#7f2704' } },
     need_of: 74,
   };
-  assert.equal(T.needText(cfg, 'b-baidoa'), 'Need 82%: rank 3 of 74');
+  assert.equal(T.needText(cfg, 'b-baidoa'), 'Need 82%, #3 of 74');
   assert.equal(T.needText(cfg, 'b-dinsoor'), '');
   assert.equal(T.needText({}, 'b-baidoa'), '');
   const city = {
@@ -102,6 +102,6 @@ test('a picked place says how it ranks on the need map, and an unranked one says
   };
   assert.equal(
     T.needText(city, 'hdx-SOM.012.010'),
-    'Need 44: rank 9 of 74 (Banadir as a whole)',
+    'Need 44, #9 of 74 (Banadir as a whole)',
   );
 });

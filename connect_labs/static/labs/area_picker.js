@@ -1393,6 +1393,16 @@
         // Two fills mix into a third colour: a pick is an outline here, so the shade stays readable.
         map.setPaintProperty('sap-picked-fill', 'fill-opacity', 0);
         map.setPaintProperty('sap-picked-line', 'line-width', 4);
+        // White under the grade's colour, so it reads on any shade.
+        map.addLayer(
+          {
+            id: 'sap-picked-case',
+            type: 'line',
+            source: 'sap-picked',
+            paint: { 'line-color': '#ffffff', 'line-width': 8 },
+          },
+          'sap-picked-line',
+        );
       }
       fit();
 
@@ -1405,13 +1415,17 @@
       // The boundary layer adds its outlines later, above ours: keep the call's
       // dashed limits on top once they arrive, or they hide under them.
       let limitsOnTop = !limits.length;
+      let picksOnTop = !drawnLayers;
       map.on('sourcedata', (e) => {
-        if (
-          limitsOnTop ||
-          e.sourceId !== 'mp-admin' ||
-          !map.getLayer('mp-admin-line')
-        )
-          return;
+        if (e.sourceId !== 'mp-admin' || !map.getLayer('mp-admin-line')) return;
+        if (!picksOnTop) {
+          // On a shaded map a pick is only its outline: it goes above theirs.
+          ['sap-picked-case', 'sap-picked-line'].forEach((id) =>
+            map.moveLayer(id),
+          );
+          picksOnTop = true;
+        }
+        if (limitsOnTop) return;
         map.moveLayer('sap-limits-line');
         limitsOnTop = true;
       });
