@@ -363,6 +363,25 @@ def test_before_breadcrumb_strips_urls_in_log_messages():
     assert before_breadcrumb(crumb, {})["message"] == 'HTTP Request: GET https://c/api/?[Filtered] "HTTP/1.1 200 OK"'
 
 
+def test_an_error_after_huge_queries_is_small_enough_for_sentry_to_accept(captured_events):
+    """Sentry answers 413 to an event over 1 MB, and the error in it is lost."""
+    import json
+
+    import sentry_sdk
+
+    sql = "DELETE FROM t WHERE id IN (" + ", ".join(["%s"] * 10_000) + ")"
+    for _ in range(100):
+        sentry_sdk.add_breadcrumb(message=sql, category="query", data={"db.query": sql})
+    try:
+        raise ValueError("x" * 1_000_000)
+    except ValueError:
+        sentry_sdk.capture_exception()
+
+    event = captured_events[-1]
+    assert len(json.dumps(event, default=str)) < 1_000_000
+    assert event["breadcrumbs"]["values"][-1]["message"].startswith("DELETE FROM t")
+
+
 def test_before_send_transaction_scrubs_request_and_spans():
     event = {
         "type": "transaction",

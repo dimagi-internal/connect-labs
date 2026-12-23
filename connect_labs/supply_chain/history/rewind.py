@@ -6,7 +6,10 @@ Every revision this program recorded after `as_of` is undone, newest first
 
 - `update` puts back the old value of each changed field;
 - `create` deletes the row -- rows created later go first, so a child (or an
-  award that PROTECTs its quote) leaves before its parent;
+  award that PROTECTs its quote) leaves before its parent. A row that one
+  staying behind still names stays too: whatever named it by `as_of` shows it
+  was there, however late its own record is dated (on a synthetic program the
+  two can be dated by different evidence, see `_when`);
 - `delete` re-inserts the row from its flat snapshot, with the same pk. The
   snapshot leaves out `created_at`/`updated_at` (capture ignores them), so
   they are rebuilt from the row's own revisions: created when its first
@@ -164,12 +167,15 @@ class _Batch:
     row created later, so it cannot point at one. The one way the order shows is
     a unique value a later row is still holding, so `add_update` refuses an
     update that could collide and the caller undoes it in its place.
+
+    A create that a row still there names is carried into the next batch, which
+    may undo the row naming it. One still named after the last batch is kept.
     """
 
     def __init__(self):
         self.updates = {}  # {(model, pk): {attname: old value, as stored}}
         self.creates = {}  # {model: [pk]}, models in the order their newest row was made
-        self.rows = []  # [(model, pk)] of the creates, newest first
+        self.new_creates = False  # whether any were added since the last undo
 
     def add_update(self, model, pk, old):
         names, special = _unique(model)
@@ -181,34 +187,57 @@ class _Batch:
 
     def add_create(self, model, pk):
         self.creates.setdefault(model, []).append(pk)
-        self.rows.append((model, pk))
+        self.new_creates = True
 
-    def undo(self):
+    def undo(self, last=False):
         same = {}  # rows that go back to the same values share one statement
         for (model, pk), old in self.updates.items():
             key = (model, json.dumps(old, sort_keys=True, cls=DjangoJSONEncoder))
             same.setdefault(key, (model, old, []))[2].append(pk)
         for model, old, pks in same.values():
             _put_back(model, pks, old)
+        self.updates = {}
+        # Rows carried over wait for new ones to go with, or for the end.
+        if self.new_creates or last:
+            self._delete_creates()
+            self.new_creates = False
+
+    def _delete_creates(self):
+        """Delete every created row that nothing staying behind names; the others stay in `creates`."""
         # Newest-made model first, but one whose rows another still names waits for it.
-        waiting = list(self.creates)
-        while waiting:
+        while self.creates:
+            waiting = list(self.creates)
             named = {m: any(m in _protects(other) for other in waiting if other is not m) for m in waiting}
-            for model in sorted(waiting, key=named.get):
-                try:
-                    with transaction.atomic():
-                        _delete_together(model, self.creates[model])
-                except (ProtectedError, RestrictedError):
-                    continue
-                waiting.remove(model)
-                break
-            else:
-                # What is left protects each other's rows: undo it in recorded order.
-                for model, pk in self.rows:
-                    if model in waiting:
-                        model._base_manager.filter(pk=pk).delete()
-                break
-        self.__init__()
+            waiting.sort(key=named.get)
+            if not (
+                any(self._delete(model, self.creates[model]) for model in waiting)
+                or any([self._delete_unnamed(model) for model in waiting])
+            ):
+                return
+
+    def _delete(self, model, pks):
+        """Delete these rows of `model` and forget them, or change nothing and return False."""
+        try:
+            with transaction.atomic():
+                _delete_together(model, pks)
+        except (ProtectedError, RestrictedError):
+            return False
+        gone = set(pks)
+        left = [pk for pk in self.creates[model] if pk not in gone]
+        if left:
+            self.creates[model] = left
+        else:
+            del self.creates[model]
+        return True
+
+    def _delete_unnamed(self, model):
+        """Delete the rows of `model` that no other row names. True if any went."""
+        named = _named(model, self.creates[model])
+        free = [pk for pk in self.creates[model] if pk not in named]
+        if not free:
+            return False
+        # A delete that cascades can be refused for what one of the rows takes with it.
+        return self._delete(model, free) or any([self._delete(model, [pk]) for pk in free])
 
 
 @cache
@@ -238,6 +267,27 @@ def _named_by(model):
         and all(k.remote_field.on_delete in (PROTECT, RESTRICT) for k in keys)
     )
     return keys, not plain
+
+
+def _named(model, pks):
+    """Which of these rows a row that is not going with them keeps from being deleted.
+
+    A row of the same model counts once it is itself kept: its parent then is too.
+    """
+    keys = [k for k in _named_by(model)[0] if k.remote_field.on_delete in (PROTECT, RESTRICT)]
+    named, parents = set(), []
+    for key in keys:
+        naming = key.model._base_manager.filter(**{f"{key.name}__in": pks})
+        if key.model is model:
+            parents += naming.filter(pk__in=pks).values_list("pk", key.attname)
+            naming = naming.exclude(pk__in=pks)
+        named.update(naming.values_list(key.attname, flat=True).distinct())
+    grew = True
+    while grew:
+        more = {parent for pk, parent in parents if pk in named} - named
+        named |= more
+        grew = bool(more)
+    return named
 
 
 def _delete_together(model, pks):
@@ -321,5 +371,5 @@ def rewind(program_id, as_of):
                 batch.undo()
                 values = _timestamps(model, rev, _known(model, rev.before))
                 model(**values).save_base(raw=True, force_insert=True)
-        batch.undo()
+        batch.undo(last=True)
     return undone
