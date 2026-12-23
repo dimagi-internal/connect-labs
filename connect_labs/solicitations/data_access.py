@@ -475,6 +475,22 @@ class SolicitationsDataAccess:
         round_.save(update_fields=["followup_forms"])
         return round_
 
+    def link_round_followup(self, slug: str, form: str, org_name: str, response_id: int | None) -> tuple:
+        """Say which application a round's follow-up belongs to, or take that back (None).
+
+        Returns (round, the follow-ups it covers), linked at once.
+        """
+        from connect_labs.marketplace import followup_responses
+
+        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        if round_ is None:
+            raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
+        access.require(
+            access.can_set_round_criteria(self.caller, round_),
+            "Only members of the organisation that ran this round may link its follow-ups.",
+        )
+        return round_, followup_responses.set_link(round_, form, org_name, response_id)
+
     def classify_round_area_choices(self, slug: str) -> dict:
         """Queue the AI labelling of a round's "how did you choose your areas" answers.
 

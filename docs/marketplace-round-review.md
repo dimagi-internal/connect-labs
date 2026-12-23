@@ -550,6 +550,8 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   "Follow-up received" and "Language" (the language of the form the applicant filled in) in
   place of "Delivery on Connect". The round page's follow-up filter is by the follow-up forms
   an applicant answered (`followup_responses.filter_rows`), on any round that has them.
+- `marketplace_round_followup_link`: say which application one follow-up belongs to, or take
+  that back. It changes only that entry of the form's `links` and links the follow-up at once.
 - `marketplace_round_area_choice_classify`: queue the AI labelling of the answers to
   "how did you choose the areas you work in" (`goals.area_choice_questions`) as
   `data` / `need` / `other`, each with a one-line reason, kept per submission

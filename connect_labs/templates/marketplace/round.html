@@ -426,7 +426,7 @@
       {# Follow-ups that matched no applicant: kept and shown, never dropped (marketplace/followup_responses.py). #}
       <details class="px-4 sm:px-5 py-3 border-t border-brand-border-light text-[12.5px]" data-testid="followups-not-linked">
         <summary class="cursor-pointer select-none text-amber-800">{{ followups_not_linked|length }} follow-up response{{ followups_not_linked|length|pluralize }} not linked to an applicant</summary>
-        <p class="text-gray-500 mt-2">No email or organization name on these matched an application to this round. Correct the email or organization name on the follow-up sheet, or ask the assistant to link it to its application, and the next import links them.</p>
+        <p class="text-gray-500 mt-2">No email or organization name on these matched an application to this round. Ask the assistant to link one to its application, which takes effect at once, or correct the email or organization name on the follow-up sheet, and the next import links it.</p>
         <ul class="mt-2 space-y-1">
           {% for f in followups_not_linked %}
             <li><span class="font-medium text-gray-800">{{ f.org_name }}</span> <span class="text-gray-500">· {{ f.label }}{% if f.date %} · {{ f.date|date:"j M Y" }}{% endif %}</span></li>
