@@ -1284,6 +1284,14 @@ def test_synthetic_campaign_steps_applies_and_takes_back(user, monkeypatch):
             files[filename] = json.loads(content)
 
     monkeypatch.setattr(syn, "DriveClient", FakeDrive)
+    monkeypatch.setattr(syn, "require_connect_token", lambda user: "tok")
+    taken_back = []
+
+    def fake_take_back(program_id, opportunity_id, gone, caller):
+        taken_back.append(caller.access_token)
+        return 0
+
+    monkeypatch.setattr(campaign_steps_apply, "_take_back_stock", fake_take_back)
     tool = get_tool("synthetic_campaign_steps").handler
     pay = {"amount_per_visit": "2", "currency": "USD", "pay_dates": ["2026-12-20"], "note": "assumption"}
 
@@ -1294,6 +1302,7 @@ def test_synthetic_campaign_steps_applies_and_takes_back(user, monkeypatch):
     tool(user=user, opportunity_id=opp_id, steps={}, dry_run=False)
     assert files["payment.json"] == [] and files["opportunity.json"]["currency"] == "KES"
     assert files["user_visits.json"] == [visit]
+    assert set(taken_back) == {"tok"}, "the stock ledger refuses a caller with no token"
 
     row.generated_folder_id = None
     row.save()

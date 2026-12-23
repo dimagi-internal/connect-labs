@@ -1268,7 +1268,8 @@ def synthetic_campaign_steps(user, *, opportunity_id: int, steps: dict, dry_run:
             parse_steps(steps),
             drive=DriveClient(),
             dry_run=dry_run,
-            caller=Caller(user=user),
+            # The token is how the supply chain settles what this caller holds. A dry run never asks.
+            caller=Caller(user=user, access_token=None if dry_run else require_connect_token(user)),
             via="mcp:synthetic_campaign_steps",
         )
     except service.Forbidden as exc:

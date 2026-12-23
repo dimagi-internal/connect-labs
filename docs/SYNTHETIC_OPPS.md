@@ -202,6 +202,8 @@ so a regeneration applies them again. Training and pay are read on
   than the plan expects. Each worker returns only to the groups they worked in. Its visits
   copy the answers of a visit the same worker made, moved to the new day, for a new child,
   with no photos. It must start after the first round ends.
+- A stock-out in the first round comes before the second pass, so workers also go back for the
+  children it cost.
 - `stock_outs` reads the supply chain: the handouts to each worker, and the dispensing rule
   for what one visit uses. It is skipped on a first build, which has no stock yet; apply it
   in place once stock has been handed out. It takes the removed visits' use back out of the
