@@ -550,6 +550,17 @@
                    aiNotes: this.aiNotes
                  });
                },
+               // The listed problem this photo's note starts with, or an empty string.
+               get noteReason() {
+                 return photoNoteReasons.find(r => this.notes === r || this.notes.startsWith(r + ': ')) || '';
+               },
+               // Swaps the listed problem and keeps whatever the reviewer typed after it.
+               setNoteReason(reason) {
+                 if (this.saving) return;
+                 const typed = this.noteReason ? this.notes.slice(this.noteReason.length + 2) : this.notes;
+                 this.notes = reason && typed ? reason + ': ' + typed : reason || typed;
+                 this.saveNotes();
+               },
                retryAiReview() {
                  if (this.retryingAi) return;
                  this.retryingAi = true;
@@ -799,6 +810,20 @@
                 <i class="fa-solid fa-exclamation mr-1"></i>Duplicate/Fake
               </button>
             </div>
+            {% if photo_note_reasons %}
+              <!-- What is wrong with the photo: saved as the start of its note. -->
+              <select data-photo-note-reason
+                      aria-label="What is wrong with this photo"
+                      :value="noteReason"
+                      @change="setNoteReason($event.target.value)"
+                      :disabled="saving"
+                      class="mb-1.5 w-full border border-gray-200 rounded px-2 py-1 text-xs disabled:opacity-50 focus:border-brand-indigo focus:ring-1 focus:ring-brand-indigo">
+                <option value="">Photo problem (optional)</option>
+                {% for reason in photo_note_reasons %}
+                  <option value="{{ reason.label }}" title="{{ reason.help }}">{{ reason.label }}</option>
+                {% endfor %}
+              </select>
+            {% endif %}
             <div x-data="{ showNotes: notes ? true : false }">
               <button @click="showNotes = !showNotes"
                       class="text-xs text-gray-500 hover:text-brand-indigo">
@@ -1215,6 +1240,7 @@ const runScopeQuery = owningProgramId ? '?owning_program_id=' + owningProgramId 
 // the empty string, which makes this line `const x = ;` -- a SYNTAX error that
 // kills every script after it and takes the whole review screen with it. Failing
 // to an empty list degrades one highlight instead.
+const photoNoteReasons = [{% for reason in photo_note_reasons %}'{{ reason.label|escapejs }}',{% endfor %}];
 const legacyDuplicateFakeResults = {{ legacy_duplicate_fake_results|default:"[]"|safe }};
 function isDuplicateFake(result) {
   return result === 'duplicate_fake' || legacyDuplicateFakeResults.includes(result);
