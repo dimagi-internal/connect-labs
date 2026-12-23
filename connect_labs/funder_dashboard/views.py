@@ -15,6 +15,13 @@ from connect_labs.labs.analysis.sse_streaming import BaseSSEStreamView, send_sse
 logger = logging.getLogger(__name__)
 
 
+def _unavailable_reason(exc: Exception) -> str:
+    """Why an opportunity's data is missing from the fund page, in the viewer's words."""
+    if getattr(exc, "status_code", None) == 404:
+        return "you do not have access to it on Connect, or it does not exist"
+    return "its data could not be loaded"
+
+
 class LabsLoginRequiredMixin(LoginRequiredMixin):
     login_url = "/labs/login/"
 
@@ -218,6 +225,8 @@ class FundPipelineDataView(BaseSSEStreamView):
 
             all_visits = []
             all_payments = []
+            # opportunity id -> what the totals leave out, and why
+            unavailable = {}
 
             for alloc in opp_allocations:
                 opp_id = int(alloc["opportunity_id"])
@@ -248,6 +257,7 @@ class FundPipelineDataView(BaseSSEStreamView):
                     yield send_sse_event(f"Got {len(opp_visits)} visits for {opp_name}")
                 except Exception as e:
                     logger.warning("Failed to load visits for opp %s: %s", opp_id, e)
+                    unavailable[opp_id] = {"opp_name": opp_name, "reason": _unavailable_reason(e)}
                     yield send_sse_event(f"Skipping visits for {opp_name} (data unavailable)")
 
                 # Fetch completed_works CSV for payment data
@@ -277,12 +287,17 @@ class FundPipelineDataView(BaseSSEStreamView):
                     yield send_sse_event(f"Got {len(opp_payments)} payments for {opp_name}")
                 except Exception as e:
                     logger.warning("Completed works fetch failed for opp %s: %s", opp_id, e)
+                    unavailable.setdefault(opp_id, {"opp_name": opp_name, "reason": _unavailable_reason(e)})
                     yield send_sse_event(f"Skipping payments for {opp_name} (data unavailable)")
 
             # Send final SSE event with all data
             yield send_sse_event(
                 f"Loaded {len(all_visits)} visits, {len(all_payments)} payments",
-                data={"visits": all_visits, "payments": all_payments},
+                data={
+                    "visits": all_visits,
+                    "payments": all_payments,
+                    "unavailable": list(unavailable.values()),
+                },
             )
 
         except Exception:
