@@ -32,6 +32,84 @@ const visit = {
   },
 };
 
+// The reading, without what is only on hover.
+const plain = (sections) =>
+  sections.map((s) => ({
+    title: s.title,
+    rows: s.rows.map((r) => [r.label, r.value]),
+  }));
+
+const labels = {
+  'form.child': { label: 'About the child', group: true },
+  'form.child.sex': { label: 'Sex', options: { f: 'Girl', m: 'Boy' } },
+  'form.child.signs': {
+    label: 'Which signs do you see?',
+    multiple: true,
+    options: { hot_skin: 'Hot skin', cough: 'Cough' },
+  },
+  'form.child.age': { label: 'Age…', full: 'Age in months, from the card' },
+  'form.child.age_band': { label: '', unasked: true },
+  'form.child.shown': { label: 'Tell the mother', unasked: true },
+  'form.wrap': { label: '', group: true },
+  'form.wrap.dose': { label: 'Dose given', group: true },
+  'form.wrap.dose.given': { label: 'Was it given?', options: { yes: 'Yes' } },
+  'form.visits': { label: 'Past visit', group: true },
+  'form.visits.place': { label: 'Where?' },
+};
+const asked = {
+  form_json: {
+    form: {
+      visits: [{ place: 'home' }, { place: 'clinic' }],
+      wrap: { new_question: 'not_in_app', dose: { given: 'yes' } },
+      child: {
+        shown: 'OK',
+        age_band: 'under_2',
+        signs: 'hot_skin cough rash_now',
+        age: '14',
+        sex: 'f',
+      },
+    },
+  },
+};
+
+describe('a visit read in the words of its form', () => {
+  it('uses the group, question and option labels, in the form’s order', () => {
+    expect(plain(view.sections(asked, labels))).toEqual([
+      {
+        title: 'About the child',
+        rows: [
+          ['Sex', 'Girl'],
+          ['Which signs do you see?', ['Hot skin', 'Cough', 'rash now']],
+          ['Age…', '14'],
+        ],
+      },
+      { title: 'Wrap', rows: [['New question', 'not in app']] },
+      { title: 'Dose given', rows: [['Was it given?', 'Yes']] },
+      { title: 'Past visit 1', rows: [['Where?', 'home']] },
+      { title: 'Past visit 2', rows: [['Where?', 'clinic']] },
+      {
+        title: 'Other recorded values',
+        rows: [
+          ['Age band', 'under 2'],
+          ['Shown', 'OK'],
+        ],
+      },
+    ]);
+  });
+
+  it('folds only what nobody was asked, and keeps each path on hover', () => {
+    const all = view.sections(asked, labels);
+    expect(all.filter((s) => s.folded).map((s) => s.title)).toEqual([
+      'Other recorded values',
+    ]);
+    expect(all[0].rows.map((r) => r.hint)).toEqual([
+      'form.child.sex',
+      'form.child.signs',
+      'Age in months, from the card\nform.child.age',
+    ]);
+  });
+});
+
 describe('a visit laid out for reading', () => {
   it('states the facts it has and leaves out the ones it does not', () => {
     expect(view.facts(visit)).toEqual([
@@ -44,7 +122,7 @@ describe('a visit laid out for reading', () => {
   });
 
   it('makes a section of each question group, without case plumbing or blanks', () => {
-    expect(view.sections(visit)).toEqual([
+    expect(plain(view.sections(visit))).toEqual([
       {
         title: 'Dose',
         rows: [

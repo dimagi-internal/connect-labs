@@ -132,6 +132,7 @@ urlpatterns = [
     # A draft artifact's named queries, run as the person for the page's sandboxed frame.
     path("api/artifact-draft/run/", views.ArtifactDraftRunView.as_view(), name="artifact_draft_run"),
     path("api/visits/", views.VisitsView.as_view(), name="visits"),
+    path("api/question-labels/", views.QuestionLabelsView.as_view(), name="question_labels"),
     path("api/workflows/", views.WorkflowsView.as_view(), name="workflows"),
     path("api/registries/", views.RegistriesView.as_view(), name="registries"),
     path("api/pipelines/", views.AddablePipelinesView.as_view(), name="addable_pipelines"),

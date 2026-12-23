@@ -13,6 +13,10 @@ const CHART = readFileSync(
   new URL('./result_chart.js', import.meta.url),
   'utf8',
 );
+const VISIT_VIEW = readFileSync(
+  new URL('./visit_view.js', import.meta.url),
+  'utf8',
+);
 
 function tick() {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -64,6 +68,9 @@ function mount({
   panel = false,
   canAdminAssign = false,
   conversations = [],
+  // The visit a read finds, and the answer to a read of its form's own words.
+  visit = { visit_id: 'v1' },
+  labels = null,
   // The opportunities' cached visit counts, as describe reports them: before a load from
   // Connect, and after one.
   cached = 3,
@@ -135,6 +142,7 @@ function mount({
     describeUrl: '/d',
     queryUrl: '/q',
     visitsUrl: '/v',
+    questionLabelsUrl: '/ql',
     savedUrl: '/s/',
     indexUrl: '/labs/data/',
     spacesUrl: '/sp/',
@@ -239,8 +247,11 @@ function mount({
           message: 'invalid input syntax for type numeric: "a secret"',
         }),
       };
-    if (url === '/v')
-      return ok({ visits: [{ visit_id: 'v1' }], not_found: [] });
+    if (url === '/v') return ok({ visits: [visit], not_found: [] });
+    if (url === '/ql')
+      return labels
+        ? ok(labels)
+        : { ok: false, status: 500, json: async () => ({}) };
     const body =
       url === '/q'
         ? result || RESULT
@@ -275,6 +286,7 @@ function mount({
     },
   };
   window.eval(CHART);
+  window.eval(VISIT_VIEW);
   window.eval(SCRIPT);
   return {
     window,
@@ -1714,5 +1726,61 @@ describe('artifacts over data that is not synthetic', () => {
     });
     document.querySelector('.ex-tab[aria-selected="true"] button.x').click();
     expect(destroyed).toBe(1);
+  });
+});
+
+describe('a visit opened for reading', () => {
+  const visit = {
+    visit_id: 'v1',
+    opportunity_id: 7,
+    form_json: {
+      form: { '@xmlns': 'x/visit', child: { signs: 'hot cough', band: '2' } },
+    },
+  };
+  const open = async (labels) => {
+    const { window, document, posts } = mount({ space: SPACE, visit, labels });
+    await settle();
+    await window.LABSDATA_ACTIONS.showVisit({ visit_id: 'v1' });
+    await settle();
+    return { record: document.querySelector('.ex-visit'), posts };
+  };
+
+  it('is redrawn in the words of its form, over what the visit was read from', async () => {
+    const { record, posts } = await open({
+      available: true,
+      questions: {
+        'form.child': { label: 'About the child', group: true },
+        'form.child.signs': {
+          label: 'Which signs?',
+          multiple: true,
+          options: { hot: 'Hot skin', cough: 'Cough' },
+        },
+        'form.child.band': { label: '', unasked: true },
+      },
+    });
+    expect(posts.filter((p) => p.url === '/ql').map((p) => p.body)).toEqual([
+      { space_id: 42, opportunity_id: 7, xmlns: 'x/visit' },
+    ]);
+    expect(record.querySelector('h3').textContent).toBe('About the child');
+    const asked = record.querySelector('.ex-sections dt');
+    expect(asked.textContent).toBe('Which signs?');
+    expect(asked.getAttribute('title')).toBe('form.child.signs');
+    expect(
+      [...record.querySelectorAll('.ex-sections li')].map((l) => l.textContent),
+    ).toEqual(['Hot skin', 'Cough']);
+    const folded = record.querySelector('details.ex-folded');
+    expect(folded.open).toBeFalsy();
+    expect(folded.querySelector('dt').textContent).toBe('Band');
+  });
+
+  it('keeps its question ids as words when the form cannot be read', async () => {
+    for (const labels of [null, { available: false, questions: {} }]) {
+      const { record } = await open(labels);
+      expect(record.querySelector('h3').textContent).toBe('Child');
+      expect(
+        record.querySelector('dt[title="form.child.signs"]').textContent,
+      ).toBe('Signs');
+      expect(record.querySelector('.ex-folded')).toBeNull();
+    }
   });
 });

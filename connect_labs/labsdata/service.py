@@ -977,6 +977,17 @@ def visits(caller: Caller, space: OpenSpace, visit_ids, *, for_agent: bool = Fal
     }
 
 
+def question_labels(caller: Caller, space: OpenSpace, opportunity_id, xmlns) -> dict:
+    """The form's own words for a visit of one of the space's opportunities -- the same
+    opportunities ``visits`` reads, and no others. App text only, never a submission."""
+    from .question_labels import read
+
+    held = {o.id for o in _held(space).selection.opportunities}
+    if isinstance(opportunity_id, bool) or not isinstance(opportunity_id, int) or opportunity_id not in held:
+        raise scope.ScopeError("not_held", "That opportunity is not in what you are reading.")
+    return read(caller.user, opportunity_id, str(xmlns or ""))
+
+
 # --- artifacts (models.SpaceArtifact): render code and the named queries it reads ---------
 # Drawn only in the workflow sandbox's frame. The Data page (the host) runs the queries
 # here, as the person opening the artifact, and hands the frame their rows as the render's

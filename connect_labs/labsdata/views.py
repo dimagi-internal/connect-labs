@@ -496,6 +496,15 @@ class VisitsView(_JsonView):
         return service.visits(_caller(request), _space(request, body), body.get("visit_ids") or [])
 
 
+class QuestionLabelsView(_JsonView):
+    """The question text, option labels and group titles of the form one visit came from."""
+
+    def handle(self, request, body):
+        return service.question_labels(
+            _caller(request), _space(request, body), body.get("opportunity_id"), body.get("xmlns")
+        )
+
+
 # --- saved queries (models.SavedQuery) ---------------------------------------------------
 
 

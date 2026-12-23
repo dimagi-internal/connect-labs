@@ -75,6 +75,9 @@
     .ex-sections section { break-inside: avoid; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #e7e5e4; border-radius: 10px; }
     .ex-sections h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: #16006d; }
     .ex-pairs { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 5px 12px; margin: 0; font-size: 13px; }
+    .ex-pairs dd ul { margin: 0; padding-left: 16px; list-style: disc; }
+    .ex-folded { margin: 12px 0; }
+    .ex-folded .ex-pairs { max-width: 720px; margin: 8px 0 0; }
     .ex-visit summary { cursor: pointer; font-size: 13px; color: #57534e; }
     .ex-json { margin: 0; padding: 12px 14px; max-height: 60vh; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
     .ex-btn.ghost.ready { background: #16006d; color: #fff; border-color: #16006d; box-shadow: 0 0 0 3px #c7d2fe; }
@@ -336,6 +339,7 @@
       // for the sandbox's frame.
       artifactDraftUrl: "{% url 'labsdata:artifact_draft_run' %}",
       visitsUrl: "{% url 'labsdata:visits' %}",
+      questionLabelsUrl: "{% url 'labsdata:question_labels' %}",
       savedUrl: "{% url 'labsdata:saved' %}",
       indexUrl: "{% url 'labsdata:index' %}",
       spacesUrl: "{% url 'labsdata:spaces' %}",
