@@ -558,3 +558,39 @@ def test_an_unknown_batch_is_refused(monkeypatch, connect):
     da, plan = _study(monkeypatch)
     with pytest.raises(actions.ActionError, match="no batch 99"):
         actions.preview(plan, "issue_batch", {"batch": 99}, connect=_as_me())
+
+
+def test_closing_takes_unvisited_households_off_the_phones(monkeypatch, connect):
+    """Connect lists every opportunity's work areas together on a worker's phone, so what a closed
+    study leaves assigned would turn up in the next study's list."""
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    slugs = _batch_slugs(plan, 1)
+    visited, foreign, *left = slugs
+    for slug in slugs:
+        connect.areas[slug].update(username="ada", status="NOT_VISITED")
+    connect.areas[visited]["status"] = "EXPECTED_VISIT_REACHED"
+    _elsewhere(connect, foreign)
+    connect.areas[foreign].update(username="ada", status="NOT_VISITED")
+    connect.add_area("HH-9999", username="ada")
+    connect.areas["HH-9999"]["status"] = "NOT_VISITED"
+
+    out = actions.run(da, plan, "close_fieldwork", connect=_as_me())
+
+    assert out["done"] and out["connect_taken_back"]["survey"]["taken_back"] == len(left)
+    assert f"{len(left)} household(s) nobody visited were taken off" in out["summary"]
+    assert {s for s in slugs if connect.areas[s]["username"]} == {visited, foreign}
+    assert connect.areas["HH-9999"]["username"] == "ada"
+
+
+def test_a_refused_take_back_still_closes_and_says_so(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    slug = _batch_slugs(plan, 1)[0]
+    connect.areas[slug].update(username="ada", status="NOT_VISITED")
+    connect.fail[("PATCH", "work_areas/bulk_update/")] = (502, {"error": "HQ is down"})
+
+    out = actions.run(da, plan, "close_fieldwork", connect=_as_me())
+
+    assert service.recurring_block(da.plans[plan.id])["recurring"]["closed_at"]
+    assert "may still be on phones" in out["summary"] and "HQ is down" in out["summary"]

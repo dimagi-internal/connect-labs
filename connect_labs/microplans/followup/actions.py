@@ -232,6 +232,39 @@ def _expected_points(plan, block, which) -> dict[str, str]:
     return {str(i["slug"]): i.get("centroid") for i in items}
 
 
+def _take_back(plan, block, *, at, connect) -> dict:
+    """Closing: take the unvisited work areas off the enumerators' phones, in each opportunity the
+    study has. ``{which: {opportunity_id, taken_back}}``, or its ``error`` / ``skipped`` reason."""
+    out = {}
+    for which in ("survey", "backcheck"):
+        opp, token, reason = _gate(block, which, at=at, connect=connect)
+        if not opp:
+            continue
+        out[which] = {"opportunity_id": opp}
+        if reason:
+            out[which]["skipped"] = reason
+            continue
+        try:
+            out[which]["taken_back"] = cwa.take_back(token, opp, _expected_points(plan, block, which))
+        except cwa.ConnectWorkAreaError as e:
+            out[which]["error"] = str(e)
+    return out
+
+
+def _after_close(shown: dict, taken: dict):
+    if not taken:
+        return
+    shown["connect_taken_back"] = taken
+    count = sum(t.get("taken_back", 0) for t in taken.values())
+    if count:
+        shown["summary"] += f" {count} household(s) nobody visited were taken off the enumerators' phones."
+    for t in taken.values():
+        if problem := t.get("error") or t.get("skipped"):
+            shown[
+                "summary"
+            ] += f" Unvisited households may still be on phones for opportunity {t['opportunity_id']}: {problem}"
+
+
 def _resolve(block, which, rows, supplied, *, at, connect, expected=None) -> dict:
     """Whether an assignment can be made in Connect: ``{opportunity_id, token, items, reason, sources}``."""
     opp, token, reason = _gate(block, which, at=at, connect=connect)
@@ -795,6 +828,7 @@ def run(
             shown["done"] = True
         elif action == "close_fieldwork":
             shown.update(service.close_fieldwork(da, plan, at=at))
+            _after_close(shown, _take_back(plan, block, at=at, connect=connect))
             shown["done"] = True
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e

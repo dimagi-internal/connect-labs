@@ -94,8 +94,10 @@ def normalise(visits: list[dict], fields: dict) -> list[dict]:
             {
                 "household_id": hid.upper(),
                 "enumerator": str(visit.get("username") or ""),
-                "visited_at": str(visit.get("visit_date") or ""),
-                # When the form was opened: interview length is visited_at - started_at.
+                # When the form was finished. Connect's visit_date is the form's timeStart, not its end
+                # (commcare-connect form_receiver/processor.py), so it is only the fallback: with it,
+                # interview length (visited_at - started_at) is always zero.
+                "visited_at": str(meta.get("timeEnd") or visit.get("visit_date") or ""),
                 "started_at": str(meta.get("timeStart") or "") or None,
                 "lat": _location(visit, meta)[0],
                 "lon": _location(visit, meta)[1],
