@@ -82,6 +82,10 @@ CACHES = {
     }
 }
 
+# Task results stay in this process for the same reason: a task run inline still records its
+# progress, and on a machine with no Redis that write failed the audit creation tests.
+CELERY_RESULT_BACKEND = "cache+memory://"
+
 # Long-running MCP tools run their job in the calling thread (connect_labs/mcp/jobs.py),
 # through the same claim/run/record path the worker uses, with no broker.
 MCP_JOBS_RUN_INLINE = True
