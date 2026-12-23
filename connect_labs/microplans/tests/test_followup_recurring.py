@@ -24,7 +24,7 @@ from django.urls import reverse
 from shapely.geometry import shape
 from shapely.wkt import loads as wkt_loads
 
-from connect_labs.microplans.followup import connect_visits
+from connect_labs.microplans.followup import actions, connect_visits
 from connect_labs.microplans.followup import frame as ff
 from connect_labs.microplans.followup import recurring, service, study, survey
 from connect_labs.microplans.sampling.frame import FrameResult
@@ -441,6 +441,14 @@ def test_the_monitor_reads_the_connect_opportunities_when_set(monkeypatch):
 
     failed = service.owner_monitor(da.plans[plan.id], broken)
     assert failed["errors"] and failed["total"]["visited"] == 0
+    # The monitor can show what it has, but a draw or a dataset from a failed read would be wrong.
+    for step in (
+        lambda p: service.draw_backchecks(da, p, visits_loader=broken),
+        lambda p: actions.preview(p, "draw_backchecks", visits_loader=broken, check_connect=False),
+        lambda p: service.require_read(service.study_visits(p, broken)),
+    ):
+        with pytest.raises((service.FollowupFieldworkError, actions.ActionError), match="Could not read opportunity"):
+            step(da.plans[plan.id])
 
 
 # --- views and tools ----------------------------------------------------------------------------

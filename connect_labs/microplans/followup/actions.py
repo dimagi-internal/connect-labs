@@ -440,6 +440,7 @@ def _preview_confirm(plan, block, args, *, at) -> dict:
     return {
         **{k: made[k] for k in keep},
         "start": made["batches"][0]["starts_at"][:10],
+        "start_chosen": bool(args.get("start")),
         "period": word,
         "weeks": weeks,
         "assignment_csv": service._csv_text([word, "date", "username", "order", "work_area"], rows),
@@ -627,7 +628,7 @@ def preview(
                 _note_path(out)
         elif action == "draw_backchecks":
             share = rec.recurring_config(block["recurring"].get("config"))["backcheck_share"]
-            visits = service.study_visits(plan, visits_loader)
+            visits = service.require_read(service.study_visits(plan, visits_loader), "survey")
             done = sum(
                 1
                 for v in rec.latest_visits(visits["survey"]).values()

@@ -1402,6 +1402,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
   function planChoice(field, value) {
     var next = Object.assign({}, pv, { edited: true });
     next[field] = value;
+    if (field === 'start') next.start_chosen = true;
     setAct({ busy: false, preview: next, result: null, error: null });
   }
   function planChoices() {
@@ -1457,7 +1458,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
           onClick={function () {
             previewAction('confirm_plan', {
               enumerators: pv.enumerators,
-              start: pv.start,
+              // A date nobody chose is worked out again for the team just typed.
+              start: pv.start_chosen ? pv.start : undefined,
             });
           }}
           style={{

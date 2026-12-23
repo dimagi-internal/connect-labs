@@ -462,7 +462,17 @@ def study_visits(plan, visits_loader=None) -> dict:
             out[which] = normalise(visits_loader(int(opp)))
         except Exception as e:  # noqa: BLE001 -- one unreadable opportunity must not blank the other
             out["errors"].append(f"Could not read opportunity {opp}: {e}")
+            out.setdefault("failed", {})[which] = f"Could not read opportunity {opp} from Connect: {e}."
     return out
+
+
+def require_read(visits: dict, *kinds: str) -> dict:
+    """``visits`` (``study_visits``), refused when an opportunity could not be read: a draw or a final
+    dataset made from it would say nobody was interviewed. ``kinds`` limits it to those reads."""
+    failed = [e for k, e in visits.get("failed", {}).items() if not kinds or k in kinds]
+    if failed:
+        raise FollowupFieldworkError(" ".join(failed) + " Nothing was done; try again.")
+    return visits
 
 
 def recurring_monitor(plan, visits_loader=None) -> dict:
@@ -672,7 +682,7 @@ def draw_backchecks(
     block["recurring"] = dict(block["recurring"])
     cfg = rec.recurring_config(block["recurring"].get("config"))
     share = cfg["backcheck_share"] if share is None else max(0.0, min(1.0, float(share)))
-    visits = study_visits(plan, visits_loader)
+    visits = require_read(study_visits(plan, visits_loader), "survey")
     # A draw made at a simulated moment sees only the visits done by then.
     visits["survey"] = visits_as_of(visits["survey"], at)
     issued = {(int(b["quarter"]), int(b["batch"])): b for b in issued_batches(block_as_of(block, at))}
@@ -793,6 +803,8 @@ def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at
     cfg = rec.recurring_config(block["recurring"].get("config"))
     word = cfg["cadence"]
     names = list(dict.fromkeys(str(e).strip() for e in (enumerators or []) if str(e).strip()))
+    # Planned before: the same team, unless told otherwise. Never planned: placeholders to size it.
+    names = names or list((full_plan(block) or {}).get("enumerators") or [])
     names = names or enumerator_names("enumerator", cfg["enumerators"])
     first = parse_as_of(str(start)[:10] + "T00:00:00") if start else (at or parse_as_of(rec.now_iso()))
     out = _planned_until(block, names)
@@ -856,15 +868,17 @@ def _planned_until(block: dict, names: list[str]) -> dict | None:
     ``{day, batch, enumerator}``, or None when none of them has one."""
     from connect_labs.microplans.followup import recurring as rec
 
-    planned, last = planned_entries(block), None
-    for number, kept in assignments(block).items():
-        starts_at = kept.get("starts_at") or (planned.get(str(number)) or {}).get("starts_at")
-        if not starts_at:
+    kept, last = assignments(block), None
+    for b in issued_batches(block):
+        entry = kept.get(str(int(b["number"])))
+        if not entry:
             continue
-        for d in kept["plan"]["days"]:
-            day = rec._field_date(starts_at, d["day"]).date()
+        # Nobody walks a batch before it is unlocked, so one unlocked late runs late.
+        starts = [parse_as_of(x) for x in (entry.get("starts_at"), b["issued_at"]) if x]
+        for d in entry["plan"]["days"]:
+            day = rec._field_date(max(starts), d["day"]).date()
             if d["enumerator"] in names and (last is None or day > last["day"]):
-                last = {"day": day, "batch": int(number), "enumerator": d["enumerator"]}
+                last = {"day": day, "batch": int(b["number"]), "enumerator": d["enumerator"]}
     return last
 
 

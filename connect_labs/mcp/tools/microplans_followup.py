@@ -999,7 +999,8 @@ def microplans_followup_action(
         "access_ids": access_ids,
         "start": start,
     }
-    # A draw samples the interviews completed SO FAR, so it never reads the kept copy of the visits.
+    # A draw samples the interviews completed SO FAR, not the kept copy of the visits
+    # (a forced read is at most five minutes old).
     loader = _visits_loader(user, program_id, refresh=action == "draw_backchecks")
     when = _simulated_at(program_id, at)
     connect = actions.ConnectAccess(token=lambda: require_connect_token(user))
@@ -1051,8 +1052,8 @@ def microplans_followup_dataset(user, *, program_id, plan_id, include_csv=False)
     plan, block = _recurring_plan(user, program_id, plan_id)
     loader = _visits_loader(user, program_id, refresh=True)
     try:
+        visits = service.require_read(service.study_visits(plan, loader))
         result = service.recurring_monitor(plan, loader)
-        visits = service.study_visits(plan, loader)
         data = service.final_dataset(block, visits, result.get("fieldwork"))
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))

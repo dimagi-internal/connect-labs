@@ -144,17 +144,32 @@ def test_confirming_again_replans_only_what_is_still_locked(monkeypatch):
 
 def test_planning_again_while_a_week_is_out_does_not_double_book_its_enumerators(monkeypatch):
     da, plan = _confirmed(monkeypatch)
-    actions.run(da, plan, "unlock_batch")
+    monday = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+    actions.run(da, plan, "unlock_batch", at=monday)
     entry = service.planned_entries(_block(da, plan))["1"]
     last = max(recurring._field_date(entry["starts_at"], d["day"]).date() for d in entry["plan"]["days"])
     assert last.isoformat() > "2026-11-10"
     live = da.plans[plan.id]
-    monday = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
     # Left to itself, the rest starts once week 1 is walked; asked to start sooner, it says so.
     after = service.make_full_plan(live, enumerators=TEAM, at=monday)
     assert after["overlap"] is None and after["first_day"] > last.isoformat()
     early = actions.preview(live, "confirm_plan", {"enumerators": TEAM, "start": MONDAY})
     assert "Week 1 is already out" in early["summary"] and last.isoformat() in early["overlap"]
+    # Nobody named: the confirmed team, not placeholders who are busy with nothing.
+    again = actions.preview(live, "confirm_plan", {}, at=monday)
+    assert again["enumerators"] == TEAM and again["overlap"] is None and again["start_chosen"] is False
+    assert again["first_day"] == after["first_day"]
+    # A week unlocked late is still being walked after the days it was planned for.
+    block = live.data["followup"]
+    issued = [
+        {**b, "issued_at": "2026-11-19T08:00:00+00:00"} if b.get("issued_at") else b for b in service.batches(block)
+    ]
+    late = {**block, "recurring": {**block["recurring"], "batches": issued}}
+    assert service._planned_until(late, TEAM)["day"] > max(last, datetime(2026, 11, 19).date())
+    # Assigned the older way, with no planned start: its days count from when it was issued.
+    old = {k: {x: y for x, y in v.items() if x != "starts_at"} for k, v in service.assignments(late).items()}
+    older = {**late, "recurring": {**late["recurring"], "assignments": old}}
+    assert service._planned_until(older, TEAM) == service._planned_until(late, TEAM)
     # Other people are free that week.
     assert service.make_full_plan(live, enumerators=["cy", "di"], start=MONDAY)["overlap"] is None
 
