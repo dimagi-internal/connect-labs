@@ -154,6 +154,9 @@ class TransplantClone(BaseModel):
     size: CampaignSize | None = None
     # A pool in generator/fixtures/person_names.LOCALES for invented child names (e.g. "so").
     person_names_locale: str | None = None
+    # What happens around the round of visits: training, a second pass, stock-outs, pay
+    # (campaign_steps.CampaignSteps). Checked by parse_spec.
+    steps: dict[str, Any] | None = None
 
     @property
     def label(self) -> str:
@@ -235,7 +238,14 @@ def parse_spec(data: dict, *, opportunity_ids: list[int] | None = None) -> Trans
                     "which is not one of the spec's opportunity_ids"
                 )
     if spec.clones:
+        from .campaign_steps import parse_steps
         from .generator.fixtures.person_names import LOCALES
+
+        for clone in spec.clones:
+            try:
+                parse_steps(clone.steps)
+            except ValueError as exc:
+                raise ValueError(f"transplant clone {clone.name!r}: {exc}") from None
 
         for clone in spec.clones:
             if clone.person_names_locale and clone.person_names_locale not in LOCALES:

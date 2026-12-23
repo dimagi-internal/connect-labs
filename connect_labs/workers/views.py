@@ -21,6 +21,7 @@ from . import events as ev
 from .access import view_for
 from .models import ConnectWorker, FactStatus, StaffNote, WorkerFact
 from .profile import build_profile
+from .training_and_pay import fetch, opportunity_rows, roll_up, total
 
 SOURCES = ("connect", "labs", "ocs", "personalid")
 
@@ -142,3 +143,55 @@ class WorkerPageView(LoginRequiredMixin, TemplateView):
                 fact.save(update_fields=["status", "retracted_at", "retracted_by", "retraction_reason"])
                 messages.success(request, "Fact retracted.")
         return redirect("workers:worker", username=worker.username)
+
+
+class TrainingAndPayView(LoginRequiredMixin, TemplateView):
+    """Training and pay for one opportunity's workers, or for each partner of a programme.
+
+    Only opportunities in the reader's own Connect list (or simulated ones shown to them) are read,
+    each with their own login, so the exports refuse anything the list got wrong.
+    """
+
+    login_url = "/labs/login/"
+    template_name = "workers/training_and_pay.html"
+    #: Each opportunity is four exports; a bigger programme is read one opportunity at a time.
+    MOST_OPPORTUNITIES = 12
+
+    def get_context_data(self, **kwargs):
+        from connect_labs.labs.context import get_org_data
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+
+        ctx = super().get_context_data(**kwargs)
+        opportunity_id, program_id = _int(self.request.GET.get("opportunity_id")), None
+        mine = {o["id"]: o for o in get_org_data(self.request).get("opportunities") or [] if o.get("id")}
+        if opportunity_id is not None:
+            if opportunity_id not in mine:
+                raise Http404("No such opportunity")
+            chosen = [mine[opportunity_id]]
+        else:
+            program_id = _int(self.request.GET.get("program_id"))
+            chosen = [o for o in mine.values() if program_id is not None and o.get("program") == program_id]
+            if program_id is not None and not chosen:
+                raise Http404("No such programme")
+        ctx.update(program_id=program_id, one=opportunity_id is not None, chosen=bool(chosen))
+        ctx["left_out"] = max(len(chosen) - self.MOST_OPPORTUNITIES, 0)
+        token = (self.request.session.get("labs_oauth") or {}).get("access_token") or ""
+        partners, unread = [], []
+        for opp in sorted(chosen, key=lambda o: o["id"])[: self.MOST_OPPORTUNITIES]:
+            try:
+                data = fetch(opp["id"], token)
+            except ExportAPIError:
+                unread.append(opp.get("name") or opp["id"])
+                continue
+            rows = opportunity_rows(data)
+            partners.append(
+                {"id": opp["id"], "name": opp.get("name"), "currency": data["currency"], "rows": rows, **roll_up(rows)}
+            )
+        currencies = {p["currency"] for p in partners}
+        ctx.update(
+            partners=partners,
+            unread=unread,
+            total=total(partners),
+            currency=currencies.pop() if len(currencies) == 1 else None,
+        )
+        return ctx

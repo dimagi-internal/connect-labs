@@ -19,7 +19,9 @@ from typing import Any
 from django.db.models import Q
 
 from ..progress import NULL_PROGRESS, safe_call
+from . import campaign_steps_apply
 from .bundle import make_bundle_store
+from .campaign_steps import apply_steps, parse_steps
 from .cohort import CohortSpec
 from .form_logic import apply_form_logic
 from .generator.fixtures.engine import generate as _generate
@@ -161,6 +163,31 @@ def build_one(
     return fixtures, report, manifest
 
 
+def _with_steps(fixtures, report, *, spec, clone, program_id, opp_id, areas, seed) -> dict | None:
+    """The clone's declared campaign steps, applied to its new visits. None when it declares none."""
+    steps = parse_steps(clone.steps)
+    if not steps.any:
+        return None
+    supplies = campaign_steps_apply.supplies_for(program_id, opp_id) if steps.stock_outs else None
+    skipped = steps.stock_outs is not None and not supplies
+    if skipped:  # a first build has no supply chain yet: say so rather than fail the clone
+        steps = steps.model_copy(update={"stock_outs": None})
+    result = apply_steps(
+        fixtures,
+        steps,
+        seed=seed,
+        areas=areas,
+        supplies=supplies,
+        names=campaign_steps_apply.names_config(spec, clone),
+    )
+    if skipped:
+        result.report["stock_outs"] = {"skipped": "no stock has been handed to this opportunity's workers yet"}
+    report["steps"] = result.report
+    report["generated"]["visits"] = len(fixtures["user_visits"])
+    report["generated"]["last_day"] = max(v["visit_date"] for v in fixtures["user_visits"])
+    return result.state
+
+
 def generate_transplant_cohort(
     spec: CohortSpec,
     *,
@@ -214,7 +241,19 @@ def generate_transplant_cohort(
             )
             if not pre_existing:
                 next_new = opp_id + 1
+            state = _with_steps(
+                fixtures,
+                report,
+                spec=tspec,
+                clone=clone,
+                program_id=spec.program_id,
+                opp_id=opp_id,
+                areas=resolved["clones"][i]["areas"],
+                seed=_manifest.random_seed,
+            )
             upload = upload_fixtures(drive=drive, opportunity_id=opp_id, fixtures=fixtures)
+            if state:
+                campaign_steps_apply.write_extras(drive, upload.folder_id, fixtures, state)
             report["opportunity_id"] = opp_id
             drive.upload_file(upload.folder_id, PROVENANCE_FILE, json.dumps(report, indent=2, default=str).encode())
             row = register_labs_only_opp(
@@ -269,6 +308,7 @@ def report_summary(report: dict) -> dict:
         "generated": report.get("generated"),
         "form_logic": report.get("form_logic"),
         "plan_walk": report.get("plan_walk"),
+        "steps": report.get("steps"),
         "coverage_inside_areas": (report.get("coverage") or {}).get("share_inside_worker_area"),
         "fidelity_mean_tvd": (report.get("fidelity") or {}).get("mean_tvd"),
         "description": report.get("description"),

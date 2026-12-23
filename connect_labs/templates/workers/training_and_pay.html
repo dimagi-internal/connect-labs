@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load humanize %}
+
+{% block title %}Training and pay · Connect Labs{% endblock %}
+
+{% block content %}
+<style>
+  .tp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+  .tp-tile { padding: 1rem 1.15rem; border: 1px solid #e4e3ea; border-radius: 0.75rem; background: #fff; }
+  .tp-tile dt { font-size: 0.8125rem; color: #5b6072; } .tp-tile dd { margin: 0.15rem 0 0; font-size: 1.75rem; font-weight: 600; color: #16006d; font-variant-numeric: tabular-nums; }
+  .tp-tile p { margin: 0.1rem 0 0; font-size: 0.8125rem; color: #5b6072; }
+  .tp-card { overflow-x: auto; border: 1px solid #e4e3ea; border-radius: 0.75rem; background: #fff; }
+  .tp { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+  .tp th { padding: 0.65rem 1rem; background: #f7f7fb; color: #5b6072; font-size: 0.8125rem; font-weight: 600; text-align: right; white-space: nowrap; }
+  .tp td { padding: 0.65rem 1rem; border-top: 1px solid #efeef5; text-align: right; white-space: nowrap; }
+  .tp th:first-child, .tp td:first-child { text-align: left; white-space: normal; }
+  .tp tfoot td { font-weight: 600; background: #fbfbfd; }
+  .tp small { color: #5b6072; }
+</style>
+<div class="max-w-7xl mx-auto px-0 sm:px-4 py-4 sm:py-6" data-testid="training-and-pay">
+  <h1 class="text-2xl font-semibold text-brand-deep-purple">Training and pay</h1>
+  <p class="mt-1 mb-5 text-sm text-gray-600">{% if one %}{{ partners.0.name }}{% else %}Who has finished training, what each partner's workers have earned, and what they have been paid.{% endif %}</p>
+
+  {% if unread %}<p class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="unread">Connect did not give labs these, so they are not counted: {{ unread|join:", " }}.</p>{% endif %}
+  {% if left_out %}<p class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{{ left_out }} more opportunit{{ left_out|pluralize:"y,ies" }} not shown. Open them one at a time.</p>{% endif %}
+  {% if not chosen %}<p class="rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">Choose a program or an opportunity at the top of the page.</p>
+  {% elif partners %}
+  <dl class="tp-tiles">
+    <div class="tp-tile"><dt>Workers trained</dt><dd>{{ total.trained|intcomma }}</dd><p>of {{ total.workers|intcomma }}</p></div>
+    <div class="tp-tile"><dt>Passed first time</dt><dd>{{ total.first_time|intcomma }}</dd><p>of {{ total.passed|intcomma }} who passed</p></div>
+    {% if currency is not None %}
+    <div class="tp-tile"><dt>Earned</dt><dd>{{ currency }} {{ total.earned|floatformat:"0g" }}</dd><p>for approved visits</p></div>
+    <div class="tp-tile"><dt>Paid</dt><dd>{{ currency }} {{ total.paid|floatformat:"0g" }}</dd><p>{{ currency }} {{ total.owed|floatformat:"0g" }} still owed</p></div>
+    {% endif %}
+    <div class="tp-tile"><dt>Payments confirmed</dt><dd>{{ total.confirmed|intcomma }}</dd><p>of {{ total.payments|intcomma }}, by the worker</p></div>
+  </dl>
+
+  <div class="tp-card">
+    {% if one %}{% with p=partners.0 %}
+    <table class="tp" data-testid="workers">
+      <thead><tr><th>Worker</th><th>Modules done</th><th>Trained on</th><th>Best score</th><th>Passed on try</th><th>Earned</th><th>Paid</th><th>Last paid</th><th>Confirmed</th></tr></thead>
+      <tbody>{% for r in p.rows %}
+        <tr><td>{{ r.name }}</td><td>{{ r.modules }}</td><td>{{ r.trained_on|date:"j M Y"|default:"—" }}</td>
+          <td>{% if r.score is not None %}{{ r.score }}{% if r.pass_mark %} <small>pass {{ r.pass_mark }}</small>{% endif %}{% else %}—{% endif %}</td>
+          <td>{{ r.tries|default:"—" }}</td>
+          <td>{% if r.earned is not None %}{{ p.currency }} {{ r.earned|floatformat:"2g" }}{% else %}—{% endif %}</td>
+          <td>{{ p.currency }} {{ r.paid|floatformat:"2g" }}</td><td>{{ r.last_paid|date:"j M Y"|default:"—" }}</td>
+          <td>{% if r.payments %}{{ r.confirmed }} of {{ r.payments }}{% else %}—{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table>{% endwith %}
+    {% else %}
+    <table class="tp" data-testid="partners">
+      <thead><tr><th>Opportunity</th><th>Workers</th><th>Trained</th><th>Passed first time</th><th>Earned</th><th>Paid</th><th>Still owed</th><th>Last paid</th><th>Confirmed</th></tr></thead>
+      <tbody>{% for p in partners %}
+        <tr><td><a class="text-brand-indigo hover:underline" href="?opportunity_id={{ p.id }}">{{ p.name }}</a></td><td>{{ p.workers }}</td><td>{{ p.trained }}</td><td>{{ p.first_time }}</td>
+          <td>{{ p.currency }} {{ p.earned|floatformat:"0g" }}</td><td>{{ p.currency }} {{ p.paid|floatformat:"0g" }}</td><td>{{ p.currency }} {{ p.owed|floatformat:"0g" }}</td>
+          <td>{{ p.last_paid|date:"j M Y"|default:"—" }}</td><td>{{ p.confirmed }} of {{ p.payments }}</td></tr>
+      {% endfor %}</tbody>
+      <tfoot><tr><td>All</td><td>{{ total.workers }}</td><td>{{ total.trained }}</td><td>{{ total.first_time }}</td>
+        {% if currency is not None %}<td>{{ currency }} {{ total.earned|floatformat:"0g" }}</td><td>{{ currency }} {{ total.paid|floatformat:"0g" }}</td><td>{{ currency }} {{ total.owed|floatformat:"0g" }}</td>{% else %}<td>—</td><td>—</td><td>—</td>{% endif %}
+        <td></td><td>{{ total.confirmed }} of {{ total.payments }}</td></tr></tfoot>
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

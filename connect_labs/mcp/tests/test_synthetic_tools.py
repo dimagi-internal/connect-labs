@@ -1240,3 +1240,62 @@ def test_synthetic_visits_patch_rewrites_the_fixture_in_place(user, monkeypatch)
 
     with pytest.raises(MCPToolError):
         get_tool("synthetic_visits_patch").handler(user=user, opportunity_id=opp_id, visits=[{"visit_id": 404}])
+
+
+@pytest.mark.django_db
+def test_synthetic_campaign_steps_applies_and_takes_back(user, monkeypatch):
+    import json
+
+    from connect_labs.labs.synthetic import campaign_steps_apply
+    from connect_labs.mcp.tools import synthetic as syn
+
+    opp_id = LABS_ONLY_OPP_ID_FLOOR + 78
+    row = SyntheticOpportunity.objects.create(
+        opportunity_id=opp_id, gdrive_folder_id="f1", generated_folder_id="f1", enabled=True, labs_only=True
+    )
+    monkeypatch.setattr(syn, "_require_labs_only_target", lambda user, opportunity_id: None)
+    monkeypatch.setattr(campaign_steps_apply, "invalidate_synthetic_caches", lambda opp: None)
+    visit = {
+        "id": 5,
+        "username": "w1",
+        "entity_id": "c",
+        "visit_date": "2026-12-05",
+        "status": "approved",
+        "images": [],
+        "form_json": {},
+    }
+    files = {
+        "opportunity.json": {"currency": "KES", "payment_units": []},
+        "user_visits.json": [visit],
+        "user_data.json": [{"username": "w1", "name": "Worker One"}],
+    }
+
+    class FakeDrive:
+        def list_folder(self, folder_id):
+            return {name: name for name in files}
+
+        def download_file(self, file_id):
+            return json.dumps(files[file_id]).encode()
+
+        def update_file(self, file_id, content):
+            files[file_id] = json.loads(content)
+
+        def upload_file(self, folder_id, filename, content):
+            files[filename] = json.loads(content)
+
+    monkeypatch.setattr(syn, "DriveClient", FakeDrive)
+    tool = get_tool("synthetic_campaign_steps").handler
+    pay = {"amount_per_visit": "2", "currency": "USD", "pay_dates": ["2026-12-20"], "note": "assumption"}
+
+    assert tool(user=user, opportunity_id=opp_id, steps={"payments": pay})["steps"]["payments"]["paid"] == "2.00"
+    assert "payment.json" not in files, "a dry run writes nothing"
+    tool(user=user, opportunity_id=opp_id, steps={"payments": pay}, dry_run=False)
+    assert files["payment.json"][0]["amount"] == "2.00" and files["opportunity.json"]["currency"] == "USD"
+    tool(user=user, opportunity_id=opp_id, steps={}, dry_run=False)
+    assert files["payment.json"] == [] and files["opportunity.json"]["currency"] == "KES"
+    assert files["user_visits.json"] == [visit]
+
+    row.generated_folder_id = None
+    row.save()
+    with pytest.raises(MCPToolError, match="generated visits"):
+        tool(user=user, opportunity_id=opp_id, steps={}, dry_run=False)

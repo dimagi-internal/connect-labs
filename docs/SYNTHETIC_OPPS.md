@@ -171,6 +171,43 @@ have asked for is drawn, a computed value is computed, and a child's age in mont
 birth and age in days agree. What cannot be run without the real phone (another case, GPS
 distance, photo links) stays as drawn and is named under `form_logic` in the report.
 
+#### Campaign steps: training, a second pass, stock-outs, pay
+
+One round of visits is not a whole campaign. A clone may declare `steps`, each optional
+(`labs/synthetic/campaign_steps.py`):
+
+```yaml
+      steps:
+        training:                 # every worker finishes these and passes before the first visit
+          modules: [{name: Danger signs, minutes: 40}, {name: Giving the treatment, minutes: 60}]
+          passing_score: 80
+          first_try_pass_share: 0.85
+          ends_days_before: 3
+          days: 2
+          note: assumption        # where the figures come from: a source, or "assumption"
+        second_pass:              # back to the work areas that are short of the plan
+          {start_date: 2027-01-20, days: 3, max_visits_per_worker_day: 10, found_share: 0.8, note: assumption}
+        stock_outs: {}            # a worker with none left stops until the next handout
+        payments: {amount_per_visit: "1.50", currency: USD, pay_dates: [2027-01-20, 2027-02-01], confirmed_share: 0.95, note: assumption}
+```
+
+To add, change or remove them on an opportunity that is **already generated**, without
+measuring anything again: `synthetic_campaign_steps(opportunity_id, steps, dry_run=True)`.
+Each call replaces what the last one did, the same steps always give the same visits, and
+`{}` puts the visits back as generated. The steps are saved on the programme's definition,
+so a regeneration applies them again. Training and pay are read on
+`/labs/workers/training-and-pay/?program_id=N` (or `?opportunity_id=N`).
+
+- `second_pass` needs a microplan area: "short" means fewer children seen in a work area
+  than the plan expects. Each worker returns only to the groups they worked in. Its visits
+  copy the answers of a visit the same worker made, moved to the new day, for a new child,
+  with no photos. It must start after the first round ends.
+- `stock_outs` reads the supply chain: the handouts to each worker, and the dispensing rule
+  for what one visit uses. It is skipped on a first build, which has no stock yet; apply it
+  in place once stock has been handed out. It takes the removed visits' use back out of the
+  stock ledger; if the visits are restored later, the visit reader books their use again.
+- `payments` pays approved visits at one declared rate. A clone has no payment unit.
+
 The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
 reads, as the person), `transplant_build.py` (the job's step 2).
 
