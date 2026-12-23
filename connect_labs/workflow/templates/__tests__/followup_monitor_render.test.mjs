@@ -538,6 +538,30 @@ test('a planned study shows each week against the whole plan', () => {
   assert.ok(!old.includes('Not unlocked yet'));
 });
 
+test("a locked week is not counted as assigned, nor drawn as somebody's work", () => {
+  const m = beforeFieldwork(true);
+  const open = m.fieldwork.map.points[0];
+  const lock = (id) => Object.assign({}, open, { id, status: 'locked' });
+  m.fieldwork.map.points.push(lock('HH-0098'), lock('HH-0099'));
+  const circles = (tree) => find(tree, (n) => n.type === 'circle');
+  const fillOf = (tree, id) =>
+    circles(tree).find((c) => c.key === id || (c.props && c.props.key === id))
+      .props.fill;
+  const tree = drawSaved(m);
+  const t = text(tree);
+  assert.ok(t.includes('Who visits which household'));
+  assert.ok(t.includes('Not unlocked yet 2'));
+  assert.ok(t.includes(open.enumerator + ' 2'));
+  assert.equal(fillOf(tree, 'HH-0099'), '#ffffff');
+  assert.notEqual(fillOf(tree, open.id), '#ffffff');
+  // Before anything is unlocked the map shows whose work each household will be.
+  m.fieldwork.map.points.forEach((p) => (p.status = 'locked'));
+  const all = drawSaved(m);
+  assert.notEqual(fillOf(all, 'HH-0099'), '#ffffff');
+  // (The dots' hover text still says so; the legend has no such entry.)
+  assert.ok(!/Not unlocked yet \d/.test(text(all)));
+});
+
 test('the actions follow where the study is: plan, unlock the next week, or the older way', () => {
   const live = text(drawLive(planned()));
   assert.ok(live.includes('Unlock week 2'));

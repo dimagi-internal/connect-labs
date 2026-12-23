@@ -900,12 +900,23 @@ function WorkflowUI({ definition, instance, scope, view }) {
     return e.enumerator;
   });
   var assignedTo = {};
+  // A week still locked is planned, not assigned: nobody has it in their app yet.
+  var lockedCount = 0;
   points.forEach(function (p) {
-    if (p.enumerator)
+    if (p.status === 'locked') lockedCount += 1;
+    else if (p.enumerator)
       assignedTo[p.enumerator] = (assignedTo[p.enumerator] || 0) + 1;
   });
   // Before fieldwork every household is "to go", so the map shows who has which instead.
   var colourByEnum = beforeFieldwork && assignedCount > 0;
+  // Once a week is unlocked, the ones that are not stay hollow.
+  var showLocked =
+    colourByEnum && lockedCount > 0 && lockedCount < points.length;
+  var plannedFor = {};
+  points.forEach(function (p) {
+    if (p.enumerator)
+      plannedFor[p.enumerator] = (plannedFor[p.enumerator] || 0) + 1;
+  });
   function enumColor(name) {
     var i = enumNames.indexOf(name);
     return ENUM_COLORS[(i < 0 ? 0 : i) % ENUM_COLORS.length];
@@ -1103,6 +1114,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
         {points.map(function (p) {
           var stNow = statusAt(p);
           var dim = selEnum && p.enumerator !== selEnum;
+          var byEnum = colourByEnum && !(showLocked && p.status === 'locked');
           return (
             <circle
               key={p.id}
@@ -1110,7 +1122,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
               cy={py(p.lat)}
               r={dim ? 2.5 : 4.2}
               fill={
-                colourByEnum && p.enumerator
+                byEnum && p.enumerator
                   ? enumColor(p.enumerator)
                   : STATUS[stNow]
                     ? STATUS[stNow].color
@@ -1119,7 +1131,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
               stroke={
                 selEnum && !dim
                   ? enumColor(p.enumerator)
-                  : !colourByEnum && (STATUS[stNow] || {}).ring
+                  : !byEnum && (STATUS[stNow] || {}).ring
                     ? STATUS[stNow].ring
                     : '#ffffff'
               }
@@ -1234,14 +1246,28 @@ function WorkflowUI({ definition, instance, scope, view }) {
         }}
       >
         {(colourByEnum
-          ? enumNames.map(function (n3) {
-              return {
-                key: n3,
-                color: enumColor(n3),
-                label: n3,
-                count: assignedTo[n3] || 0,
-              };
-            })
+          ? enumNames
+              .map(function (n3) {
+                return {
+                  key: n3,
+                  color: enumColor(n3),
+                  label: n3,
+                  count: (showLocked ? assignedTo : plannedFor)[n3] || 0,
+                };
+              })
+              .concat(
+                showLocked
+                  ? [
+                      {
+                        key: 'locked',
+                        color: STATUS.locked.color,
+                        ring: STATUS.locked.ring,
+                        label: STATUS.locked.label,
+                        count: lockedCount,
+                      },
+                    ]
+                  : [],
+              )
           : Object.keys(STATUS)
               .filter(function (k3) {
                 return k3 !== 'locked' || counts.locked;
