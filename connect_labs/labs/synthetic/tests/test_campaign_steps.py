@@ -176,6 +176,12 @@ def test_each_pay_day_pays_the_approved_visits_since_the_last():
     assert fixtures["user_data"][0]["payment_accrued"] == 3.0 and fixtures["opportunity"]["currency"] == "USD"
 
 
+def test_a_visit_over_the_payment_limit_is_not_paid():
+    fixtures = _fixtures([_visit(1), _visit(2, status="over_limit"), _visit(3, status="rejected")])
+    report = apply_steps(fixtures, parse_steps({"payments": PAY}), seed=1).report["payments"]
+    assert (report["approved_visits"], report["paid"]) == (1, "1.50")
+
+
 def test_steps_give_the_same_result_again_and_none_puts_everything_back():
     steps = parse_steps({"second_pass": SECOND, "stock_outs": {}, "training": TRAINING, "payments": PAY})
     original = _fixtures([_visit(n, day=f"2026-12-{4 + n:02d}") for n in range(1, 4)])
