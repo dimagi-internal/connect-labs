@@ -535,9 +535,9 @@ done
 ```
 
 Baselines: CPU 7–12%, read/write latency sub-millisecond, ~829 connection slots.
-Connections are instance-wide on a SHARED database (labs, canopy-web, ace-web):
-labs holds ~10, and since 2026-11-23 canopy-web holds one idle connection per live
-WebSocket, so the floor follows the canopy fleet (15–75 on 2026-11-24;
+Connections are instance-wide on a SHARED database (labs, canopy-web, ace-web,
+Formplayer): labs holds ~10, each Formplayer task opens a pool of up to 20, and since
+2026-11-23 canopy-web holds one idle connection per live WebSocket, so the floor follows the canopy fleet (15–75 on 2026-11-24;
 canopy-web#2889).
 
 **`labs-jj-rds-connections-high`: find out who holds them before anything else.** The
@@ -549,6 +549,22 @@ ones with literals stripped. On 2026-11-24 the page read 104. Labs held ~10, and
 canopy-web task held 57–63, of which 36 had ended on its PAT `last_used_at` stamp.
 Only when `commcare_connect` holds the climb does the labs request-path triage below
 apply.
+
+**A sudden step that then stays flat, at low RDS CPU, can be a new task opening its
+pool.** List what started in that minute (no labs sign-in needed):
+
+```bash
+P="--profile labs-observe --region us-east-1 --cluster labs-jj-cluster"
+aws ecs describe-tasks $P --tasks $(aws ecs list-tasks $P --query 'taskArns[]' --output text) \
+  --query 'sort_by(tasks,&startedAt)[].[startedAt,group,taskDefinitionArn]' --output text
+```
+
+For a task that has already ended, add `--desired-status STOPPED` to `list-tasks` (ECS keeps
+those for about an hour). A group of `family:<name>` rather than `service:<name>` is a one-off
+task somebody started by hand. `aws ecs describe-task-definition` then shows its pool size and,
+in `registeredBy`, which role made it. On 2026-12-23 the page read 130: three test copies of
+Formplayer started at 19:36:18Z and the count went from 73 to 130 within two minutes, against
+3 x `DB_POOL_SIZE` 20. A test copy that points at this database should set a small `DB_POOL_SIZE`.
 
 **A spike that is already over: the holders are gone, so ask who was ASKING.**
 `db_connection_holders` and `ops_db_connections` read the database now, and a short spike
