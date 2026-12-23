@@ -736,8 +736,13 @@ These say a background job failed. The site is usually fine.
 
   The `needs reading field` lines name the image path, the configured comparison field, and the
   fields that did carry values. "fields with values: none" on every image means the comparison
-  field is either not a path on that opportunity's form or was never filled in. Either way the
-  fix is in the audit's configuration, made by whoever ran it, not in code.
+  field is either not a path on that photo's form or was never filled in. **Who fixes it depends on
+  where the field came from.** The Bulk Image Audit and Weekly Dual-Track pages hard-code the field
+  and offer no setting, so there it is a code fix: `KMC_REGISTRATION_WEIGHT_FIELDS` in
+  `connect_labs/audit/ai_review_config.py` maps a photo path to the reading on its own form. (Two
+  pages in December 2026 were registration weight photos, `child_details/…`, compared with the
+  follow-up form's `child_weight_visit`.) Where the page lets the person pick the field, it is
+  theirs to change.
 - **`labs-jj-ai-classifier-saturation`**: `Labs/AIReview` `ClassifierTimeout` (Sum,
   `--period 300`) says burst or sustained. Then `python3 tools/classifier_outcomes.py`
   (`labs` SSO) counts runs in flight: two or more overlapping is #1231; one run means the gateway

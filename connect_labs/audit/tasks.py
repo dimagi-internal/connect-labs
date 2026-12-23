@@ -1201,7 +1201,10 @@ def _ai_review_note(ai_review: dict | None) -> str:
 
     note = head + (": " + "; ".join(parts) if parts else "") + "."
     if missing:
-        note += " Check the AI reviewer's comparison field."
+        note += (
+            " Check the AI reviewer's comparison field. If this page has no setting for it, "
+            "send this message to the Labs team."
+        )
     return note
 
 
