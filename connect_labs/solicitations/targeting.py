@@ -636,6 +636,18 @@ def call_answers_url(solicitation) -> str:
     return f"{base}{reverse('solicitations:area_answers', args=[solicitation.public_id])}"
 
 
+def need_for(by_key: dict, key: str) -> dict | None:
+    """A place's row on a need map: its own, else that of the area it lies in (`hdx-SOM.012.010` in `hdx-SOM.012`).
+
+    A source often gives one figure for a whole city or region, and the places inside it are still picked.
+    """
+    while key:
+        if key in by_key:
+            return by_key[key]
+        key = key.rpartition(".")[0]
+    return None
+
+
 #: Grades that say an organisation could run the programme there now.
 READY = ("working", "confident")
 
@@ -659,7 +671,7 @@ def answers_table(subs, need: dict | None = None, vocab=None) -> dict:
                     "parent_name": row.area.get("parent_name", ""),
                     "level": row.level,
                     "geometry": row.area.get("geometry"),
-                    "need": by_key.get(row.key),
+                    "need": need_for(by_key, row.key),
                     "cells": [None] * len(subs),
                     "ready": 0,
                 },

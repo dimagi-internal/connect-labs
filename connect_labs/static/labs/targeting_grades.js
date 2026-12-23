@@ -14,14 +14,16 @@
  * A <select> per area, so it works with a thumb on a phone.
  */
 (function (global) {
-  'use strict';
+  "use strict";
 
   // The same identity as service_areas.area_key, so a grade follows its area to the server and back.
   function areaKey(desc) {
     const ref =
-      desc && typeof desc.ref === 'object' && desc.ref ? desc.ref : {};
+      desc && typeof desc.ref === "object" && desc.ref ? desc.ref : {};
     if (ref.boundary_id) return String(ref.boundary_id);
-    return `${desc.source || ''}:${desc.region || ref.region || ''}:${desc.name || ''}`;
+    return `${desc.source || ""}:${desc.region || ref.region || ""}:${
+      desc.name || ""
+    }`;
   }
 
   // Rows for the picked areas, in the picker's order, each with the grade it has (or had).
@@ -33,8 +35,8 @@
       return {
         key,
         desc,
-        grade: now.grade !== undefined ? now.grade : was ? was.grade : '',
-        note: now.note !== undefined ? now.note : was ? was.note || '' : '',
+        grade: now.grade !== undefined ? now.grade : was ? was.grade : "",
+        note: now.note !== undefined ? now.note : was ? was.note || "" : "",
         was,
       };
     });
@@ -53,15 +55,15 @@
   // How a place ranks on the call's map of need ("Need 82%: rank 3 of 74"), or '' when it is not ranked.
   function needText(cfg, key) {
     const n = ((cfg && cfg.need) || {})[key];
-    if (!n) return '';
+    if (!n) return "";
     return `Need ${n.value}: rank ${n.rank} of ${cfg.need_of}`;
   }
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
     Object.entries(attrs || {}).forEach(([k, v]) => {
-      if (k === 'class') node.className = v;
-      else if (k.startsWith('data-')) node.setAttribute(k, v);
+      if (k === "class") node.className = v;
+      else if (k.startsWith("data-")) node.setAttribute(k, v);
       else node[k] = v;
     });
     if (text !== undefined) node.textContent = text;
@@ -80,47 +82,49 @@
 
     function write(list) {
       const out = payload(list);
-      output.value = out ? JSON.stringify(out) : '';
+      output.value = out ? JSON.stringify(out) : "";
       const missing = list.filter((r) => !r.grade).length;
       const submit = cfg.submit ? document.getElementById(cfg.submit) : null;
       if (submit) submit.disabled = !list.length || missing > 0;
-      const hint = mount.querySelector('[data-tg-hint]');
+      const hint = mount.querySelector("[data-tg-hint]");
       if (hint)
         hint.textContent = !list.length
-          ? 'Pick areas on the map or in the list, then grade each one here.'
+          ? "Pick areas on the map or in the list, then grade each one here."
           : missing
-            ? `${missing} area${missing === 1 ? '' : 's'} still need${missing === 1 ? 's' : ''} a grade.`
-            : 'Every area has a grade.';
+          ? `${missing} area${missing === 1 ? "" : "s"} still need${
+              missing === 1 ? "s" : ""
+            } a grade.`
+          : "Every area has a grade.";
     }
 
     function render() {
       const list = rows(picked, state, cfg.previous);
-      mount.innerHTML = '';
-      const head = el('div', {
-        class: 'flex flex-wrap items-center gap-2 mb-2',
+      mount.innerHTML = "";
+      const head = el("div", {
+        class: "flex flex-wrap items-center gap-2 mb-2",
       });
       head.appendChild(
         el(
-          'h3',
-          { class: 'text-base font-semibold text-gray-900 mr-auto' },
-          'Grade each area',
-        ),
+          "h3",
+          { class: "text-base font-semibold text-gray-900 mr-auto" },
+          "Grade each area"
+        )
       );
       if (list.length > 1) {
-        const all = el('select', {
-          class: 'border border-gray-300 rounded-lg px-2 py-2 text-sm',
-          'data-testid': 'tg-all',
-          ariaLabel: 'Give every area the same grade',
+        const all = el("select", {
+          class: "border border-gray-300 rounded-lg px-2 py-2 text-sm",
+          "data-testid": "tg-all",
+          ariaLabel: "Give every area the same grade",
         });
-        all.appendChild(el('option', { value: '' }, 'Set all to…'));
+        all.appendChild(el("option", { value: "" }, "Set all to…"));
         grades.forEach((g) =>
-          all.appendChild(el('option', { value: g.key }, g.label)),
+          all.appendChild(el("option", { value: g.key }, g.label))
         );
-        all.addEventListener('change', () => {
+        all.addEventListener("change", () => {
           if (!all.value) return;
           list.forEach(
             (r) =>
-              (state[r.key] = { ...(state[r.key] || {}), grade: all.value }),
+              (state[r.key] = { ...(state[r.key] || {}), grade: all.value })
           );
           render();
         });
@@ -128,67 +132,67 @@
       }
       mount.appendChild(head);
       mount.appendChild(
-        el('p', { class: 'text-sm text-gray-600 mb-3', 'data-tg-hint': '1' }),
+        el("p", { class: "text-sm text-gray-600 mb-3", "data-tg-hint": "1" })
       );
 
-      const ul = el('ul', {
-        class: 'divide-y divide-gray-100 border border-gray-200 rounded-lg',
+      const ul = el("ul", {
+        class: "divide-y divide-gray-100 border border-gray-200 rounded-lg",
       });
       list.forEach((r) => {
-        const li = el('li', {
-          class: 'p-3 flex flex-col gap-2',
-          'data-testid': 'tg-row',
-          'data-key': r.key,
+        const li = el("li", {
+          class: "p-3 flex flex-col gap-2",
+          "data-testid": "tg-row",
+          "data-key": r.key,
         });
-        const top = el('div', { class: 'flex flex-wrap items-center gap-2' });
-        const swatch = el('span', {
-          class: 'inline-block w-3 h-3 rounded-full shrink-0',
+        const top = el("div", { class: "flex flex-wrap items-center gap-2" });
+        const swatch = el("span", {
+          class: "inline-block w-3 h-3 rounded-full shrink-0",
         });
-        swatch.style.background = (byKey[r.grade] || {}).colour || '#e5e7eb';
+        swatch.style.background = (byKey[r.grade] || {}).colour || "#e5e7eb";
         top.appendChild(swatch);
         const name = el(
-          'span',
-          { class: 'font-medium text-gray-900 mr-auto' },
-          r.desc.name || 'An area',
+          "span",
+          { class: "font-medium text-gray-900 mr-auto" },
+          r.desc.name || "An area"
         );
         if (r.desc.parent_name)
           name.appendChild(
             el(
-              'span',
-              { class: 'text-gray-500 font-normal' },
-              ` · ${r.desc.parent_name}`,
-            ),
+              "span",
+              { class: "text-gray-500 font-normal" },
+              ` · ${r.desc.parent_name}`
+            )
           );
         top.appendChild(name);
         const need = needText(cfg, r.key);
         if (need) {
-          const chip = el('span', {
+          const chip = el("span", {
             class:
-              'inline-flex items-center gap-1.5 rounded border border-gray-200 px-2 py-1 text-xs text-gray-700',
-            'data-testid': 'tg-need',
-            title: cfg.need_label || '',
+              "inline-flex items-center gap-1.5 rounded border border-gray-200 px-2 py-1 text-xs text-gray-700",
+            "data-testid": "tg-need",
+            title: cfg.need_label || "",
           });
-          const dot = el('span', { class: 'inline-block w-3 h-3 rounded-sm' });
+          const dot = el("span", { class: "inline-block w-3 h-3 rounded-sm" });
           dot.style.background = cfg.need[r.key].colour;
           chip.appendChild(dot);
-          chip.appendChild(el('span', {}, need));
+          chip.appendChild(el("span", {}, need));
           top.appendChild(chip);
         }
-        const select = el('select', {
+        const select = el("select", {
           class:
-            'border border-gray-300 rounded-lg px-2 py-2 text-sm min-w-[12rem]',
-          'data-testid': 'tg-grade',
-          ariaLabel: `Grade for ${r.desc.name || 'this area'}`,
+            "border border-gray-300 rounded-lg px-2 py-2 text-sm min-w-[12rem]",
+          "data-testid": "tg-grade",
+          ariaLabel: `Grade for ${r.desc.name || "this area"}`,
         });
-        select.appendChild(el('option', { value: '' }, 'Choose a grade…'));
+        select.appendChild(el("option", { value: "" }, "Choose a grade…"));
         grades.forEach((g) => {
-          const opt = el('option', { value: g.key }, g.label);
+          const opt = el("option", { value: g.key }, g.label);
           if (g.key === r.grade) opt.selected = true;
           select.appendChild(opt);
         });
         // After every option is in: a select's value set before its options exist is lost.
-        select.value = r.grade || '';
-        select.addEventListener('change', () => {
+        select.value = r.grade || "";
+        select.addEventListener("change", () => {
           state[r.key] = { ...(state[r.key] || {}), grade: select.value };
           render();
         });
@@ -198,15 +202,21 @@
           const changed = r.was.grade !== r.grade;
           li.appendChild(
             el(
-              'p',
+              "p",
               {
-                class: `text-xs ${changed ? 'text-amber-700' : 'text-gray-500'}`,
-                'data-testid': 'tg-was',
+                class: `text-xs ${
+                  changed ? "text-amber-700" : "text-gray-500"
+                }`,
+                "data-testid": "tg-was",
               },
               changed
-                ? `Changed: was “${r.was.grade_label || r.was.grade}”${cfg.submitted_at ? ` on ${cfg.submitted_at}` : ''}`
-                : `Same as last time${cfg.submitted_at ? ` (${cfg.submitted_at})` : ''}`,
-            ),
+                ? `Changed: was “${r.was.grade_label || r.was.grade}”${
+                    cfg.submitted_at ? ` on ${cfg.submitted_at}` : ""
+                  }`
+                : `Same as last time${
+                    cfg.submitted_at ? ` (${cfg.submitted_at})` : ""
+                  }`
+            )
           );
         } else if (
           (cfg.previous && Object.keys(cfg.previous).length) ||
@@ -214,22 +224,22 @@
         ) {
           li.appendChild(
             el(
-              'p',
-              { class: 'text-xs text-sky-700', 'data-testid': 'tg-was' },
-              'New since last time',
-            ),
+              "p",
+              { class: "text-xs text-sky-700", "data-testid": "tg-was" },
+              "New since last time"
+            )
           );
         }
-        const note = el('input', {
-          type: 'text',
-          class: 'border border-gray-200 rounded-lg px-2 py-1.5 text-sm w-full',
+        const note = el("input", {
+          type: "text",
+          class: "border border-gray-200 rounded-lg px-2 py-1.5 text-sm w-full",
           placeholder:
-            'Why? (optional: access, security, who you work with there)',
-          value: r.note || '',
+            "Why? (optional: access, security, who you work with there)",
+          value: r.note || "",
           maxLength: 500,
-          'data-testid': 'tg-note',
+          "data-testid": "tg-note",
         });
-        note.addEventListener('input', () => {
+        note.addEventListener("input", () => {
           state[r.key] = {
             ...(state[r.key] || {}),
             note: note.value,
@@ -242,18 +252,20 @@
       });
       if (list.length) mount.appendChild(ul);
       const dropped = Object.keys(cfg.previous || {}).filter(
-        (k) => !list.some((r) => r.key === k),
+        (k) => !list.some((r) => r.key === k)
       );
       if (dropped.length) {
         mount.appendChild(
           el(
-            'p',
+            "p",
             {
-              class: 'mt-2 text-xs text-gray-500',
-              'data-testid': 'tg-dropped',
+              class: "mt-2 text-xs text-gray-500",
+              "data-testid": "tg-dropped",
             },
-            `Not in this answer, graded last time: ${dropped.map((k) => cfg.previous[k].name || k).join(', ')}.`,
-          ),
+            `Not in this answer, graded last time: ${dropped
+              .map((k) => cfg.previous[k].name || k)
+              .join(", ")}.`
+          )
         );
       }
       write(list);
@@ -264,11 +276,11 @@
     function paint(list) {
       const picker =
         cfg.picker_id &&
-        typeof window !== 'undefined' &&
+        typeof window !== "undefined" &&
         window.AreaPicker &&
         window.AreaPicker.maps &&
         window.AreaPicker.maps[cfg.picker_id];
-      if (!picker || typeof picker.colour !== 'function') return;
+      if (!picker || typeof picker.colour !== "function") return;
       const byArea = {};
       list.forEach((r) => {
         if (r.grade && byKey[r.grade]) byArea[r.key] = byKey[r.grade].colour;
@@ -285,23 +297,23 @@
       render();
     }
 
-    pickerInput.addEventListener('change', fromPicker);
+    pickerInput.addEventListener("change", fromPicker);
     if (pickerInput.value) fromPicker();
     else render();
     return { render, state, rows: () => rows(picked, state, cfg.previous) };
   }
 
   function boot() {
-    const node = document.getElementById('tg-config');
+    const node = document.getElementById("tg-config");
     if (!node) return;
     create(JSON.parse(node.textContent));
   }
 
-  if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading')
-      document.addEventListener('DOMContentLoaded', boot);
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", boot);
     else boot();
   }
 
   global.TargetingGrades = { areaKey, rows, payload, needText, create, boot };
-})(typeof window !== 'undefined' ? window : globalThis);
+})(typeof window !== "undefined" ? window : globalThis);
