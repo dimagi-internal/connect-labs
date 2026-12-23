@@ -19,7 +19,13 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from connect_labs.marketplace.directory import CONTACTS_TAB, ORG_NAME, ORGANIZATIONS_TAB, Columns
+from connect_labs.marketplace.directory import (
+    CONTACTS_TAB,
+    ORG_NAME,
+    ORGANIZATIONS_TAB,
+    RESPONSE_MAPPING_TAB,
+    Columns,
+)
 
 # Columns that should hold a number, by index, with the header a person reads.
 NUMBER_COLUMNS = ("Year of Establishment", "Org Team Size")
@@ -157,6 +163,91 @@ def audit(org_rows, contact_rows, orgs, contacts, skipped) -> list[Finding]:
     findings.extend(Finding("refused", None, ORGANIZATIONS_TAB, line) for line in skipped)
 
     return findings
+
+
+def same_name_two_countries(round_ids=None) -> list[dict]:
+    """Organisations that may be two of one name, for a person to decide.
+
+    [{"org", "why", "responses"}], from the answers to `round_ids` (every round
+    when None). An answer says where its applicant works, so nothing is split on
+    this; it is shown when two answers have no country in common, or point to
+    two homes (the only country named, or the one the contact phone dials) and
+    neither names the other's.
+    The directory's head office counts as an answer does, against answers
+    matched on name alone. Answers a person already placed are not asked about
+    again. Also shown: a record whose own country is not its head office's.
+    """
+    from connect_labs.labs.models import LabsOrg
+    from connect_labs.marketplace import home_country
+    from connect_labs.marketplace.identity import country_code
+    from connect_labs.marketplace.queries import _countries_named, _home
+    from connect_labs.microplans.core import iso as iso_codes
+    from connect_labs.solicitations.local_models import SolicitationResponse as Response
+
+    decided = (Response.MATCH_HUMAN, Response.MATCH_SEPARATED)
+    rows = Response.objects.directory_rounds().exclude(llo_entity=None)
+    if round_ids is not None:
+        rows = rows.filter(solicitation_id__in=round_ids)
+    by_org: dict = {}
+    # The answers are by far the largest column: read (one row at a time) only for the few that need a phone.
+    for r in rows.select_related("solicitation", "llo_entity__marketplace_profile").defer("responses"):
+        by_org.setdefault(r.llo_entity, []).append((r, set(_countries_named(None, r))))
+
+    def home(response) -> str:
+        phones = home_country.phone_question_ids(response.solicitation.questions)
+        got = _home(None, response, phones)
+        return got["home_country"] if got["home_basis"] in (home_country.ONLY, home_country.PHONE) else ""
+
+    out = []
+    for org, answers in by_org.items():
+        profile = getattr(org, "marketplace_profile", None)
+        office = ""
+        if profile is not None and profile.location_precision == "city":
+            office = iso_codes.country_name(profile.country_iso3) or ""
+        clash: dict = {}
+        for i, (a, in_a) in enumerate(answers):
+            for b, in_b in answers[i + 1 :]:
+                if a.match_state in decided and b.match_state in decided:
+                    continue
+                if not (in_a - in_b and in_b - in_a):
+                    continue
+                home_a, home_b = home(a), home(b)
+                two_homes = home_a and home_b and home_a not in in_b and home_b not in in_a
+                if two_homes or not in_a & in_b:
+                    clash[a.pk] = (a, home_a or ", ".join(sorted(in_a)))
+                    clash[b.pk] = (b, home_b or ", ".join(sorted(in_b)))
+            if office and a.match_state == Response.MATCH_NAME and in_a and office not in in_a:
+                home_a = home(a)
+                if home_a and home_a not in (profile.countries or []):
+                    clash[a.pk] = (a, home_a)
+        if clash:
+            homes = {h for _, h in clash.values()}
+            why = f"answers from {' and '.join(sorted(homes))}"
+            if office and office not in homes:
+                why += f"; head office in {office}"
+            out.append({"org": org, "why": why, "responses": [r for r, _ in clash.values()]})
+
+    placed = LabsOrg.objects.real().filter(marketplace_profile__location_precision="city").exclude(country="")
+    for org in placed.select_related("marketplace_profile"):
+        own, office = country_code(org.country), country_code(org.marketplace_profile.country_iso3)
+        if own and office and own != office:
+            why = f"recorded in {iso_codes.country_name(own)}; head office in {iso_codes.country_name(office)}"
+            out.append({"org": org, "why": why, "responses": []})
+    return sorted(out, key=lambda row: row["org"].name.lower())
+
+
+def two_country_findings() -> list[Finding]:
+    """`same_name_two_countries` for the findings tab. It reads what labs holds, so as of the import before."""
+    return [
+        Finding(
+            "same_name_two_countries",
+            None,
+            RESPONSE_MAPPING_TAB,
+            f"{row['org'].name!r} may be two organisations of one name: {row['why']}"
+            + "".join(f"; {r.source_form or r.solicitation.slug}:{r.source_row}" for r in row["responses"]),
+        )
+        for row in same_name_two_countries()
+    ]
 
 
 def findings_tab_rows(findings, *, when, counts_line: str) -> list[list[str]]:

@@ -35,7 +35,7 @@ from connect_labs.marketplace import area_choice, directory, eoi, followup, foll
 from connect_labs.marketplace.identity import ensure_org
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 from connect_labs.marketplace.quality import _fold as fold_name
-from connect_labs.marketplace.quality import audit, findings_tab_rows
+from connect_labs.marketplace.quality import audit, findings_tab_rows, two_country_findings
 from connect_labs.pulse.hq_location import operating_areas
 from connect_labs.pulse.hq_location import resolve as resolve_hq
 
@@ -351,7 +351,7 @@ def _import_locked(
     except ValueError as exc:
         raise ImportFailed("DIRECTORY_EMPTY", str(exc)) from exc
 
-    findings = audit(org_rows, contact_rows, orgs, contacts, stats["skipped"])
+    findings = audit(org_rows, contact_rows, orgs, contacts, stats["skipped"]) + two_country_findings()
     findings_summary = _findings_summary(findings, emit)
     counts = ", ".join(f"{n} {kind}" for kind, n in sorted(findings_summary["by_kind"].items()))
     # To the sheet as well as to the log: the people who can fix these work in the
