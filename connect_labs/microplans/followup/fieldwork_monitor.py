@@ -105,16 +105,18 @@ def _outcome(v: dict) -> str:
 
 
 def planned_dates(batches: list[dict], assignments: dict) -> dict:
-    """household id -> the date its work plan schedules it (field days skip Sundays)."""
+    """household id -> the date its work plan schedules it (field days skip Sundays). A batch of a
+    confirmed full plan keeps the plan's own dates (``starts_at``), so a late unlock shows as late."""
     from connect_labs.microplans.followup.recurring import _field_date
 
     out = {}
     for b in batches:
         entry = assignments.get(str(int(b["number"])))
-        if not entry or not b.get("issued_at"):
+        start = (entry or {}).get("starts_at") or b.get("issued_at")
+        if not entry or not start:
             continue
         for a in (entry.get("plan") or {}).get("assignments") or []:
-            out[a["household_id"]] = _field_date(b["issued_at"], int(a["day"])).date()
+            out[a["household_id"]] = _field_date(start, int(a["day"])).date()
     return out
 
 
@@ -170,6 +172,59 @@ def quality_screens(visits: list[dict], by_id: dict) -> dict:
     return out
 
 
+def _plan_view(full_plan, batches, assignments, rows, latest, planned_days) -> dict | None:
+    """The confirmed plan, one row per week (or month): what it asks for and how far it has got."""
+    if not full_plan:
+        return None
+    by_batch = defaultdict(list)
+    for r in rows:
+        by_batch[int(r.get("quarter") or 0), int(r.get("batch") or 0)].append(r)
+    weeks = []
+    for b in batches:
+        n = int(b["number"])
+        entry = assignments.get(str(n)) or {}
+        days = [d for d in planned_days if d["batch"] == n]
+        mine = by_batch[int(b["quarter"]), int(b["batch"])]
+        seen = [latest[r["id"]] for r in mine if r["id"] in latest]
+        dates = sorted(d["date"] for d in days)
+        weeks.append(
+            {
+                "number": n,
+                "unlocks": str(entry.get("starts_at") or b.get("issued_at") or "")[:10] or None,
+                "unlocked_at": b.get("issued_at"),
+                "first_day": dates[0] if dates else None,
+                "last_day": dates[-1] if dates else None,
+                "households": len(mine),
+                "attempted": len(seen),
+                "completed": sum(1 for v in seen if _outcome(v) == "completed"),
+                "enumerator_days": len(days),
+                "enumerator_days_available": int(entry.get("days_available") or 0)
+                * len(entry.get("enumerators") or []),
+                "flagged_days": sum(1 for d in days if d["status"] == "flag"),
+            }
+        )
+    waiting = [w for w in weeks if not w["unlocked_at"]]
+    return {
+        "confirmed_at": full_plan.get("confirmed_at"),
+        "enumerators": list(full_plan.get("enumerators") or []),
+        "weeks": weeks,
+        "next": waiting[0]["number"] if waiting else None,
+        **{
+            k: sum(w[k] for w in weeks)
+            for k in (
+                "households",
+                "attempted",
+                "completed",
+                "enumerator_days",
+                "enumerator_days_available",
+                "flagged_days",
+            )
+        },
+        "first_day": min((w["first_day"] for w in weeks if w["first_day"]), default=None),
+        "last_day": max((w["last_day"] for w in weeks if w["last_day"]), default=None),
+    }
+
+
 def fieldwork(
     key_rows: list[dict],
     batches: list[dict],
@@ -181,8 +236,12 @@ def fieldwork(
     *,
     cadence: str = "month",
     groups_labels: dict | None = None,
+    full_plan: dict | None = None,
 ) -> dict:
-    """Everything the monitor's daily and weekly views draw, from the study's rows."""
+    """Everything the monitor's daily and weekly views draw, from the study's rows.
+
+    With a confirmed ``full_plan`` the targets, the map and the walks cover every planned batch, the
+    ones not yet unlocked too: progress is read against one plan from the first day."""
     from connect_labs.microplans.followup.recurring import latest_visits
 
     by_id = {r["id"]: r for r in key_rows}
@@ -191,7 +250,13 @@ def fieldwork(
     assigned_rows = [r for r in key_rows if (int(r.get("quarter") or 0), int(r.get("batch") or 0)) in issued_keys]
     latest = {hid: v for hid, v in latest_visits(survey_visits).items() if hid in by_id}
     visits = sorted(latest.values(), key=lambda v: str(v.get("visited_at") or ""))
-    plan_dates = planned_dates(issued, assignments)
+    # What is planned: the confirmed plan's batches, then each unlocked batch as it was assigned.
+    assignments = {**((full_plan or {}).get("batches") or {}), **assignments}
+    batches = sorted(batches, key=lambda b: int(b["number"]))
+    planned_batches = [b for b in batches if b.get("issued_at") or str(int(b["number"])) in assignments]
+    planned_keys = {(int(b["quarter"]), int(b["batch"])) for b in planned_batches}
+    planned_rows = [r for r in key_rows if (int(r.get("quarter") or 0), int(r.get("batch") or 0)) in planned_keys]
+    plan_dates = planned_dates(planned_batches, assignments)
     planned_enum = {}
     for entry in assignments.values():
         for a in (entry.get("plan") or {}).get("assignments") or []:
@@ -199,6 +264,10 @@ def fieldwork(
 
     # --- daily -----------------------------------------------------------------------------------
     first_issue = _dt(issued[0]["issued_at"]).date() if issued else None
+    if full_plan and planned_batches:
+        opening = assignments.get(str(int(planned_batches[0]["number"]))) or {}
+        planned_start = _dt(opening.get("starts_at") or planned_batches[0].get("issued_at")).date()
+        first_issue = min(first_issue, planned_start) if first_issue else planned_start
     visit_days = sorted({_dt(v["visited_at"]).date() for v in visits if _dt(v.get("visited_at"))})
     last = max([*visit_days, *plan_dates.values()] or [first_issue] if first_issue else [None])
     days = []
@@ -377,10 +446,11 @@ def fieldwork(
     bc_rows_by_id = {r["id"]: r for r in backcheck_rows}
     revisited = {bc_rows_by_id[h]["household_id"] for h in bc_done if h in bc_rows_by_id}
     points = []
-    for r in assigned_rows:
+    assigned_ids = {r["id"] for r in assigned_rows}
+    for r in planned_rows:
         v = latest.get(r["id"])
         if v is None:
-            status = "to_go"
+            status = "to_go" if r["id"] in assigned_ids else "locked"
         elif _outcome(v) != "completed":
             status = "not_reached"
         elif r["id"] in revisited:
@@ -407,7 +477,7 @@ def fieldwork(
 
     # --- distance QA: the planned walk and the walked one ------------------------------------------
     planned_days = []
-    for b in issued:
+    for b in planned_batches:
         entry = assignments.get(str(int(b["number"])))
         if not entry:
             continue
@@ -418,11 +488,13 @@ def fieldwork(
                 {
                     **{k: d[k] for k in d},
                     "batch": int(b["number"]),
-                    "date": _field_date(b["issued_at"], int(d["day"])).date().isoformat(),
+                    "date": _field_date(entry.get("starts_at") or b["issued_at"], int(d["day"])).date().isoformat(),
                 }
             )
     actual = workplan.actual_days(visits)
+    plan_view = _plan_view(full_plan, planned_batches, assignments, planned_rows, latest, planned_days)
     return {
+        "plan": plan_view,
         "cadence": cadence,
         "period_label": "Week" if cadence == "week" else "Month",
         "first_issue": first_issue.isoformat() if first_issue else None,

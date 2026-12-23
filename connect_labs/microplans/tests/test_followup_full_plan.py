@@ -1,0 +1,266 @@
+"""A follow-up study planned whole before fieldwork, then unlocked a week (or month) at a time.
+
+The rules these tests hold:
+
+* the plan covers every household once, and nobody gets more field days than there are before the
+  next unlock; a plan that does not fit says who and when, and cannot be confirmed;
+* confirming sends EVERY household to Connect at once, assigned to nobody, its group naming the day;
+* unlocking a batch assigns that batch only, exactly as the confirmed plan dealt it, in order;
+* the monitor reads progress against the one plan from before the first visit;
+* a study running the older way (issue, then assign) is untouched.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from connect_labs.microplans.followup import actions, recurring, service, workplan
+from connect_labs.microplans.tests.test_followup_connect_work_areas import (  # noqa: F401
+    OPP,
+    TOKEN,
+    connect,
+)
+from connect_labs.microplans.tests.test_followup_recurring import (  # noqa: F401
+    _call,
+    _next_quarter,
+    _recurring_plan,
+    recurring_tools,
+)
+from connect_labs.microplans.tests.test_followup_workplan import _line
+
+TEAM = ["ada", "bo"]
+MONDAY = "2026-11-09"
+HELD = {"drawn_at": "2026-11-06T09:00:00+00:00", "hold_first_batch": True}
+
+
+def _held(monkeypatch, cadence="week"):
+    da, plan = _recurring_plan(monkeypatch, simulated_dates=HELD)
+    plan.data["followup"]["recurring"]["config"]["cadence"] = cadence
+    return da, plan
+
+
+def _confirmed(monkeypatch, **kw):
+    da, plan = _held(monkeypatch, **kw)
+    actions.run(da, plan, "confirm_plan", {"enumerators": TEAM, "start": MONDAY})
+    return da, da.plans[plan.id]
+
+
+def _block(da, plan):
+    return da.plans[plan.id].data["followup"]
+
+
+# --- the planner ------------------------------------------------------------------------------------
+
+
+def test_the_days_stay_within_the_days_there_are():
+    rows = _line([4, 5, 3])
+    assert len(workplan.cut_days(rows)) == 3
+    capped = workplan.cut_days(rows, max_days=2)
+    assert [r["id"] for d in capped for r in d] == [r["id"] for r in rows] and len(capped) == 2
+    # Thirteen households cannot fit in two days of six: the caller must see that, not a longer day.
+    over = workplan.cut_days(_line([13]), max_days=2)
+    assert len(over) == 3 and all(len(d) <= 6 for d in over)
+
+
+def test_field_days_skip_sundays_and_months_are_calendar_months():
+    monday = datetime(2026, 11, 9, tzinfo=timezone.utc)
+    weeks = recurring.period_starts(monday, 3, "week")
+    assert [d.day for d in weeks] == [9, 16, 23]
+    assert recurring.field_days(weeks[0], weeks[1]) == 6
+    months = recurring.period_starts(monday, 2, "month")
+    assert (months[1].month, months[1].day) == (12, 9)
+    assert recurring.field_days(*months) == 26
+
+
+# --- making and confirming the plan --------------------------------------------------------------------
+
+
+def test_the_plan_covers_every_household_once_and_the_preview_saves_nothing(monkeypatch):
+    da, plan = _held(monkeypatch)
+    before = repr(plan.data)
+    shown = actions.preview(plan, "confirm_plan", {"enumerators": TEAM, "start": MONDAY})
+    assert repr(plan.data) == before
+    ids = [line.split(",")[-1] for line in shown["assignment_csv"].splitlines()[1:]]
+    assert sorted(ids) == sorted(r["id"] for r in plan.data["followup"]["key"])
+    assert shown["fits"] and [w["unlocks"] for w in shown["weeks"]] == ["2026-11-09", "2026-11-16", "2026-11-23"]
+    assert shown["first_day"] == "2026-11-10"  # the day after the first unlock
+    assert all(e["days"] <= w["days_available"] == 6 for w in shown["weeks"] for e in w["enumerators"])
+
+
+def test_a_plan_that_does_not_fit_says_who_and_cannot_be_confirmed(monkeypatch):
+    da, plan = _held(monkeypatch)
+    monkeypatch.setitem(workplan.THRESHOLDS, "interviews_per_day", 1)
+    args = {"enumerators": ["ada"], "start": MONDAY}
+    shown = actions.preview(plan, "confirm_plan", args)
+    assert not shown["fits"] and "ada needs" in shown["problems"][0]
+    with pytest.raises(actions.ActionError, match="does not fit"):
+        actions.run(da, plan, "confirm_plan", args)
+    assert service.full_plan(_block(da, plan)) is None
+    # The team size it asks for is enough, and one fewer is not.
+    n = shown["enumerators_needed"]
+    fits = [service.make_full_plan(plan, enumerators=[f"e{i}" for i in range(k)], start=MONDAY) for k in (n - 1, n)]
+    assert [f["fits"] for f in fits] == [False, True]
+
+
+def test_unlocking_needs_a_plan_and_issuing_a_planned_batch_is_refused(monkeypatch):
+    da, plan = _held(monkeypatch)
+    with pytest.raises(actions.ActionError, match="Confirm the full plan first"):
+        actions.preview(plan, "unlock_batch")
+    actions.run(da, plan, "confirm_plan", {"enumerators": TEAM, "start": MONDAY})
+    with pytest.raises(actions.ActionError, match="unlock week 1"):
+        actions.run(da, da.plans[plan.id], "issue_batch")
+
+
+# --- unlocking -------------------------------------------------------------------------------------------
+
+
+def test_each_unlock_follows_the_confirmed_plan_in_order(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    planned = service.planned_entries(_block(da, plan))
+    with pytest.raises(actions.ActionError, match="Unlock week 1 first"):
+        actions.run(da, plan, "unlock_batch", {"batch": 2})
+    for n in (1, 2, 3):
+        assert actions.preview(da.plans[plan.id], "unlock_batch")["label"] == f"Unlock week {n}"
+        actions.run(da, da.plans[plan.id], "unlock_batch")
+        block = _block(da, plan)
+        assert [int(b["number"]) for b in service.issued_batches(block)] == list(range(1, n + 1))
+        assert service.assignments(block)[str(n)]["plan"] == planned[str(n)]["plan"]
+        assert len(service.assignments(block)) == n
+    with pytest.raises(actions.ActionError, match="Every week is already unlocked"):
+        actions.preview(da.plans[plan.id], "unlock_batch")
+
+
+def test_confirming_again_replans_only_what_is_still_locked(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    actions.run(da, plan, "unlock_batch")
+    first = service.planned_entries(_block(da, plan))["1"]
+    actions.run(da, da.plans[plan.id], "confirm_plan", {"enumerators": ["cy", *TEAM], "start": "2026-11-16"})
+    entries = service.planned_entries(_block(da, plan))
+    assert entries["1"] == first
+    assert entries["2"]["enumerators"] == ["cy", *TEAM] and entries["2"]["starts_at"].startswith("2026-11-16")
+
+
+def test_connect_gets_every_household_on_confirming_and_an_enumerator_only_the_unlocked_week(
+    monkeypatch, connect  # noqa: F811
+):
+    da, plan = _held(monkeypatch)
+    service.set_connect(da, plan, survey_opportunity_id=OPP)
+    plan = da.plans[plan.id]
+    as_me = actions.ConnectAccess(token=lambda: TOKEN)
+    actions.run(da, plan, "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, connect=as_me)
+    key = _block(da, plan)["key"]
+    assert set(connect.areas) == {r["id"] for r in key}
+    assert all(a["username"] is None for a in connect.areas.values())
+    sent = [i for method, tail, body in connect.calls if method == "POST" for i in body]
+    wards = {r["id"]: r["ward"] for r in key}
+    assert {i["ward"] for i in sent} == set(wards.values())  # the day goes in the group, not the ward
+    groups = {}
+    for item in sent:
+        assert item["work_area_group_name"].startswith("Week ")
+        groups.setdefault(item["work_area_group_name"], set()).add(wards[item["slug"]])
+    assert all(len(w) == 1 for w in groups.values())  # Connect refuses a group that spans wards
+    assert any(name.startswith("Week 1, Tue 10 Nov, ") for name in groups)
+
+    args = {"access_ids": {"ada": 101, "bo": 102}}
+    again = actions.preview(da.plans[plan.id], "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, connect=as_me)
+    assert f"{len(key)} are already in Connect and keep the visit day" in again["summary"]
+    out = actions.run(da, da.plans[plan.id], "unlock_batch", args, connect=as_me)
+    assert out["connect_assignment"]["assigned_in_connect"] and "connect_upload" not in out
+    block = _block(da, plan)
+    held = {slug for slug, a in connect.areas.items() if a["username"]}
+    assert held == {r["id"] for r in service.issued_key_rows(block)} and len(held) < len(key)
+
+
+def test_an_unlock_connect_refused_can_be_sent_again(monkeypatch, connect):  # noqa: F811
+    da, plan = _held(monkeypatch)
+    service.set_connect(da, plan, survey_opportunity_id=OPP)
+    as_me = actions.ConnectAccess(token=lambda: TOKEN)
+    actions.run(da, da.plans[plan.id], "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, connect=as_me)
+    out = actions.run(da, da.plans[plan.id], "unlock_batch", connect=as_me)  # nobody's access id is known
+    assert not out["connect_assignment"]["assigned_in_connect"] and out["handoff"]
+    unlocked = service.issued_batches(_block(da, plan))
+    args = {"batch": 1, "access_ids": {"ada": 101, "bo": 102}}
+    out = actions.run(da, da.plans[plan.id], "unlock_batch", args, connect=as_me)
+    assert out["connect_assignment"]["assigned_in_connect"]
+    assert service.issued_batches(_block(da, plan)) == unlocked  # sent again, not unlocked again
+
+
+# --- the monitor ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_progress_is_read_against_the_whole_plan(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    everyone = len(_block(da, plan)["key"])
+    fw = service.owner_monitor(da.plans[plan.id])["fieldwork"]
+    assert fw["plan"]["households"] == everyone and fw["plan"]["next"] == 1 and fw["plan"]["completed"] == 0
+    assert fw["map"]["status_counts"] == {"locked": everyone}
+    assert fw["daily"][-1]["cumulative_planned"] == everyone
+    assert fw["first_issue"] == MONDAY and fw["totals"]["assigned"] == 0
+    actions.run(da, da.plans[plan.id], "unlock_batch")
+    fw = service.owner_monitor(da.plans[plan.id])["fieldwork"]
+    first = fw["plan"]["weeks"][0]
+    assert first["unlocked_at"] and fw["plan"]["next"] == 2
+    assert fw["map"]["status_counts"] == {"to_go": first["households"], "locked": everyone - first["households"]}
+
+
+def test_a_late_unlock_reads_as_late_against_the_plan(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    actions.run(da, plan, "unlock_batch", at=datetime(2026, 11, 12, 9, tzinfo=timezone.utc))
+    from connect_labs.microplans.followup import fieldwork_monitor
+
+    block = _block(da, plan)
+    dates = fieldwork_monitor.planned_dates(service.issued_batches(block), service.assignments(block))
+    assert min(dates.values()).isoformat() == "2026-11-10"
+
+
+def test_an_earlier_moment_has_no_plan_and_a_rewind_removes_it(monkeypatch):
+    da, plan = _held(monkeypatch)
+    at = datetime(2026, 11, 7, 9, tzinfo=timezone.utc)
+    actions.run(da, plan, "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, at=at)
+    block = _block(da, plan)
+    assert service.full_plan(service.block_as_of(block, service.parse_as_of("2026-11-07")))
+    assert service.full_plan(service.block_as_of(block, service.parse_as_of("2026-11-06"))) is None
+
+
+# --- the next quarter, and studies running the older way --------------------------------------------------
+
+
+def test_the_next_quarter_of_a_planned_study_waits_for_its_own_plan(monkeypatch):
+    da, plan = _confirmed(monkeypatch, cadence="month")
+    for _ in range(3):
+        actions.run(da, da.plans[plan.id], "unlock_batch")
+    plan = _next_quarter(da, da.plans[plan.id])
+    assert [b["issued_at"] is None for b in service.batches(plan.data["followup"])] == [False] * 3 + [True] * 3
+    with pytest.raises(actions.ActionError, match="Month 4 is not in the confirmed plan"):
+        actions.preview(plan, "unlock_batch")
+    actions.run(da, plan, "confirm_plan", {"enumerators": TEAM, "start": "2027-02-08"})
+    assert set(service.planned_entries(_block(da, plan))) == {"1", "2", "3", "4", "5", "6"}
+
+
+def test_a_study_without_a_plan_still_issues_its_first_batch_at_once(monkeypatch):
+    _da, plan = _recurring_plan(monkeypatch)
+    block = plan.data["followup"]
+    assert [bool(b["issued_at"]) for b in service.batches(block)] == [True, False, False]
+    wards = {r["ward"] for r in block["key"]}
+    assert {w["work_area_group"] for w in plan.data["work_areas"]} <= wards
+
+
+@pytest.mark.django_db
+def test_the_tool_plans_then_unlocks_and_the_simulator_walks_it(recurring_tools, monkeypatch):  # noqa: F811
+    da, plan = _held(monkeypatch)
+    monkeypatch.setattr("connect_labs.mcp.tools.microplans_followup._data_access", lambda user, program_id: da)
+    user, args = recurring_tools["user"], {"program_id": 10242, "plan_id": plan.id}
+
+    def act(action, at, **more):
+        return _call(user, "microplans_followup_action", {**args, "action": action, "at": at, **more})
+
+    act("confirm_plan", "2026-11-07", start=MONDAY, enumerators=TEAM, run=True)
+    out = act("unlock_batch", MONDAY, run=True)["structuredContent"]
+    assert out["done"] and out["batch"] == 1
+    sim = {**args, "seed": 3, "start_date": "2026-11-10", "until": "2026-11-16"}
+    assert _call(user, "microplans_followup_simulate_visits", sim)["structuredContent"]["recorded"] > 0
+    late = {**args, "batch": 3}
+    assert _call(user, "microplans_followup_batch", late)["structuredContent"]["households"] > 0

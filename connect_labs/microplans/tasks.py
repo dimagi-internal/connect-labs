@@ -934,6 +934,7 @@ def _generate_followup_quarter(
         backcheck_key = []
         recurring.pop("next_backcheck", None)
         recurring.pop("backcheck_draws", None)
+        recurring.pop("full_plan", None)
     else:
         previous_key = list(block.get("key") or [])
         quarters = list(recurring.get("quarters") or [])
@@ -975,10 +976,9 @@ def _generate_followup_quarter(
     # simulated_dates) places the draw and the first batch's issue at simulated moments.
     simulated = recurring.pop("simulated_dates", None) or {}
     drawn_at = str(simulated.get("drawn_at") or now)
-    # hold_first_batch: the simulation issues batch 1 itself, at its own frame.
-    first_issue = (
-        None if simulated.get("hold_first_batch") else str(simulated.get("first_batch_issued_at") or drawn_at)
-    )
+    # Held: nothing is out until the whole quarter is planned (actions confirm_plan, unlock_batch).
+    held = cfg["plan_first"] or bool(simulated.get("hold_first_batch")) or bool(recurring.get("full_plan"))
+    first_issue = None if held else str(simulated.get("first_batch_issued_at") or drawn_at)
     quarters.append({"quarter": quarter, "drawn_at": drawn_at, "summary": drawn["summary"], "notes": drawn["notes"]})
     for b in range(1, cfg["batches"] + 1):
         all_batches.append(
@@ -1019,7 +1019,7 @@ def _generate_followup_quarter(
     say("Saving the households…")
     plan = da.write_followup(
         int(plan.id),
-        work_areas=service.work_areas_for(service.issued_key_rows(record)),
+        work_areas=service.work_areas_for(service.connect_key_rows(record)),
         followup=record,
         psu_hulls=drawn["psu_hulls"],
         base_revision=revision,

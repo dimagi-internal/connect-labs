@@ -105,12 +105,32 @@ def recurring_config(payload: dict | None) -> dict:
     out["backcheckers"] = max(1, min(50, out["backcheckers"]))
     cadence = str(payload.get("cadence") or "month")
     out["cadence"] = cadence if cadence in CADENCES else "month"
+    # A quarter is drawn with nothing issued: it is planned whole (action confirm_plan), then unlocked
+    # a batch at a time. Studies from before this have no such setting and issue their first batch.
+    out["plan_first"] = bool(payload.get("plan_first"))
     return out
 
 
 def batch_number(quarter: int, batch: int, batches: int) -> int:
     """The batch's place in the whole study: quarter 2, batch 1 of 3 is month 4."""
     return (int(quarter) - 1) * int(batches) + int(batch)
+
+
+def period_starts(start: datetime, n: int, cadence: str) -> list[datetime]:
+    """``n`` unlock moments from ``start``, a week or a calendar month apart."""
+    from dateutil.relativedelta import relativedelta
+
+    step = (lambda i: relativedelta(weeks=i)) if cadence == "week" else (lambda i: relativedelta(months=i))
+    return [start + step(i) for i in range(n)]
+
+
+def field_days(start: datetime, end: datetime) -> int:
+    """The field days (not Sundays) after ``start``'s day, up to and including ``end``'s: what a team
+    has for a batch unlocked at ``start`` before the next is unlocked at ``end``."""
+    n = 0
+    while _field_date(start, n + 1).date() <= end.date():
+        n += 1
+    return n
 
 
 def quarter_seed(seed: int, quarter: int) -> int:
@@ -162,18 +182,22 @@ def cell_geometry(cell) -> dict:
 
 def work_area_for(row: dict, ward: str) -> dict:
     """One Connect work area for a blinded row (``id``, ``lat``, ``lon``, ``cell``): its grid cell,
-    its ward, nothing else. Built from those fields only, so nothing in the key can reach it."""
+    its ward and, when planned, its visit day (``visit_label``), nothing else. Built from those fields
+    only, so nothing in the key can reach it."""
     from connect_labs.microplans.core import plan as plan_lib
 
+    # Under a confirmed full plan the work area's group says WHEN to go ("Week 1, Tue 10 Nov, Dalori"):
+    # Connect carries it to the enumerator's app. The ward then travels in the properties.
+    when = str(row.get("visit_label") or "")
     work_area = plan_lib._make_work_area(
         wa_id=row["id"],
         geom=cell_geometry(row["cell"]),
         building_count=1,
         expected=1,
         target_population=0,
-        work_area_group=ward,
+        work_area_group=f"{when}, {ward}" if when and ward else (when or ward),
         arm="",
-        properties={},
+        properties={"ward": ward} if when else {},
     )
     # The household's point, not the cell's middle: it is where the enumerator goes.
     work_area["centroid"] = [float(row["lon"]), float(row["lat"])]

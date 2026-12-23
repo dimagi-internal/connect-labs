@@ -1078,15 +1078,19 @@
     const batches = (rec && rec.batches) || [];
     box.classList.toggle('hidden', !batches.length);
     if (!batches.length) return;
+    // Under a confirmed plan every household goes to Connect at once, so each file is there already.
+    const planned = (rec.full_plan && rec.full_plan.batches) || {};
+    const weekly = (rec.config || {}).cadence === 'week';
     const rows = batches
       .map((b) => {
-        const files = b.issued_at
-          ? `<a class="underline" href="${esc(
-              followupBatchUrl('batch', b.number, 'work_areas'),
-            )}" download>Connect work areas</a> · <a class="underline" href="${esc(
-              followupBatchUrl('batch', b.number, 'households'),
-            )}" download>list</a>`
-          : '<span class="text-gray-400">not issued</span>';
+        const files =
+          b.issued_at || planned[b.number]
+            ? `<a class="underline" href="${esc(
+                followupBatchUrl('batch', b.number, 'work_areas'),
+              )}" download>Connect work areas</a> · <a class="underline" href="${esc(
+                followupBatchUrl('batch', b.number, 'households'),
+              )}" download>list</a>`
+            : '<span class="text-gray-400">not planned yet</span>';
         return `<tr><td class="pr-2">Batch ${esc(b.number)} <span class="text-gray-400">(Q${esc(
           b.quarter,
         )}·${esc(b.batch)})</span></td><td class="pr-2">${esc(
@@ -1107,8 +1111,9 @@
       )
       .join('');
     box.innerHTML =
-      '<div class="font-semibold text-gray-700 uppercase tracking-wide mb-1">Monthly batches</div>' +
-      `<table>${rows}${draws}</table>`;
+      `<div class="font-semibold text-gray-700 uppercase tracking-wide mb-1">${
+        weekly ? 'Weekly' : 'Monthly'
+      } batches</div>` + `<table>${rows}${draws}</table>`;
   }
 
   // Defaults for a new study: the RUTF outcome field, and ?opportunity= from the link.
