@@ -116,6 +116,49 @@ describe('TargetingGrades', () => {
       document.querySelector('[data-testid="tg-was"]').textContent,
     ).toContain('was “Currently working here”');
   });
+
+  it('compact: lists "Your places" with a short need, a note when asked for, and a remove', () => {
+    const removed = [];
+    window.AreaPicker = {
+      maps: { geo: { colour() {}, remove: (key) => removed.push(key) } },
+    };
+    document.body.innerHTML = `
+      <input id="pick" value=""><input id="out" value="">
+      <div id="mount"></div><button id="save"></button>`;
+    T.create({
+      grades: GRADES,
+      compact: true,
+      need: { b1: { rank: 1, value: '82', colour: '#b00', name: 'Baidoa' } },
+      need_of: 74,
+      picker_id: 'geo',
+      picker_input: 'pick',
+      output: 'out',
+      mount: 'mount',
+      submit: 'save',
+    });
+    const one = (id) => document.querySelector(`[data-testid="${id}"]`);
+    pick([{ ...area('b1', 'Baidoa'), parent_name: 'Bay' }]);
+    expect(document.querySelector('h3').textContent).toBe('Your places');
+    expect(one('tg-need').textContent).toBe('Need 82');
+    expect(one('tg-need').title).toContain('#1 of 74');
+    expect(one('tg-note')).toBe(null);
+    one('tg-add-note').click();
+    one('tg-note').value = 'Two teams';
+    one('tg-note').dispatchEvent(new Event('input'));
+    one('tg-grade').value = 'working';
+    one('tg-grade').dispatchEvent(new Event('change'));
+    expect(one('tg-note').value).toBe('Two teams');
+    const [saved] = JSON.parse(document.getElementById('out').value);
+    expect([saved.name, saved.grade, saved.note]).toEqual([
+      'Baidoa',
+      'working',
+      'Two teams',
+    ]);
+    one('tg-remove').click();
+    expect(removed).toEqual(['b1']);
+    delete window.AreaPicker;
+  });
+
   it("paints each graded area its grade's colour on the page's map", () => {
     const calls = [];
     window.AreaPicker = { maps: { geo: { colour: (fn) => calls.push(fn) } } };

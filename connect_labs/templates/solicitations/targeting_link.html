@@ -18,12 +18,16 @@
         <li><a href="?programme=any" class="block rounded-lg border border-gray-200 px-4 py-4 text-base text-gray-700 hover:bg-gray-50">Any programme: where we work</a></li>
       </ul>
     {% else %}
-      {% if preview and not present_mode %}<div class="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="tg-preview">This is the page an organisation fills in through its private link. You can try it here; nothing is saved. <a class="underline" href="{% url 'solicitations:area_answers' call.public_id %}">All answers</a></div>{% endif %}
-      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-1">Where you could {% if any_programme %}work{% else %}run {{ programme_label }}{% endif %}</h1>
+      {% if preview and not present_mode %}<div class="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 {% if one_country %}py-2{% else %}py-3{% endif %} text-sm text-sky-900" data-testid="tg-preview">This is the page an organisation fills in through its private link. You can try it here; nothing is saved. <a class="underline" href="{% url 'solicitations:area_answers' call.public_id %}">All answers</a></div>{% endif %}
+      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-1">{% if one_country %}Where could you work in {{ one_country }}?{% else %}Where you could {% if any_programme %}work{% else %}run {{ programme_label }}{% endif %}{% endif %}</h1>
       {% if not fixed_programme %}<p class="text-sm mb-3"><a href="?" class="text-indigo-700 underline">Choose another programme</a></p>{% endif %}
+      {% if one_country %}
+      <p class="text-sm text-gray-700 mb-4">Click a {{ place_word }} or search for it, then say if you could work there.</p>
+      {% else %}
       <p class="text-sm text-gray-700 mb-2">Pick every area you want to tell us about, then give each one a grade: where you work today, where you are confident you could deliver, where you are not, and where it is unsafe or you have no access.</p>
       {% if link %}<p class="text-xs text-gray-500 mb-4">Each save is kept as a new answer; earlier answers are not lost. You don't need an account: this private link works until {{ link.expires_at|date:"j M Y" }}.</p>{% endif %}
-      {% if need %}
+      {% endif %}
+      {% if need and not one_country %}
       <section class="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm" data-testid="tg-need-map">
         <h2 class="font-semibold text-gray-900">Where need is highest</h2>
         <p class="mt-1 text-gray-700">The map is shaded by need: {{ need.ranking.value_label|default:need.title }}. It is there to inform you. Answer for where you can really work, whatever the shade.</p>
@@ -44,25 +48,32 @@
 
       <form method="post">{% csrf_token %}
         <input type="hidden" name="programme" value="{{ programme }}">
+        {% if one_country %}<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6"><div class="min-w-0">
+        {% include "labs/_area_picker.html" with picker=picker above_map="solicitations/_need_legend.html" %}
+        {% else %}
         {% if need %}<div class="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6"><div class="min-w-0">{% endif %}
         {% include "labs/_area_picker.html" with picker=picker %}
+        {% endif %}
         {% if need %}</div><div class="min-w-0">{% endif %}
         <input type="hidden" name="areas" id="geo-areas-input" value="">
-        <div id="tg-grades" class="mt-4" data-testid="tg-grades"></div>
+        <div id="tg-grades"{% if not one_country %} class="mt-4"{% endif %} data-testid="tg-grades"></div>
         <input type="hidden" name="graded" id="tg-graded-input" value="">
         <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label class="text-sm text-gray-700">Your name
             <input type="text" name="submitted_by_name" value="{{ submitted_by_name }}" maxlength="200" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
           </label>
-          <label class="text-sm text-gray-700">Anything else we should know? (optional)
+          <label class="text-sm text-gray-700">{% if one_country %}Anything else? (optional){% else %}Anything else we should know? (optional){% endif %}
             <input type="text" name="note" maxlength="2000" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
           </label>
         </div>
-        {% if need %}</div></div>{% endif %}
+        {% if need and not one_country %}</div></div>{% endif %}
+        {% if one_country and link %}<p class="mt-4 text-xs text-gray-500">Each save is kept as a new answer. You don't need an account: this private link works until {{ link.expires_at|date:"j M Y" }}.</p>{% endif %}
         {% if preview %}<p class="mt-4 text-sm text-gray-500">The organisation saves its answer here.</p>{% else %}<button type="submit" id="tg-save" class="mt-4 w-full sm:w-auto inline-flex justify-center items-center px-5 py-3 bg-indigo-600 text-white text-base font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50">
           <i class="fa-solid fa-floppy-disk mr-2"></i>Save
         </button>{% endif %}
+        {% if one_country %}</div></div>{% endif %}
       </form>
+      {% if one_country %}<p class="mt-4 text-xs text-gray-500" data-testid="tg-need-source">Need figures: {{ need.source }}</p>{% endif %}
 
       {% if history %}
       <h2 class="mt-8 text-lg font-semibold text-gray-900">What you said before</h2>

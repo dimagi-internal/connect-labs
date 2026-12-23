@@ -78,7 +78,13 @@ DEFAULT_VOCABULARY = {
             "works_here": False,
             "colour": "#0284c7",
         },
-        {"key": "not_confident", "label": "Not confident", "works_here": False, "colour": "#d97706"},
+        {
+            "key": "not_confident",
+            "label": "Willing, not confident",
+            "short": "Willing, unsure",
+            "works_here": False,
+            "colour": "#d97706",
+        },
         {"key": "no_access", "label": "No access", "works_here": False, "colour": "#6b7280"},
         {"key": "unsafe", "label": "Unsafe to work", "short": "Unsafe", "works_here": False, "colour": "#b91c1c"},
     ],
@@ -668,15 +674,17 @@ def need_for(by_key: dict, key: str) -> dict | None:
     return None
 
 
-#: Grades that say an organisation could run the programme there now.
-READY = ("working", "confident")
+#: Grades that say an organisation could not work there. Every other grade is a yes: an organisation that is
+#: willing but not confident still counts.
+CANNOT_WORK = ("no_access", "unsafe")
 
 
 def answers_table(subs, need: dict | None = None, vocab=None) -> dict:
     """A call's answers as one table: a row per place, a column per organisation, a grade in each cell.
 
     Rows are in order of need when the call has a need map (places it does not rank come last),
-    and each says how many organisations could work there now (`READY`).
+    and each says how many organisations could work there: every grade but `CANNOT_WORK`. Places where none
+    could are kept apart, in ``nobody``, so a page never has to show a 0.
     """
     grades = _grades(vocab or vocabulary())
     by_key = (need or {}).get("by_key") or {}
@@ -693,16 +701,20 @@ def answers_table(subs, need: dict | None = None, vocab=None) -> dict:
                     "geometry": row.area.get("geometry"),
                     "need": need_for(by_key, row.key),
                     "cells": [None] * len(subs),
-                    "ready": 0,
+                    "could_work": 0,
                 },
             )
             place["cells"][i] = {"grade": grades.get(row.grade, {"label": row.grade}), "note": row.note}
-            place["ready"] += row.grade in READY
+            place["could_work"] += row.grade not in CANNOT_WORK
     rows = sorted(
         places.values(),
-        key=lambda p: (p["need"]["rank"] if p["need"] else 10**6, -p["ready"], p["parent_name"], p["name"]),
+        key=lambda p: (p["need"]["rank"] if p["need"] else 10**6, -p["could_work"], p["parent_name"], p["name"]),
     )
-    return {"orgs": [s.org for s in subs], "rows": rows, "ready_places": sum(1 for r in rows if r["ready"])}
+    return {
+        "orgs": [s.org for s in subs],
+        "rows": [r for r in rows if r["could_work"]],
+        "nobody": [r for r in rows if not r["could_work"]],
+    }
 
 
 def map_url(orgs, programme: str | None = None, *, synthetic: bool = False, solicitation=None) -> str:

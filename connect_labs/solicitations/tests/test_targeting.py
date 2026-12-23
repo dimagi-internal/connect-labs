@@ -274,7 +274,7 @@ def test_a_targeting_link_asks_for_a_programme_then_saves_graded_areas(client, c
     body = again.content.decode()
     assert 'data-testid="tg-history"' in body
     history = body.split('data-testid="tg-history"', 1)[1].split("</ul>", 1)[0]
-    assert "Not confident" not in history  # no false change
+    assert "Willing, not confident" not in history  # no false change
     assert "Confident we can deliver" in history and "Currently working here" in history
 
 
@@ -352,7 +352,7 @@ def test_the_map_paints_each_area_its_grade_and_shows_what_changed(client, calle
     assert colours == {f"{org.name}: Baidoa": vocab["confident"], f"{org.name}: Hiraan": vocab["could_expand"]}
     assert "input_id" not in picker  # read-only: the shared picker with no urls
     assert 'data-testid="tm-changes"' in body
-    assert "Baidoa: Not confident" in body and "Hiraan" in body and "Dinsoor" in body  # + added, − removed
+    assert "Baidoa: Willing, not confident" in body and "Hiraan" in body and "Dinsoor" in body  # + added, − removed
 
 
 def test_the_map_filters_by_grade_and_keeps_simulated_apart(client, caller, org, member):

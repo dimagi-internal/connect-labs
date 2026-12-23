@@ -47,7 +47,8 @@ dict: population, access, workforce...), `carried` (copied forward, not said aga
    marked `carried`, so "Dinsoor is now not confident" need not restate twenty districts.
 4. **Nested areas keep their own grades** ("Bay: not confident; Baidoa in it: confident").
 5. **Grades come from a vocabulary**, best first, each with `works_here`. Defaults:
-   working (works_here), confident, could_expand, not_confident, no_access, unsafe. An
+   working (works_here), confident, could_expand, not_confident ("Willing, not confident"),
+   no_access, unsafe. An
    organisation running calls may replace it in labs Settings (`targeting.vocabulary`,
    organisation layer); `working` always stays. Programmes default to CHC, MBW, Kangaroo Care.
 6. **Who:** an organisation's members, platform support and Dimagi staff read and write; anyone
@@ -108,12 +109,15 @@ Where an organisation can work is an input to choosing it, so a call can ask bef
 1. `targeting_call_need_map_set` gives the call a need map: a ranked layer of a saved map view
    (`docs/map-views.md`), never an internal one or one on a private map.
 2. `geography_link_issue(targeting, answers_solicitation_id, synthetic?)` issues each invited
-   organisation its link. The page shades the map by need, lists the highest places and gives each
-   picked place's rank. It says the shade is there to inform: need does not have to change an answer.
+   organisation its link. The page shades the map by need and gives each picked place's need. It says
+   the shade is a guide: need does not have to change an answer. When the need map covers one country the
+   page is about that country: a search box, one large map and "Your places" beside it, with the list and
+   the paste box closed underneath. Otherwise it asks which countries first.
    What is saved is a submission for that call (`TargetingSubmission.solicitation`).
 3. `/solicitations/<id>/area-answers/` shows every answer together: places in order of need, a column
-   per organisation, a grade in each cell, how many could work there now (working or confident), and a
-   map shaded by that count or by need. For the call's managers and Dimagi staff. `?synthetic=1` reads
+   per organisation, a grade in each cell, how many could work there, and a map shaded by that count (1, 2, 3 or more)
+   or by need. An organisation counts with every grade but `no_access` and `unsafe`: willing but not
+   confident is still 1. Places where none could work are named in one line under the table, never shown as 0. For the call's managers and Dimagi staff. `?synthetic=1` reads
    simulated answers (also shown when there are no real ones). `targeting_call_answers` returns the table.
 4. `/solicitations/<id>/area-answers/form/` (`?org=<slug>`) opens the page an organisation fills in,
    signed in and without its private link; nothing there can be saved.

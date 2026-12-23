@@ -79,6 +79,9 @@
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
  *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
  *     startCountries: ['SOM'],      // countryFirst, nothing picked yet: the countries already added
+ *     oneCountry: 'SOM',            // countryFirst, about this country alone (and any in `initial`): no box to
+ *                                   // choose countries, no level switch, no boundaries panel; toolsEl holds
+ *                                   // one status line
  *   })
  *
  *   AreaPicker.insideAny(geometry, limits)  // true | false | null (can't tell)
@@ -302,6 +305,15 @@
       opts.countriesEl &&
       global.AreaCountries
     );
+    const oneCountry = (countryFirst && opts.oneCountry) || '';
+    // The countries it covers, when they are not the person's to choose.
+    const covers = oneCountry
+      ? Array.from(
+          new Set(
+            [oneCountry].concat((opts.initial || []).map((a) => a.country)),
+          ),
+        ).filter(Boolean)
+      : [];
     function levels() {
       if (countryFirst)
         return step && step.current()
@@ -377,6 +389,7 @@
       }
     }
     function country() {
+      if (oneCountry) return (step && step.current()) || oneCountry;
       if (limits[0] && limits[0].country)
         return (step && step.current()) || limits[0].country;
       const c = centreCountry();
@@ -757,6 +770,19 @@
     function renderStatus() {
       if (!statusEl) return;
       const n = selected.size;
+      if (oneCountry) {
+        const places = n + (n === 1 ? ' place' : ' places');
+        statusEl.textContent =
+          hoverText ||
+          (n > MAX_AREAS
+            ? 'You can save at most ' +
+              MAX_AREAS +
+              ' places. Add a whole region instead of every district in it.'
+            : n
+              ? places + ' added.'
+              : 'No places added yet.');
+        return;
+      }
       if (countryFirst && level === 0) {
         statusEl.textContent =
           hoverText || 'Click a country on the map to add it.';
@@ -775,7 +801,7 @@
       toolsEl.innerHTML = '';
       const row = document.createElement('div');
       row.className = 'flex flex-wrap items-start gap-x-4 gap-y-2';
-      {
+      if (!oneCountry) {
         const group = document.createElement('div');
         group.className = 'flex items-center gap-2';
         group.innerHTML =
@@ -823,7 +849,8 @@
       navHost.appendChild(countryBox);
       navHost.appendChild(areaNav);
       statusEl = document.createElement('p');
-      statusEl.className = 'text-xs text-gray-500 mt-2';
+      statusEl.className =
+        'text-xs text-gray-500' + (oneCountry ? '' : ' mt-2');
       statusEl.setAttribute('aria-live', 'polite');
       toolsEl.appendChild(statusEl);
       renderLevels();
@@ -927,6 +954,7 @@
         countries,
         country: (limits[0] && limits[0].country) || first.country || '',
         countryFirst,
+        only: covers,
         addCountries: (isos) => step.add(isos, true),
         added: () => (step ? step.list() : []),
         minLevel,
@@ -951,12 +979,14 @@
         nextEl: opts.nextEl,
         remindEl: opts.remindEl,
         countries,
-        start: limits.length
-          ? named(limits)
-          : (opts.initial || []).length
-            ? named(opts.initial)
-            : opts.startCountries || [],
-        fixed: limits.length > 0,
+        start: oneCountry
+          ? covers
+          : limits.length
+            ? named(limits)
+            : (opts.initial || []).length
+              ? named(opts.initial)
+              : opts.startCountries || [],
+        fixed: limits.length > 0 || !!oneCountry,
         placesUrl: urls.places,
         input,
         picks: {
@@ -1114,6 +1144,8 @@
               (v) => v.geometry && (!here || (v.desc || {}).country === here),
             )
             .map((v) => ({ geometry: v.geometry }));
+      // Nothing picked: the shaded country is what there is to look at.
+      if (!items.length && oneCountry && layerState.size) return fitLayers();
       if (!items.length && here) zoomToCountry(here);
       if (!items.length || !M || !M.fitTo) return;
       try {
@@ -1427,6 +1459,7 @@
       let picksOnTop = !drawnLayers;
       map.on('sourcedata', (e) => {
         if (e.sourceId !== 'mp-admin' || !map.getLayer('mp-admin-line')) return;
+        if (oneCountry) quietBoundaries();
         if (!picksOnTop) {
           // On a shaded map a pick is only its outline: it goes above theirs.
           ['sap-picked-case', 'sap-picked-line'].forEach((id) =>
@@ -1438,6 +1471,19 @@
         map.moveLayer('sap-limits-line');
         limitsOnTop = true;
       });
+      // The shade is the subject and a pick is its grade's outline: every other boundary is a thin grey line.
+      let quiet = false;
+      function quietBoundaries() {
+        if (quiet || !map.getLayer('mp-admin-sel-line')) return;
+        quiet = true;
+        map.setPaintProperty('mp-admin-line', 'line-color', '#6b7280');
+        map.setPaintProperty('mp-admin-line', 'line-width', 0.6);
+        map.setPaintProperty('mp-admin-hover', 'line-color', '#111827');
+        map.setPaintProperty('mp-admin-fill-hover', 'fill-color', '#111827');
+        map.setPaintProperty('mp-admin-fill-hover', 'fill-opacity', 0.08);
+        map.setPaintProperty('mp-admin-sel-fill', 'fill-opacity', 0);
+        map.setPaintProperty('mp-admin-sel-line', 'line-opacity', 0);
+      }
       // The map's panel, as on the other labs maps: the Boundaries row and its
       // search. Picking areas needs the boundaries drawn, so the row has no
       // on/off switch, and no Source dropdown: the server draws each level from
@@ -1446,7 +1492,7 @@
         opts.panel ||
         MicroplansMapPanel.create({
           map,
-          mount: opts.wrap,
+          mount: oneCountry ? document.createElement('div') : opts.wrap,
           tabs: ['layers'],
         });
       adminLayer = MicroplansAdminBoundaries.register({
@@ -1467,9 +1513,9 @@
         onHover: (desc) => {
           hoverText = desc
             ? desc.name +
-              ' (' +
-              levelLabel(labels, desc.level, desc.country) +
-              ')' +
+              (oneCountry
+                ? ''
+                : ' (' + levelLabel(labels, desc.level, desc.country) + ')') +
               (selected.has(desc.key)
                 ? ': picked. Click to drop it.'
                 : ': click to pick it.')
@@ -1514,6 +1560,7 @@
       count: () => selected.size,
       value,
       picked,
+      remove, // drop one pick by its key, for a page that lists the picks itself
       // Paint picked areas by key ({key: '#hex'}), or by a function (desc, key) -> '#hex' | null,
       // e.g. by the grade each was given.
       colour(byKey) {
@@ -2088,6 +2135,7 @@
         pasteEl: byId('paste'),
         countryFirst: cfg.country_first,
         startCountries: cfg.start_countries,
+        oneCountry: cfg.one_country,
         countriesEl: byId('countries'),
         headEl: byId('where'),
         nextEl: byId('next'),
