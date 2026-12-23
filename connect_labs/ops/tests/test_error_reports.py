@@ -9,6 +9,8 @@ from canopy_sdk import errors as sdk
 from canopy_sdk import products
 from canopy_sdk.keys import generate_private_key, private_pem
 from fastmcp.exceptions import ToolError
+from starlette.requests import ClientDisconnect
+from urllib3.exceptions import ProtocolError
 
 from connect_labs.audit_trail.context import audit_context
 from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
@@ -38,7 +40,10 @@ def canopy(settings, monkeypatch):
     monkeypatch.setattr(products, "_send", send)
     # The test decides when to send, so no thread of its own.
     monkeypatch.setattr(sdk.Reporter, "start", lambda self: None)
+    sentry_logger = logging.getLogger("sentry_sdk.errors")
+    was_disabled = sentry_logger.disabled
     yield got
+    sentry_logger.disabled = was_disabled
     sdk.uninstall()
 
 
@@ -104,6 +109,29 @@ def test_labs_refusing_an_opportunity_that_is_turned_off_is_not_a_problem(canopy
         logger.exception("a catch-all handler")
     sdk._installed.send()
     assert [p for _, body in canopy.sent for p in body["problems"]] == []
+
+
+def test_an_mcp_client_that_hung_up_is_not_a_problem(canopy):
+    """The MCP library catches the disconnect and logs it at ERROR before labs' own handler could see it."""
+    error_reports.install()
+    try:
+        raise ClientDisconnect()
+    except ClientDisconnect:
+        logging.getLogger("mcp.server.streamable_http").exception("Error handling POST request")
+    sdk._installed.send()
+    assert [p for _, body in canopy.sent for p in body["problems"]] == []
+
+
+def test_sentrys_own_failed_send_is_not_a_problem_but_the_same_error_in_labs_is(canopy):
+    error_reports.install()
+    for name in ("sentry_sdk.errors", "connect_labs.something"):
+        try:
+            raise ProtocolError("Connection aborted.")
+        except ProtocolError:
+            logging.getLogger(name).exception("cut off")
+    sdk._installed.send()
+    [problem] = [p for _, body in canopy.sent for p in body["problems"]]
+    assert (problem["type"].rsplit(".", 1)[-1], problem["count"]) == ("ProtocolError", 1)
 
 
 def test_a_canopy_without_the_route_costs_nothing(canopy, caplog):

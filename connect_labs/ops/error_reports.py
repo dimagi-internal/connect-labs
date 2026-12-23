@@ -18,6 +18,7 @@ thread of its own, so a canopy that is away, or does not take error reports yet,
 
 from __future__ import annotations
 
+import logging
 import threading
 
 from canopy_sdk.django import errors
@@ -63,7 +64,10 @@ def install() -> bool:
     # FastMCP logs an ERROR for each refusal labs' tools raise on purpose. A real failure in a tool is
     # logged by ``mcp.server`` under its own exception (``utils/sentry.py`` draws the same line).
     # OpportunityNotServedError is labs saying a synthetic opportunity is turned off, whoever logs it.
+    # ClientDisconnect is an MCP client that hung up before its request was read: the MCP library catches
+    # it and logs an ERROR itself, so ``_ClientGone`` (``config/asgi.py``) never sees that one.
     from fastmcp.exceptions import ToolError
+    from starlette.requests import ClientDisconnect
 
     from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 
@@ -73,6 +77,10 @@ def install() -> bool:
         release=getattr(settings, "APP_RELEASE", None) or "",
         request_id=request_id,
         area=area,
-        ignore=(ToolError, OpportunityNotServedError),
+        ignore=(ToolError, OpportunityNotServedError, ClientDisconnect),
     )
+    # Sentry's SDK logs its own trouble here (a send to Sentry that was cut off) and, outside its debug
+    # mode, filters the line out. canopy's reporter counts a line before any filter runs, so stop it at
+    # the logger. By logger, not by class: the same network error from labs' own calls still counts.
+    logging.getLogger("sentry_sdk.errors").disabled = True
     return True
