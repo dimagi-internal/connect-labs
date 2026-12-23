@@ -4,20 +4,23 @@ from unittest import mock
 import pytest
 from django.utils import timezone
 
+from connect_labs.hqdata import purge
 from connect_labs.hqdata.access import create_project
-from connect_labs.hqdata.models import HQCase, HQForm, HQProject, HQProjectMember, HQSource, HQSyncRun
+from connect_labs.hqdata.models import HQForm, HQProject, HQProjectKey, HQProjectMember, HQSource, HQSyncRun
 from connect_labs.hqdata.pipelines import find_pipeline, list_pipelines
-from connect_labs.hqdata.tests.conftest import make_hq_user, make_pipeline
+from connect_labs.hqdata.tests.conftest import add_key, make_hq_user, make_pipeline
 from connect_labs.users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 HOST = "www.commcarehq.org"
 
 
-def add_project(user, domain="demo", **kwargs):
+def add_project(user, domain="demo", *, key=True, **kwargs):
     project = create_project(user, domain, hq_host=HOST, can_read_domain=lambda: True)
     for kind in (HQSource.KIND_FORMS, HQSource.KIND_CASES):
         HQSource.objects.get_or_create(project=project, kind=kind)
+    if key and not HQProjectKey.objects.filter(project=project).exists():
+        add_key(project, by=user)
     if kwargs:
         HQProject.objects.filter(pk=project.pk).update(**kwargs)
         project.refresh_from_db()
@@ -142,12 +145,10 @@ def test_a_malformed_domain_is_refused_before_anything_else(client, domain):
 def test_the_project_page_shows_what_is_stored_and_how_it_is_going(client):
     user = make_hq_user(client)
     project = add_project(user)
-    HQForm.objects.create(project_id=project.pk, form_id="f1")
-    HQForm.objects.create(project_id=project.pk, form_id="f2", deleted_at=timezone.now())
-    HQCase.objects.create(project_id=project.pk, case_id="c1")
+    HQProject.objects.filter(pk=project.pk).update(form_count=1234567, case_count=89, counted_at=timezone.now())
     HQSyncRun.objects.create(source=project.sources.first(), mode="full", status="error", error="HQ went away")
     body = client.get(f"/commcare/projects/{project.pk}/").content.decode()
-    assert "1 forms and 1 cases stored" in body and "HQ went away" in body and "Delete this project" in body
+    assert "1,234,567" in body and ">89<" in body and "HQ went away" in body and "Delete the whole project" in body
 
 
 def test_a_project_i_am_not_in_is_not_found_whether_or_not_it_exists(client):
@@ -187,34 +188,35 @@ def test_any_member_can_sync_but_only_an_admin_can_change_storage(client, queued
     project.refresh_from_db()
     assert project.storage_mode == "live" and project.sync_owner == admin
     assert HQProjectMember.objects.get(project=project, user=member).role == "member"
-    for action in ("pause", "full_resync", "add_source", "toggle_source", "delete_project"):
+    for action in ("delete_data", "full_resync", "add_source", "toggle_source", "delete_project"):
         post(client, project, action, confirm_domain="demo", kind="cases")
     project.refresh_from_db()
-    assert project.status == "active" and HQProject.objects.filter(pk=project.pk).exists()
+    assert project.status == "active" and not project.is_purging and HQProject.objects.filter(pk=project.pk).exists()
     assert queued.call_count == 1
 
 
-def test_an_admin_turning_persistence_on_takes_the_sync_on_with_their_own_sign_in(client):
+def test_an_admin_turning_the_schedule_on_runs_it_and_syncs_straight_away(client, queued):
     user = make_hq_user(client)
     project = add_project(user)
-    HQProject.objects.filter(pk=project.pk).update(sync_owner=None, status="needs_reauth")
+    HQProject.objects.filter(pk=project.pk).update(sync_owner=None, status="paused")
     HQSource.objects.filter(project=project).delete()
     post(client, project, "set_storage", storage_mode="persistent")
     project.refresh_from_db()
     assert project.is_persistent and project.sync_owner == user and project.status == "active"
-    assert project.sources.count() == 2
-
-
-def test_nobody_to_sync_as_is_said_not_silently_queued(client, queued):
-    user = make_hq_user(client)
-    project = add_project(user, sync_owner=None)
-    resp = post(client, project, "sync_now")
-    assert not queued.called and resp.status_code == 302
-    post(client, project, "take_over")
+    assert project.sources.count() == 2 and queued.call_count == 1
+    post(client, project, "set_storage", storage_mode="live")
     project.refresh_from_db()
-    assert project.sync_owner == user
-    post(client, project, "sync_now")
-    assert queued.call_count == 1 and queued.call_args.kwargs["user"] == user
+    assert not project.is_persistent and queued.call_count == 1
+
+
+def test_a_project_with_no_key_says_so_and_queues_nothing(client):
+    user = make_hq_user(client)
+    project = add_project(user, key=False)
+    with mock.patch("connect_labs.mcp.jobs.submit") as submit:
+        post(client, project, "sync_now")
+    body = client.get(f"/commcare/projects/{project.pk}/").content.decode()
+    assert not submit.called and "Add a CommCare API key to this project first" in body
+    assert "Sync now" not in body and "/account/api_keys/" in body
 
 
 def test_a_full_re_read_asks_for_a_reconcile(client, queued):
@@ -252,7 +254,9 @@ def test_turning_a_source_off_is_scoped_to_this_project(client):
     assert not mine.enabled
 
 
-def test_deleting_a_project_needs_its_name_and_removes_its_data_and_only_its_data(client):
+def test_deleting_a_project_needs_its_name_and_removes_its_data_and_only_its_data(
+    client, django_capture_on_commit_callbacks
+):
     user = make_hq_user(client)
     project = add_project(user)
     other = add_project(UserFactory(), "other")
@@ -262,8 +266,10 @@ def test_deleting_a_project_needs_its_name_and_removes_its_data_and_only_its_dat
     post(client, project, "delete_project", confirm_domain="nope")
     assert HQProject.objects.filter(pk=project.pk).exists() and HQForm.objects.filter(project_id=project.pk).exists()
 
-    resp = post(client, project, "delete_project", confirm_domain="DEMO")
-    assert resp["Location"] == "/commcare/"
+    with mock.patch("connect_labs.hqdata.tasks.purge_project_data.delay", side_effect=purge.run) as queued_purge:
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = post(client, project, "delete_project", confirm_domain="DEMO")
+    assert resp["Location"] == "/commcare/" and queued_purge.call_count == 1
     assert not HQProject.objects.filter(pk=project.pk).exists()
     assert not HQForm.objects.filter(project_id=project.pk).exists()
     assert HQForm.objects.filter(project_id=other.pk).exists()

@@ -7,11 +7,12 @@ like any other labs page; a person who reaches labs through CommCare alone gets 
 {% block content %}
   <div class="{% if present_mode %}mx-auto max-w-5xl py-6{% else %}max-w-full mx-auto px-4 py-6{% endif %}" data-testid="commcare-page">
     {% if present_mode %}
-      <header class="mb-6 flex items-center justify-between">
+      <header class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <a href="{% url 'hq:home' %}" class="text-xl font-semibold text-brand-indigo">CommCare</a>
         {% if request.user.is_authenticated %}
           <div class="text-sm text-gray-600">
             {{ request.user.name|default:request.user.username }}
+            <a class="ml-3 underline" href="{% url 'hq:connection' %}">CommCare sign-in</a>
             <a class="ml-3 underline" href="{% url 'hq:tokens' %}">Access tokens</a>
             <form method="post" action="{% url 'hq:logout' %}" class="ml-3 inline">
               {% csrf_token %}
@@ -25,7 +26,10 @@ like any other labs page; a person who reaches labs through CommCare alone gets 
         <a href="{% url 'labs:overview' %}" class="hover:text-gray-700">Labs</a>
         <i class="fa-solid fa-chevron-right text-xs"></i>
         <a href="{% url 'hq:home' %}" class="text-gray-900 hover:text-gray-700">CommCare</a>
-        <span class="ml-auto"><a class="text-brand-indigo hover:underline" href="{% url 'hq:tokens' %}">Access tokens</a></span>
+        <span class="ml-auto flex gap-4">
+          <a class="text-brand-indigo hover:underline" href="{% url 'hq:connection' %}">CommCare sign-in</a>
+          <a class="text-brand-indigo hover:underline" href="{% url 'hq:tokens' %}">Access tokens</a>
+        </span>
       </nav>
     {% endif %}
     <div class="{% if not present_mode %}max-w-5xl{% endif %}">

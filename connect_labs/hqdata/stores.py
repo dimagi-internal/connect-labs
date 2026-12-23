@@ -262,6 +262,20 @@ class Store:
         cases, _ = self.cases(project_id).delete()
         return {"forms": forms, "cases": cases}
 
+    def purge_some(self, project_id: int, limit: int = 5000) -> int:
+        """Delete up to ``limit`` of a project's rows, forms first; 0 when none are left.
+
+        In pieces because a project can hold millions of rows: each piece commits, so a worker that is
+        stopped loses nothing.
+        """
+        for rows in (self.forms(project_id), self.cases(project_id)):
+            ids = list(rows.order_by("pk").values_list("pk", flat=True)[:limit])
+            if ids:
+                with self.atomic():
+                    self.write_lock(project_id)
+                    return rows.filter(pk__in=ids).delete()[0]
+        return 0
+
     # -- lifecycle ----------------------------------------------------------------
 
     def atomic(self):

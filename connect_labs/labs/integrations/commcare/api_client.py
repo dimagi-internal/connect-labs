@@ -220,6 +220,14 @@ class CommCareDataAccess:
         if not self.access_token and request is not None:
             logger.warning("No CommCare OAuth token found in session")
 
+    #: How ``access_token`` is presented: an OAuth token, or "username:key" for a CommCare API key.
+    auth_scheme = "Bearer"
+
+    @property
+    def authorization(self) -> str:
+        """The Authorization header for a CommCare request."""
+        return f"{self.auth_scheme} {self.access_token}"
+
     def check_token_valid(self) -> bool:
         """
         Check if CommCare OAuth token is configured and not expired.
@@ -373,9 +381,9 @@ class CommCareDataAccess:
         A refresh either picks up that holder's new token from UserCCHQToken or
         redeems a fresh one.
         """
-        response = httpx.get(url, headers={"Authorization": f"Bearer {self.access_token}"}, timeout=15.0)
+        response = httpx.get(url, headers={"Authorization": self.authorization}, timeout=15.0)
         if response.status_code == 401 and self._refresh_token():
-            response = httpx.get(url, headers={"Authorization": f"Bearer {self.access_token}"}, timeout=15.0)
+            response = httpx.get(url, headers={"Authorization": self.authorization}, timeout=15.0)
         return response
 
     def _token_owner(self):
@@ -396,7 +404,7 @@ class CommCareDataAccess:
         when it is newer.
 
         With no ``commcare_oauth`` in the session, the user has not connected
-        CommCare in this browser session, or disconnected it. The web path
+        CommCare in this browser session. The web path
         then reports "not connected" even if a row exists for schedules.
         """
         session_oauth = self.request.session.get("commcare_oauth") or {}
@@ -603,7 +611,7 @@ class CommCareDataAccess:
         endpoint = f"{self.base_url}/a/{self.domain}/api/case/v2/"
 
         headers = {
-            "Authorization": f"Bearer {self.access_token}",
+            "Authorization": self.authorization,
             "Content-Type": "application/json",
         }
 
@@ -644,7 +652,7 @@ class CommCareDataAccess:
                         )
                         if self._refresh_token():
                             headers = {
-                                "Authorization": f"Bearer {self.access_token}",
+                                "Authorization": self.authorization,
                                 "Content-Type": "application/json",
                             }
                             page -= 1  # retry same page
@@ -733,7 +741,7 @@ class CommCareDataAccess:
             return []
 
         headers = {
-            "Authorization": f"Bearer {self.access_token}",
+            "Authorization": self.authorization,
             "Content-Type": "application/json",
         }
 
@@ -819,7 +827,7 @@ class CommCareDataAccess:
         if received_on_end:
             params["received_on_end"] = received_on_end
 
-        headers = {"Authorization": f"Bearer {self.access_token}"}
+        headers = {"Authorization": self.authorization}
 
         all_forms = []
         seen_ids: set = set()
@@ -853,7 +861,7 @@ class CommCareDataAccess:
                             f"attempting token refresh + single retry"
                         )
                         if self._refresh_token():
-                            headers = {"Authorization": f"Bearer {self.access_token}"}
+                            headers = {"Authorization": self.authorization}
                             page -= 1  # retry same page
                             continue
                     raise CCHQAuthError(
@@ -944,7 +952,7 @@ class CommCareDataAccess:
         if received_on_end:
             params["received_on_end"] = received_on_end
 
-        headers = {"Authorization": f"Bearer {self.access_token}"}
+        headers = {"Authorization": self.authorization}
 
         seen_ids: set = set()
         next_url = endpoint
@@ -971,7 +979,7 @@ class CommCareDataAccess:
                             f"attempting token refresh + single retry"
                         )
                         if self._refresh_token():
-                            headers = {"Authorization": f"Bearer {self.access_token}"}
+                            headers = {"Authorization": self.authorization}
                             page -= 1
                             continue
                     raise CCHQAuthError(
@@ -1040,9 +1048,7 @@ class CommCareDataAccess:
                 "Please authorize CommCare access at /labs/commcare/initiate/"
             )
         for attempt in (1, 2):
-            response = httpx.get(
-                url, params=params, headers={"Authorization": f"Bearer {self.access_token}"}, timeout=120.0
-            )
+            response = httpx.get(url, params=params, headers={"Authorization": self.authorization}, timeout=120.0)
             if response.status_code in (401, 403):
                 if attempt == 1 and self._refresh_token():
                     continue
@@ -1202,7 +1208,7 @@ class CommCareDataAccess:
             return None
 
         url = f"{self.base_url}/a/{self.domain}/api/application/v1/{app_id}/"
-        headers = {"Authorization": f"Bearer {self.access_token}"}
+        headers = {"Authorization": self.authorization}
 
         try:
             response = httpx.get(url, headers=headers, timeout=30.0)
@@ -1248,7 +1254,7 @@ class CommCareDataAccess:
             return []
 
         endpoint = f"{self.base_url}/a/{self.domain}/api/application/v1/"
-        headers = {"Authorization": f"Bearer {self.access_token}"}
+        headers = {"Authorization": self.authorization}
         params = {"limit": 100}
 
         all_apps = []
@@ -1324,7 +1330,7 @@ class CommCareDataAccess:
         endpoint = f"{self.base_url}/a/{self.domain}/api/case/v2/{case_id}/"
 
         headers = {
-            "Authorization": f"Bearer {self.access_token}",
+            "Authorization": self.authorization,
             "Content-Type": "application/json",
         }
 

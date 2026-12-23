@@ -1,23 +1,26 @@
 {% extends "hqdata/base.html" %}
+{% load humanize %}
 {% block hq_content %}
   <section class="mb-8">
     <h2 class="mb-3 text-lg font-semibold">Your projects</h2>
     {% if projects %}
-      <table class="w-full rounded-lg border border-gray-200 bg-white text-sm">
+      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+      <table class="w-full text-sm">
         <thead class="bg-gray-50 text-left text-gray-600">
-          <tr><th class="p-3">Project</th><th class="p-3">Storage</th><th class="p-3">Status</th><th class="p-3">Last synced</th></tr>
+          <tr><th class="p-3">Project</th><th class="p-3">Scheduled syncs</th><th class="p-3">Stored</th><th class="p-3">Last synced</th></tr>
         </thead>
         <tbody>
           {% for p in projects %}
             <tr class="border-t border-gray-100">
               <td class="p-3"><a class="font-medium underline" href="{% url 'hq:project_detail' p.pk %}">{{ p.domain }}</a></td>
-              <td class="p-3">{{ p.get_storage_mode_display }}</td>
-              <td class="p-3">{{ p.get_status_display }}</td>
-              <td class="p-3">{{ p.last_synced_at|default:"never" }}</td>
+              <td class="p-3">{% if p.is_purging %}Deleting{% elif p.status == "needs_reauth" %}<span class="text-red-700">Needs a key</span>{% elif p.status == "paused" %}Paused{% elif p.is_persistent %}{% if p.status == "error" %}<span class="text-red-700">On, last one failed</span>{% else %}On{% endif %}{% else %}Off{% endif %}</td>
+              <td class="p-3">{% if p.counted_at %}{{ p.form_count|intcomma }} forms, {{ p.case_count|intcomma }} cases{% else %}&ndash;{% endif %}</td>
+              <td class="p-3">{% if p.last_synced_at %}{{ p.last_synced_at|naturaltime }}{% else %}Never{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <p class="text-sm text-gray-600">You have not added a project yet.</p>
     {% endif %}

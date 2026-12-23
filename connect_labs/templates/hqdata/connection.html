@@ -1,0 +1,34 @@
+{% extends "hqdata/base.html" %}
+{% load humanize %}
+{% block hq_content %}
+  <p class="mb-2 text-sm"><a class="underline" href="{% url 'hq:home' %}">&larr; Projects</a></p>
+  <h1 class="mb-4 text-2xl font-semibold">CommCare sign-in</h1>
+
+  <section class="mb-6 rounded-lg border border-gray-200 bg-white p-4 text-sm">
+    {% if token or session_copy %}
+      <p><strong>Connected</strong>{% if identity %} as <strong class="break-all">{{ identity.hq_username }}</strong>{% endif %}.{% if token %} Last renewed {{ token.updated_at|naturaltime }}.{% endif %}</p>
+      <p class="mt-2 text-gray-700">Labs uses it when you open CommCare data here, and when a scheduled report of yours needs it. Project syncs never use it: each project has its own API key.</p>
+      {% if schedules %}
+        <p class="mt-4 font-semibold">Your scheduled reports</p>
+        <p class="text-gray-700">Any of these that read CommCare will be missing that data after you disconnect.</p>
+        <ul class="mt-1 list-disc pl-5">{% for s in schedules %}<li>{{ s.definition_name|default:"Unnamed report" }}</li>{% endfor %}</ul>
+      {% endif %}
+      <form method="post" class="mt-4">{% csrf_token %}
+        <button class="cursor-pointer rounded bg-red-700 px-3 py-2 font-semibold text-white">Disconnect CommCare</button>
+      </form>
+      <p class="mt-2 text-gray-700">Cancels the sign-in at CommCare and deletes labs' copy.{% if present_mode %} It also signs you out.{% endif %} Opening a CommCare project here will ask you to connect again.</p>
+    {% else %}
+      <p><strong>Not connected.</strong> Labs holds no CommCare sign-in for you.</p>
+      <p class="mt-2 text-gray-700">Opening <a class="underline" href="{% url 'hq:home' %}">CommCare projects</a> asks you to connect.</p>
+    {% endif %}
+    <p class="mt-4 text-gray-700">You can see every app that can use your CommCare account <a class="underline" href="{{ hq_apps_url }}" target="_blank" rel="noopener">in CommCare<span class="sr-only"> (opens a new tab)</span></a>.</p>
+  </section>
+
+  {% if keys %}
+    <section class="mb-6 rounded-lg border border-gray-200 bg-white p-4 text-sm">
+      <h2 class="mb-1 font-semibold">API keys you added to projects</h2>
+      <p class="text-gray-700">These are separate, and keep working after you disconnect.</p>
+      <ul class="mt-2 space-y-1">{% for k in keys %}<li><a class="underline" href="{% url 'hq:project_detail' k.project_id %}#api-key">{{ k.project.domain }}</a>: {{ k.hq_username }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+{% endblock %}

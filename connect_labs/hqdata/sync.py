@@ -21,7 +21,18 @@ from django.utils import timezone
 
 from connect_labs.hqdata.alerts import sync_state_changed
 from connect_labs.hqdata.backends.base import BackendUnavailable, SourceBackend
-from connect_labs.hqdata.models import LEASE_SECONDS, ChangeNumber, HQCase, HQForm, HQProject, HQSource, HQSyncRun
+from connect_labs.hqdata.counts import refresh_counts
+from connect_labs.hqdata.models import (
+    LEASE_SECONDS,
+    ChangeNumber,
+    HQCase,
+    HQForm,
+    HQProject,
+    HQProjectKey,
+    HQSource,
+    HQSyncRun,
+)
+from connect_labs.hqdata.purge import DataDeleted, checkpoint, still_current
 from connect_labs.hqdata.records import CaseRecord, FormRecord
 from connect_labs.hqdata.stores import store_for
 from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
@@ -206,6 +217,7 @@ def sync_source(
     deadline: float | None = None,
     wait_for_lease_s: float = 0,
     progress: Callable | None = None,
+    generation: int | None = None,
 ) -> HQSyncRun:
     """Run one sync of ``source``.
 
@@ -213,8 +225,14 @@ def sync_source(
     batch with status ``partial``, everything it read already stored and checkpointed, and the next
     run carries on. That is what lets a sync of any size run as jobs shorter than the worker's limit.
     Raises SourceBusy if another run holds it; re-raises a failure after recording it.
+
+    ``generation`` is the project's ``data_generation`` when the sync began: once its stored data is
+    deleted, the run stops with ``DataDeleted`` and stores nothing more (``purge``).
     """
     now = now or timezone.now()
+    if generation is None:
+        generation = HQProject.objects.values_list("data_generation", flat=True).get(pk=source.project_id)
+    still_current(source.project_id, generation)
     _take_lease(source, now, wait_for_lease_s)
     source.refresh_from_db()
     mode = mode or choose_mode(source, now)
@@ -252,11 +270,11 @@ def sync_source(
         # steps, rows first. A crash between them leaves the checkpoint behind the rows, which the
         # next walk simply writes again.
         with store.atomic():
+            store.write_lock(source.project_id)
+            still_current(source.project_id, generation)
             _upsert(store, source, batch, stamp)
         if max_seen is not None:
-            HQSource.objects.filter(pk=source.pk).update(
-                **{"reconcile_cursor" if reconciling else "watermark": max_seen}
-            )
+            checkpoint(source, generation, **{"reconcile_cursor" if reconciling else "watermark": max_seen})
         batch = []
         source.heartbeat()
         if progress is not None:
@@ -288,6 +306,7 @@ def sync_source(
             if reconciling and not stopped_early:
                 with store.atomic():
                     store.write_lock(source.project_id)
+                    still_current(source.project_id, generation)
                     deleted = (
                         source.rows(store)
                         .filter(deleted_at__isnull=True, synced_at__lt=stamp)
@@ -305,10 +324,13 @@ def sync_source(
             if walks_everything or not source.backfill_complete:
                 # Walked from the beginning (or resumed a walk that began there): complete.
                 updates.update(backfill_complete=True, last_full_sync_at=now, last_reconciled_at=now)
-            HQSource.objects.filter(pk=source.pk).update(**updates)
+            checkpoint(source, generation, **updates)
             run.status = HQSyncRun.STATUS_OK
             run.deleted = deleted
         run.fetched = fetched
+    except DataDeleted as exc:  # what somebody asked for, not a failure of the sync
+        run.status, run.fetched, run.error = HQSyncRun.STATUS_ERROR, fetched, str(exc)
+        raise
     except Exception as exc:
         run.status = HQSyncRun.STATUS_ERROR
         run.fetched = fetched
@@ -332,6 +354,12 @@ def describe_failure(source: HQSource, exc: Exception) -> str:
     paging URL (a cursor hundreds of characters long that tells them nothing)."""
     import httpx
 
+    if isinstance(exc, CCHQAuthError):
+        said = f" (HTTP {exc.status_code})" if exc.status_code else ""
+        return (
+            f"CommCare refused this project's API key{said}. It may have been deleted or have expired, or its account "
+            f"may have lost access to the project. Replace the key to sync again."
+        )
     if isinstance(exc, httpx.HTTPStatusError):
         what = "forms" if source.kind == HQSource.KIND_FORMS else "cases"
         return (
@@ -371,7 +399,12 @@ def sync_project(
     from connect_labs.hqdata.backends.factory import backend_for
 
     results: dict = {}
-    was = HQProject.objects.filter(pk=project.pk).values_list("status", flat=True).first() or project.status
+    project.refresh_from_db()
+    was, generation = project.status, project.data_generation
+    if project.is_purging:
+        return {None: DataDeleted("This project's stored data is being deleted.")}
+    key_saved_at = HQProjectKey.objects.filter(project=project).values_list("added_at", flat=True).first()
+    first_read = project.sources.filter(enabled=True, backfill_complete=False).exists()
     try:
         backend = backend or backend_for(project)
     except BackendUnavailable as exc:
@@ -391,8 +424,17 @@ def sync_project(
             continue
         try:
             results[source.pk] = sync_source(
-                source, backend, mode=mode, deadline=deadline, wait_for_lease_s=wait_for_lease_s, progress=progress
+                source,
+                backend,
+                mode=mode,
+                deadline=deadline,
+                wait_for_lease_s=wait_for_lease_s,
+                progress=progress,
+                generation=generation,
             )
+        except DataDeleted as exc:
+            results[source.pk] = exc
+            return results
         except SourceBusy as exc:
             results[source.pk] = exc
         except Exception as exc:  # recorded on the run and source by sync_source
@@ -402,7 +444,8 @@ def sync_project(
 
     auth_failed = any(isinstance(e, CCHQAuthError) for e in failures)
     if auth_failed:
-        status, error = HQProject.STATUS_NEEDS_REAUTH, str(next(e for e in failures if isinstance(e, CCHQAuthError)))
+        status = HQProject.STATUS_NEEDS_REAUTH
+        error = next(describe_failure(src, e) for src, e in failed_sources if isinstance(e, CCHQAuthError))
     elif failures:
         # Said per source, in words (``describe_failure``): which of the project's data is stuck, and why.
         status = HQProject.STATUS_ERROR
@@ -415,8 +458,14 @@ def sync_project(
     updates = {"status": status, "last_error": error[:2000]}
     if not failures and summarize(results)["complete"]:
         updates["last_synced_at"] = timezone.now()
-    HQProject.objects.filter(pk=project.pk).update(**updates)
-    sync_state_changed(project.pk, was, status, error)
+    row = HQProject.objects.filter(pk=project.pk, data_generation=generation)
+    if auth_failed and key_saved_at:
+        row = row.filter(sync_key__added_at=key_saved_at)  # a key replaced meanwhile is not the one refused
+    if row.update(**updates):
+        sync_state_changed(project.pk, was, status, error)
+        if any(isinstance(r, HQSyncRun) and (r.fetched or r.deleted) for r in results.values()):
+            first_read_done = first_read and summarize(results)["complete"]
+            refresh_counts(project.pk, only_if_due=not first_read_done)
     return results
 
 

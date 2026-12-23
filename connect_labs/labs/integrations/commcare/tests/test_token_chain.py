@@ -316,8 +316,8 @@ class TestSessionAndDbShareOneChain:
         assert get_valid_cchq_access_token(user) == "access-1"
 
     def test_disconnected_session_stays_disconnected_even_though_the_row_remains(self, rf):
-        """labs_commcare_logout clears only the session, and the row stays for
-        schedules. The web path must not reconnect a user from the row alone."""
+        """A row can exist without this browser having connected (another browser, or a
+        schedule's). The web path must not connect a session from the row alone."""
         user = User.objects.create(username="disconnected")
         session_key = _connect(user)
         session = SessionStore(session_key=session_key)

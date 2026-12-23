@@ -30,6 +30,7 @@ urlpatterns = [
         workflow_views.workflow_pipeline_data,
         name="workflow_pipeline_data",
     ),
+    path("connection/", views.connection, name="connection"),
     path("tokens/", views.tokens, name="tokens"),
     path("", views.home, name="home"),
 ]

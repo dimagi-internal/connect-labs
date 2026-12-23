@@ -50,10 +50,10 @@ class HQProject(models.Model):
 
     STORAGE_LIVE = "live"
     STORAGE_PERSISTENT = "persistent"
-    # Live rows are never expired: only deleting the project removes them (``purge_rows``). The label
+    # Live rows are never expired: they stay until a person deletes them (``purge.start``). The label
     # says so, because a person choosing "live" is choosing what stays in labs' database.
     STORAGE_CHOICES = [
-        (STORAGE_LIVE, "Live: fetched when asked, kept until the project is removed"),
+        (STORAGE_LIVE, "Live: synced only when asked, kept until you delete it"),
         (STORAGE_PERSISTENT, "Persistent: kept and refreshed on a schedule"),
     ]
 
@@ -73,7 +73,7 @@ class HQProject(models.Model):
     STATUS_PAUSED = "paused"
     STATUS_CHOICES = [
         (STATUS_ACTIVE, "Active"),
-        (STATUS_NEEDS_REAUTH, "Needs the owner to sign in to CommCare again"),
+        (STATUS_NEEDS_REAUTH, "Needs a working CommCare API key"),
         (STATUS_ERROR, "Last sync failed"),
         (STATUS_PAUSED, "Paused"),
     ]
@@ -88,7 +88,8 @@ class HQProject(models.Model):
     store = models.CharField(max_length=16, choices=STORE_CHOICES, default=STORE_LABS)
     sync_interval_minutes = models.PositiveIntegerField(default=60)
 
-    # Whose CommCare token a scheduled (headless) sync uses. Never another person's.
+    # Who runs the scheduled syncs: their jobs are this person's. What a sync reads CommCare WITH is the
+    # project's own API key (``HQProjectKey``), never anybody's CommCare sign-in.
     sync_owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -99,6 +100,22 @@ class HQProject(models.Model):
     last_error = models.TextField(blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # How many rows are stored, as last counted (``counts.py``). Counting reads the whole of a big
+    # project (over a minute for millions of cases), so a page shows these and never counts.
+    form_count = models.PositiveBigIntegerField(null=True, blank=True)
+    case_count = models.PositiveBigIntegerField(null=True, blank=True)
+    counted_at = models.DateTimeField(null=True, blank=True)
+
+    # Deleting what is stored (``purge.py``) runs in the background. ``data_generation`` moves when it
+    # is asked for, and a sync writes only under the generation it began in, so a sync that was
+    # running cannot put rows back.
+    data_generation = models.PositiveIntegerField(default=0)
+    purge_started_at = models.DateTimeField(null=True, blank=True)
+    purge_heartbeat_at = models.DateTimeField(null=True, blank=True)
+    purge_removed = models.PositiveBigIntegerField(default=0)
+    purge_saved_runs = models.BooleanField(default=False)
+    delete_after_purge = models.BooleanField(default=False)
 
     class Meta:
         app_label = "hqdata"
@@ -145,17 +162,47 @@ class HQProject(models.Model):
         return super().delete(*args, **kwargs)
 
     @property
+    def is_purging(self) -> bool:
+        return self.purge_started_at is not None
+
+    @property
     def is_persistent(self) -> bool:
         return self.storage_mode == self.STORAGE_PERSISTENT
 
     def sync_due(self, now=None) -> bool:
         """Whether a scheduled sync should run now."""
-        if not self.is_persistent or self.status in (self.STATUS_PAUSED, self.STATUS_NEEDS_REAUTH):
+        if not self.is_persistent or self.is_purging or self.status in (self.STATUS_PAUSED, self.STATUS_NEEDS_REAUTH):
             return False
         now = now or timezone.now()
         return self.last_synced_at is None or now - self.last_synced_at >= timedelta(
             minutes=self.sync_interval_minutes
         )
+
+
+class HQProjectKey(models.Model):
+    """The CommCare API key a project's syncs read with. It is used for this project and nothing else.
+
+    A key belongs to a CommCare account and is made on CommCare's API keys page, where it can be limited to
+    one project. It is encrypted at rest and never shown again, logged, put in an error or returned by an
+    API. One row per project even when a person uses one key for several: removing a project's key then
+    never touches another project.
+    """
+
+    project = models.OneToOneField(HQProject, on_delete=models.CASCADE, related_name="sync_key")
+    hq_username = models.CharField(max_length=255)
+    api_key = EncryptedTextField()
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    added_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        app_label = "hqdata"
+
+    def __str__(self) -> str:
+        return f"key of {self.hq_username} for project {self.project_id}"
+
+    __repr__ = __str__
 
 
 class HQProjectMember(models.Model):

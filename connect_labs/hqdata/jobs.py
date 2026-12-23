@@ -11,18 +11,21 @@ chain of short jobs, none of which the worker ever has to kill.
 
 Whose job it is. A person pressing "Sync now" or calling ``commcare_project_sync`` owns the job they started.
 The schedule, and a continuation, run as the project's sync owner: the person who chose to keep the
-project up to date, whose CommCare sign-in the sync uses anyway.
+project up to date. Whoever runs it, a sync reads CommCare with the project's own API key.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 
 from django.conf import settings
 
-from connect_labs.hqdata.models import HQProject
+from connect_labs.hqdata.models import HQProject, HQProjectKey
 from connect_labs.hqdata.projects import Refused
 from connect_labs.hqdata.sync import LEASE_SECONDS, summarize, sync_project
+
+logger = logging.getLogger(__name__)
 
 TOOL = "commcare_project_sync"
 
@@ -31,6 +34,28 @@ def sync_budget_seconds() -> int:
     """How long one job reads before handing over to its continuation: under the worker's soft limit."""
     soft = int(getattr(settings, "MCP_JOB_SOFT_TIME_LIMIT", 45 * 60))
     return int(getattr(settings, "HQ_SYNC_JOB_BUDGET_SECONDS", max(soft - 10 * 60, 5 * 60)))
+
+
+def refuse_unless_syncable(project: HQProject) -> None:
+    """Raise ``Refused``, in words for the person, when a sync of ``project`` could only fail."""
+    if project.is_purging:
+        raise Refused("This project's stored data is being deleted. Sync again when that has finished.")
+    if not HQProjectKey.objects.filter(project=project).exists():
+        raise Refused("Add a CommCare API key to this project first.")
+    if project.status == HQProject.STATUS_NEEDS_REAUTH:
+        raise Refused("CommCare refused this project's API key. Replace the key, then sync again.")
+
+
+def cancel_syncs(project_id: int) -> None:
+    """Cancel this project's queued and running sync jobs. A running one stops at its next batch."""
+    from connect_labs.mcp import jobs as mcp_jobs
+    from connect_labs.mcp.models import MCPJob
+
+    for job in MCPJob.objects.filter(tool_name=TOOL, state__in=MCPJob.LIVE_STATES, arguments__project_id=project_id):
+        try:
+            mcp_jobs.cancel(job)
+        except Exception:
+            logger.exception("hqdata could not cancel sync job %s", job.pk)
 
 
 def queue_sync(
@@ -46,9 +71,10 @@ def queue_sync(
     from connect_labs.mcp.models import MCPJob
     from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 
+    refuse_unless_syncable(project)
     job_user = user or project.sync_owner
     if job_user is None:
-        raise Refused("Nobody's CommCare sign-in is attached to this project.")
+        raise Refused("Nobody runs this project's syncs any more. Turn scheduled syncs off and on again to take over.")
     if dedupe:
         live = MCPJob.objects.filter(
             tool_name=TOOL, state__in=MCPJob.LIVE_STATES, arguments__project_id=project.pk

@@ -118,11 +118,11 @@ into `RawVisitCache` where a watermark is known.
   unless one is already queued or running for it; a project whose last sync failed is tried again no more than
   every 15 minutes; runs a stopped worker left "running" are closed as interrupted.
 - A job runs as whoever asked (a page, an MCP caller) or, for the schedule and continuations, as the project's
-  sync owner. The sync owner may always run their own project's sync: CommCare checks their sign-in on every
-  call, which is the authority, not the 24 hour membership stamp.
-- **Credential for a headless run**: the project's sync owner's `UserCCHQToken`. If the
-  refresh fails, the project goes to `needs_reauth` and the page says so; nothing falls back
-  to another person's token.
+  sync owner. The sync owner may always run their own project's sync: CommCare checks the project's API
+  key on every call, which is the authority, not the 24 hour membership stamp.
+- **Credential for a headless run**: the project's own CommCare API key (`HQProjectKey`), changed on
+  2026-12-23 from the sync owner's `UserCCHQToken`. If CommCare refuses it, the project goes to
+  `needs_reauth` and the page says so; nothing falls back to a person's sign-in.
 
 ### Sign-in without Connect
 

@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQTokenError, forget_cchq_token
 from connect_labs.labs.models import UserCCHQToken
 from connect_labs.utils.safe_redirect import referer_or
 
@@ -192,21 +193,38 @@ def labs_commcare_callback(request: HttpRequest) -> HttpResponseRedirect:
         return redirect("/audit/")
 
 
+def disconnect_commcare(request: HttpRequest) -> bool:
+    """Forget the person's CommCare sign-in, here and at CommCare, and tell them. False if it has to be tried again."""
+    try:
+        confirmed = forget_cchq_token(request.user, session_oauth=request.session.get("commcare_oauth"))
+    except CCHQTokenError as exc:
+        messages.error(request, str(exc))
+        return False
+    request.session.pop("commcare_oauth", None)
+    logger.info("User %s disconnected CommCare (revoked there: %s)", request.user.pk, confirmed)
+    if confirmed:
+        messages.success(request, "CommCare is disconnected. Labs no longer holds your sign-in.")
+    else:
+        messages.warning(
+            request,
+            "Labs deleted your CommCare sign-in, but CommCare did not confirm it was cancelled there. To be sure, "
+            f"remove Connect Labs at {settings.COMMCARE_HQ_URL}/oauth/authorized_tokens/.",
+        )
+    return True
+
+
 @require_POST
 def labs_commcare_logout(request: HttpRequest) -> HttpResponseRedirect:
     """
-    Log out of CommCare HQ by clearing CommCare OAuth session data.
+    Disconnect CommCare HQ: revoke the sign-in there and delete it here, the stored copy
+    scheduled work uses included.
 
     POST only, so another site cannot disconnect someone with a GET.
 
     Redirects back to the referring page or labs overview.
     """
-    # Clear CommCare OAuth data from session
-    request.session.pop("commcare_oauth", None)
-
-    logger.info(f"User {request.user.username} disconnected from CommCare")
-    messages.info(request, "Disconnected from CommCare.")
-
-    # Redirect back to referrer or labs overview
-    redirect_url = referer_or(request, "/labs/overview/")
-    return redirect(redirect_url)
+    if request.user.is_authenticated:
+        disconnect_commcare(request)
+    else:
+        request.session.pop("commcare_oauth", None)
+    return redirect(referer_or(request, "/labs/overview/"))
