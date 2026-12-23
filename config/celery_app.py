@@ -17,6 +17,9 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 
 # Load task modules from all registered Django app configs.
 app.autodiscover_tasks()
+# connect_labs.utils is a package of helpers, not an installed app, so the line above does not
+# see its tasks (outgoing email, server analytics). Without this the worker drops them.
+app.autodiscover_tasks(["connect_labs.utils"])
 
 # Legacy package rename: commcare_connect -> connect_labs (PR #797).
 LEGACY_TASK_PREFIX = "commcare_connect."

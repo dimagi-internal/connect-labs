@@ -363,7 +363,6 @@ TEMPLATES = [
                 "connect_labs.marketplace.menu.marketplace_rail_context",
                 "connect_labs.web.context_processors.page_settings",
                 "connect_labs.web.context_processors.analytics_context",
-                "connect_labs.web.context_processors.chat_widget_context",
                 "connect_labs.supply_chain.history.as_of.as_of_context",
             ],
         },
@@ -849,10 +848,6 @@ OCS_OAUTH_CLIENT_ID = env("OCS_OAUTH_CLIENT_ID", default="")
 OCS_OAUTH_CLIENT_SECRET = env("OCS_OAUTH_CLIENT_SECRET", default="")
 
 
-# Twilio settings
-TWILIO_ACCOUNT_SID = env("TWILIO_SID", default=None)
-TWILIO_AUTH_TOKEN = env("TWILIO_TOKEN", default=None)
-TWILIO_MESSAGING_SERVICE = env("TWILIO_MESSAGING_SERVICE", default=None)
 MAPBOX_TOKEN = env("MAPBOX_TOKEN", default=None)
 
 OPEN_EXCHANGE_RATES_API_ID = env("OPEN_EXCHANGE_RATES_API_ID", default=None)
@@ -912,8 +907,6 @@ DUPLICATE_DETECTION_MAX_IMAGES_PER_DAY = env.int("DUPLICATE_DETECTION_MAX_IMAGES
 # The CEA Feedback log Sheet, read live by Changes and feedback (connect_labs/effectiveness/feedback_log.py). The
 # labs service account needs Viewer on it; empty = the page says the log is not connected.
 CEA_FEEDBACK_LOG_SHEET = env("CEA_FEEDBACK_LOG_SHEET", default="")
-CHATBOT_ID = env("CHATBOT_ID", default="")
-CHATBOT_EMBED_KEY = env("CHATBOT_EMBED_KEY", default="")
 
 # Labs MCP rate limits (per-user, per-time-window)
 MCP_WRITE_RATE_LIMIT = env("MCP_WRITE_RATE_LIMIT", default="30/m")

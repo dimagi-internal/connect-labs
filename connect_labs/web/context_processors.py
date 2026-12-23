@@ -50,12 +50,3 @@ def analytics_context(request):
             "isDimagi": is_dimagi_user(request.user) if authenticated else False,
         }
     }
-
-
-def chat_widget_context(request):
-    # flags app was removed during labs simplification; chat widget is disabled
-    return {
-        "chat_widget_enabled": False,
-        "chatbot_id": settings.CHATBOT_ID,
-        "chatbot_embed_key": settings.CHATBOT_EMBED_KEY,
-    }

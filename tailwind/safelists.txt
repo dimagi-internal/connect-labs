@@ -161,3 +161,19 @@ transition-[color,box-shadow]
 translate-x-[-50%]
 translate-y-[-50%]
 zoom-in-95
+
+Utilities that only templates since removed mentioned. Workflow render code in the database may use them, and nothing scans it.
+!inline-flex !p-2 !text-brand-cornflower-blue !visible !w-fit -top-[6.5px] basis-sm bg-black/20 bg-black/50
+bg-brand-cornflower-blue/25 bg-brand-indigo/10 bg-brand-marigold/15 bg-white/75 border-brand-mango
+border-brand-marigold border-brand-sky/30 border-t-transparent col-8 col-span-4 duration-75 float-end
+focus:border-brand-deep-purple focus:ring-brand-deep-purple grid-cols-10 grid-cols-9 h-[80vh]
+h-[max(calc(100vh-300px),200px)] has-checked:bg-brand-indigo has-checked:text-white hover:bg-red-50/30
+hover:bg-red-600 hover:bg-slate-200 hover:overflow-y-auto hyphens-auto justify-evenly justify-items-center
+justify-stretch lg:border-t-0 lg:border-white/20 lg:gap-6 lg:justify-between lg:max-w-3xl lg:pl-8 lg:pt-0
+lg:px-48 lg:py-16 lg:self-end lg:text-6xl lg:text-xl lg:w-auto max-h-[60vh] max-w-1/2 md:max-w-screen-lg
+md:text-5xl me-1 me-2 min-h-160 min-w-[200px] ms-2 ms-4 overflow-y-hidden pe-2 place-content-center
+ring-offset-2 rotate-45 rounded-b rounded-b-xl rtl:rotate-180 scale-100 scale-95 sm:justify-center sm:px-16
+sm:space-y-0 text-[#16006d] text-[#94A3B8] text-brand-blue-light text-clip text-primary text-wrap top-15
+top-2/4 underline-offset-4 w-1/5 w-110 w-17 w-2/3 w-25 w-27 w-50 w-6/12 w-[40px] w-[74px] xl:flex-1
+xl:flex-row xl:grid-cols-6 xl:h-[max(calc(100vh-300px),200px)] xl:h-full xl:items-center xl:items-stretch
+xl:w-96 z-[9999]

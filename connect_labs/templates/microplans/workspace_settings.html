@@ -218,7 +218,7 @@
     </form>
   </section>
 
-  {# One confirmation dialog for the page, in the look of components/invoice_confirm_modal.html. #}
+  {# One confirmation dialog for the page. #}
   <div x-show="open" x-cloak x-transition.opacity class="modal-backdrop" role="dialog" aria-modal="true"
        aria-labelledby="workspace-confirm-title" @keydown.escape.window="open = false" id="workspace-confirm">
     <div @click.outside="open = false" class="modal">
