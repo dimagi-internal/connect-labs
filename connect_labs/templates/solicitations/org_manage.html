@@ -1,10 +1,8 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Manage calls · {{ org.name }}{% endblock %}
 
 {% block content %}
-<div id="solicitation-chat-root"></div>
 <div class="max-w-screen-xl mx-auto px-0 sm:px-4 py-4 sm:py-6">
 
     <nav class="flex flex-wrap items-center gap-2 text-sm text-gray-500 mb-4 sm:mb-6">
@@ -93,8 +91,3 @@
     {% endif %}
 </div>
 {% endblock %}
-
-{% block javascript %}
-  {{ block.super }}
-  <script src="{% static 'bundles/js/solicitation-chat-bundle.js' %}" defer></script>
-{% endblock javascript %}
