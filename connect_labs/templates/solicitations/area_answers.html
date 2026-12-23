@@ -49,7 +49,7 @@
             {% for r in table.rows %}
             <tr class="border-b border-gray-100" data-testid="aa-row">
               <th scope="row" class="py-1.5 pr-3 text-left font-medium text-gray-900 whitespace-nowrap">{{ r.name }}{% if r.parent_name and r.parent_name != r.name %} <span class="font-normal text-gray-500">{{ r.parent_name }}</span>{% endif %}</th>
-              {% if need %}<td class="py-1.5 pr-3 whitespace-nowrap">{% if r.need %}<span class="inline-block h-3 w-3 rounded-sm mr-1 border border-black/10" style="background: {{ r.need.colour }}"></span>{{ r.need.value }} <span class="text-gray-500">#{{ r.need.rank }}</span>{% else %}<span class="text-gray-400">not ranked</span>{% endif %}</td>{% endif %}
+              {% if need %}<td class="py-1.5 pr-3 whitespace-nowrap">{% if r.need %}<span class="inline-block h-3 w-3 rounded-sm mr-1 border border-black/10" style="background: {{ r.need.colour }}"></span>{{ r.need.value }} <span class="text-gray-500">#{{ r.need.rank }}{% if r.need.key != r.key %} ({{ r.need.name }}){% endif %}</span>{% else %}<span class="text-gray-400">not ranked</span>{% endif %}</td>{% endif %}
               {% for cell in r.cells %}
               <td class="py-1 px-1 text-center">{% if cell %}<span class="inline-block w-full rounded px-1 py-1 text-[11px] font-medium leading-tight text-white" style="background: {{ cell.grade.colour|default:'#6b7280' }}" title="{{ cell.grade.label }}{% if cell.note %}: {{ cell.note }}{% endif %}">{{ cell.grade.short|default:cell.grade.label }}</span>{% else %}<span class="text-gray-300" aria-label="not answered">·</span>{% endif %}</td>
               {% endfor %}

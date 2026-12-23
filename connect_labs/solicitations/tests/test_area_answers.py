@@ -189,6 +189,13 @@ def test_answers_are_listed_by_need_with_who_could_work_there(client, world):
     assert table["ready_places"] == 2
 
 
+def test_a_place_without_its_own_figure_takes_that_of_the_area_it_lies_in():
+    city = {"key": "hdx-SOM.012", "rank": 9}
+    by_key = {"hdx-SOM.012": city}
+    assert targeting.need_for(by_key, "hdx-SOM.012.010") is city
+    assert targeting.need_for(by_key, "hdx-SOM.013.001") is None
+
+
 def test_a_later_answer_to_the_call_replaces_the_earlier_one(world):
     _answer(world, world["a"], ("Hightown", "d-high", "unsafe"))
     newest = _answer(world, world["a"], ("Hightown", "d-high", "confident"))
