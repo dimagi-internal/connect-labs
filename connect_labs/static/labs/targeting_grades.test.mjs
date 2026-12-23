@@ -31,11 +31,11 @@ test('the key is the boundary id, else source:region:name, as on the server', ()
   assert.equal(T.areaKey(baidoa), 'b-baidoa');
   assert.equal(
     T.areaKey({ name: 'Somalia', source: 'mapbox', region: '', ref: {} }),
-    'mapbox::Somalia'
+    'mapbox::Somalia',
   );
   assert.equal(
     T.areaKey({ name: 'X', source: 's', ref: { region: 'r' } }),
-    's:r:X'
+    's:r:X',
   );
 });
 
@@ -60,7 +60,7 @@ test('a grade chosen now wins over last time, and survives the picker re-sending
   const previous = { 'b-baidoa': { grade: 'not_confident' } };
   assert.equal(
     T.rows([dinsoor, baidoa], state, previous)[1].grade,
-    'confident'
+    'confident',
   );
 });
 
@@ -68,9 +68,9 @@ test('nothing is posted until every picked area has a grade', () => {
   assert.equal(T.payload([]), null);
   assert.equal(
     T.payload(
-      T.rows([baidoa, dinsoor], { 'b-baidoa': { grade: 'working' } }, {})
+      T.rows([baidoa, dinsoor], { 'b-baidoa': { grade: 'working' } }, {}),
     ),
-    null
+    null,
   );
   const out = T.payload(
     T.rows(
@@ -79,8 +79,8 @@ test('nothing is posted until every picked area has a grade', () => {
         'b-baidoa': { grade: 'working', note: 'since 2019' },
         'b-dinsoor': { grade: 'unsafe' },
       },
-      {}
-    )
+      {},
+    ),
   );
   assert.deepEqual(out, [
     { ...baidoa, grade: 'working', note: 'since 2019' },
@@ -102,6 +102,6 @@ test('a picked place says how it ranks on the need map, and an unranked one says
   };
   assert.equal(
     T.needText(city, 'hdx-SOM.012.010'),
-    'Need 44: rank 9 of 74 (Banadir as a whole)'
+    'Need 44: rank 9 of 74 (Banadir as a whole)',
   );
 });

@@ -115,7 +115,7 @@
       (poly) =>
         poly.length &&
         inRing(pt, poly[0]) &&
-        !poly.slice(1).some((hole) => inRing(pt, hole))
+        !poly.slice(1).some((hole) => inRing(pt, hole)),
     );
   }
   // Area-weighted centroid of the largest polygon's outer ring.
@@ -307,7 +307,7 @@
           ? subLevels.filter((l) => l >= Math.max(1, minLevel))
           : [0];
       return (minLevel === 0 ? [0] : []).concat(
-        subLevels.filter((l) => l >= Math.max(1, minLevel))
+        subLevels.filter((l) => l >= Math.max(1, minLevel)),
       );
     }
     let level =
@@ -320,7 +320,7 @@
       ((s) =>
         String(s == null ? '' : s).replace(
           /[&<>"']/g,
-          (c) => '&#' + c.charCodeAt(0) + ';'
+          (c) => '&#' + c.charCodeAt(0) + ';',
         ));
 
     // Named layers: id -> {layer, visible}. On a read-only map (a saved map view) they
@@ -402,7 +402,7 @@
         try {
           const r = await fetch(
             urls.levels + '?iso=' + encodeURIComponent(iso),
-            { credentials: 'same-origin' }
+            { credentials: 'same-origin' },
           );
           const d = await r.json();
           found = d && d.status === 'ok' ? d.levels || [] : null;
@@ -486,7 +486,7 @@
       selected.forEach((v) => isos.add((v.desc || {}).country));
       isos.forEach((iso) => {
         const mine = Array.from(selected).filter(
-          ([, v]) => (v.desc || {}).country === iso
+          ([, v]) => (v.desc || {}).country === iso,
         );
         if (!mine.length && bare.indexOf(iso) === -1) return;
         const group = document.createElement('div');
@@ -707,7 +707,7 @@
           [box[0], box[1]],
           [box[2], box[3]],
         ],
-        { padding: 40, duration: 600, maxZoom: 9 }
+        { padding: 40, duration: 600, maxZoom: 9 },
       );
     }
     // Outline the level being named, so the map offers the places beside it.
@@ -719,7 +719,7 @@
         Array.from(selected.entries()).map(([id, v]) => ({
           ...(v.desc || {}),
           key: id,
-        }))
+        })),
       );
     }
 
@@ -969,7 +969,7 @@
             [],
             Array.from(selected)
               .filter(([, v]) => (v.desc || {}).country === iso)
-              .map(([key]) => key)
+              .map(([key]) => key),
           ),
         onChange: () => changed(),
       });
@@ -1001,7 +1001,7 @@
             mapNote(
               readOnly
                 ? 'The map did not load.'
-                : 'The map did not load. You can still add places without it.'
+                : 'The map did not load. You can still add places without it.',
             );
         });
       }
@@ -1034,7 +1034,7 @@
       }
       map.addControl(
         new mapboxgl.NavigationControl({ showCompass: false }),
-        'bottom-left'
+        'bottom-left',
       );
       // The map can be dragged taller or shorter: keep the canvas filling it.
       if (global.ResizeObserver && opts.wrap)
@@ -1063,7 +1063,7 @@
             [box[0], box[1]],
             [box[2], box[3]],
           ],
-          { padding: 32, duration: 600 }
+          { padding: 32, duration: 600 },
         );
         return;
       }
@@ -1079,7 +1079,7 @@
             '.json?types=country&limit=1&country=' +
             encodeURIComponent((c.alpha2 || '').toLowerCase()) +
             '&access_token=' +
-            encodeURIComponent(opts.token)
+            encodeURIComponent(opts.token),
         );
         const f = ((await r.json()).features || [])[0];
         if (f && f.bbox && mine === flight)
@@ -1088,7 +1088,7 @@
               [f.bbox[0], f.bbox[1]],
               [f.bbox[2], f.bbox[3]],
             ],
-            { padding: 24, duration: 600 }
+            { padding: 24, duration: 600 },
           );
       } catch (e) {
         /* the person pans there */
@@ -1102,7 +1102,7 @@
         ? limits
         : Array.from(selected.values())
             .filter(
-              (v) => v.geometry && (!here || (v.desc || {}).country === here)
+              (v) => v.geometry && (!here || (v.desc || {}).country === here),
             )
             .map((v) => ({ geometry: v.geometry }));
       if (!items.length && here) zoomToCountry(here);
@@ -1125,18 +1125,18 @@
       map.setPaintProperty(
         'sap-country-line',
         'line-color',
-        picking ? PICK : '#6b7280'
+        picking ? PICK : '#6b7280',
       );
       map.setPaintProperty(
         'sap-country-line',
         'line-width',
-        picking ? 1.2 : 0.8
+        picking ? 1.2 : 0.8,
       );
       // Below the country level, a picked country is a backdrop for the areas in it.
       map.setPaintProperty(
         'sap-country-picked',
         'fill-opacity',
-        level === 0 ? 0.25 : 0.1
+        level === 0 ? 0.25 : 0.1,
       );
       if (!picking)
         map.setFilter('sap-country-hover', ['==', ISO3, '__none__']);
@@ -1188,8 +1188,8 @@
           (step
             ? ': click to add it.'
             : on
-            ? ': picked. Click to drop it.'
-            : ': click to pick it.');
+              ? ': picked. Click to drop it.'
+              : ': click to pick it.');
         renderStatus();
       });
       map.on('mouseleave', 'sap-country-fill', () => {
@@ -1203,7 +1203,7 @@
         if (level !== 0 || !e.features.length) return;
         const p = e.features[0].properties;
         toggleCountry(
-          countryDesc(p.iso_3166_1_alpha_3, p.iso_3166_1, p.name_en || p.name)
+          countryDesc(p.iso_3166_1_alpha_3, p.iso_3166_1, p.name_en || p.name),
         );
         hoverText = '';
         renderStatus();
@@ -1284,7 +1284,7 @@
                       esc(p.tip) +
                       '</div>'
                     : '') +
-                  '</div>'
+                  '</div>',
               )
               .addTo(map);
             map.getCanvas().style.cursor = 'default';
@@ -1315,15 +1315,15 @@
           map.setLayoutProperty(
             lid,
             'visibility',
-            st.visible ? 'visible' : 'none'
-          )
+            st.visible ? 'visible' : 'none',
+          ),
         );
       return true;
     }
     function fitLayers() {
       const shown = Array.from(layerState.values()).filter((st) => st.visible);
       const pick = (shown.length ? shown : Array.from(layerState.values())).map(
-        (st) => st.layer
+        (st) => st.layer,
       );
       const features = [];
       pick.forEach((l) => features.push(...layerCollection(l).features));
@@ -1332,7 +1332,7 @@
         M.fitTo(
           map,
           { type: 'FeatureCollection', features },
-          { padding: 24, maxZoom: 9, duration: 0 }
+          { padding: 24, maxZoom: 9, duration: 0 },
         );
       } catch (e) {
         /* unusable geometry: framing is a nicety */
@@ -1388,7 +1388,7 @@
       if (!readOnly && drawnLayers) {
         // A backdrop goes under what the person picks.
         ['sap-picked-fill', 'sap-picked-line'].forEach((id) =>
-          map.moveLayer(id)
+          map.moveLayer(id),
         );
       }
       fit();
@@ -1476,7 +1476,7 @@
               ...v.desc,
               boundary_id: id,
               geometry: v.geometry,
-            }))
+            })),
         );
       }
       if (adminLayer.layer && navHost) adminLayer.layer.setBody(navHost);
@@ -1653,7 +1653,7 @@
     el.setAttribute('style', css);
     if (title) el.title = title;
     kids.forEach((k) =>
-      el.appendChild(typeof k === 'string' ? document.createTextNode(k) : k)
+      el.appendChild(typeof k === 'string' ? document.createTextNode(k) : k),
     );
     return el;
   }
@@ -1673,7 +1673,7 @@
     row.setAttribute('data-testid', 'area-chips');
     row.setAttribute(
       'style',
-      'display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;'
+      'display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;',
     );
     row.title = c.text;
     if (c.all) row.appendChild(chipEl(MUTED_CHIP_CSS, [c.text]));
@@ -1683,8 +1683,8 @@
         chipEl(CHIP_CSS, [
           strong(g.name + ':'),
           ' ' + g.regions.map((r) => r.name).join(', '),
-        ])
-      )
+        ]),
+      ),
     );
     if (c.hidden)
       row.appendChild(chipEl(MUTED_CHIP_CSS, ['+' + c.hidden + ' more']));
@@ -1711,7 +1711,7 @@
     const esc = (s) =>
       String(s == null ? '' : s).replace(
         /[&<>"']/g,
-        (ch) => '&#' + ch.charCodeAt(0) + ';'
+        (ch) => '&#' + ch.charCodeAt(0) + ';',
       );
     if (!root) return { value: () => value, set() {} };
 
@@ -1721,7 +1721,7 @@
     picked.setAttribute('data-testid', 'ap-picked');
     picked.setAttribute(
       'style',
-      'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px;'
+      'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px;',
     );
     const search = document.createElement('input');
     search.type = 'search';
@@ -1733,14 +1733,14 @@
     results.setAttribute('data-testid', 'ap-country-results');
     results.setAttribute(
       'style',
-      'max-height:12rem;overflow-y:auto;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;background:#fff;'
+      'max-height:12rem;overflow-y:auto;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;background:#fff;',
     );
     results.hidden = true;
     const panel = document.createElement('div');
     panel.setAttribute('data-testid', 'ap-regions');
     panel.setAttribute(
       'style',
-      'border:1px solid #e5e7eb;border-radius:6px;margin-top:6px;padding:8px;background:#fff;'
+      'border:1px solid #e5e7eb;border-radius:6px;margin-top:6px;padding:8px;background:#fff;',
     );
     panel.hidden = true;
     root.appendChild(picked);
@@ -1781,7 +1781,7 @@
       b.setAttribute(
         'style',
         css ||
-          'border:0;background:none;padding:0 2px;cursor:pointer;color:#6b7280;font-size:13px;'
+          'border:0;background:none;padding:0 2px;cursor:pointer;color:#6b7280;font-size:13px;',
       );
       b.addEventListener('click', on);
       return b;
@@ -1800,13 +1800,13 @@
         const kids = [nameOf(iso)];
         if (allowRegions)
           kids.push(
-            button('regions…', 'ap-open-regions', () => openPanel(iso), null)
+            button('regions…', 'ap-open-regions', () => openPanel(iso), null),
           );
         kids.push(button('×', 'ap-remove', () => dropCountry(iso), null));
         const chip = chipEl(
           CHIP_CSS,
           kids,
-          nameOf(iso) + ', the whole country'
+          nameOf(iso) + ', the whole country',
         );
         chip.setAttribute('data-testid', 'ap-chip');
         chip.lastChild.setAttribute('aria-label', 'Remove ' + nameOf(iso));
@@ -1825,7 +1825,7 @@
             if (i) names.appendChild(document.createTextNode(', '));
             names.appendChild(document.createTextNode(r.name || r.id.slice(4)));
             const x = button('×', 'ap-remove-region', () =>
-              toggleRegion(r, false)
+              toggleRegion(r, false),
             );
             x.setAttribute('aria-label', 'Remove ' + (r.name || r.id));
             names.appendChild(x);
@@ -1848,7 +1848,7 @@
         row.setAttribute('data-testid', 'ap-country-option');
         row.setAttribute(
           'style',
-          'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;font-size:13px;'
+          'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;font-size:13px;',
         );
         const has =
           v.countries.indexOf(c.alpha3) >= 0 ||
@@ -1868,8 +1868,8 @@
               search.value = '';
               results.hidden = true;
             },
-            'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;'
-          )
+            'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;',
+          ),
         );
         if (allowRegions)
           acts.appendChild(
@@ -1881,8 +1881,8 @@
                 results.hidden = true;
                 openPanel(c.alpha3);
               },
-              'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;'
-            )
+              'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;',
+            ),
           );
         row.appendChild(acts);
         results.appendChild(row);
@@ -1919,7 +1919,7 @@
         try {
           const r = await fetch(
             opts.urls.regions + '?iso=' + encodeURIComponent(iso),
-            { credentials: 'same-origin' }
+            { credentials: 'same-origin' },
           );
           const d = await r.json();
           if (!r.ok) throw new Error(d.error || 'failed');
@@ -1945,7 +1945,7 @@
       const head = document.createElement('div');
       head.setAttribute(
         'style',
-        'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px;'
+        'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px;',
       );
       const chosen = value.regions.filter((r) => r.iso3 === iso).length;
       head.innerHTML =
@@ -1955,8 +1955,8 @@
         (chosen
           ? chosen + ' of ' + all.length + ' regions'
           : value.countries.indexOf(iso) >= 0
-          ? 'the whole country'
-          : 'none chosen') +
+            ? 'the whole country'
+            : 'none chosen') +
         '</span>';
       const acts = document.createElement('span');
       acts.appendChild(
@@ -1964,16 +1964,16 @@
           'Whole country',
           'ap-whole',
           () => setWhole(iso),
-          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;'
-        )
+          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;',
+        ),
       );
       acts.appendChild(
         button(
           'Done',
           'ap-done',
           closePanel,
-          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;'
-        )
+          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;',
+        ),
       );
       head.appendChild(acts);
       panel.appendChild(head);
@@ -1994,14 +1994,14 @@
       const needle = q.trim().toLowerCase();
       all
         .filter(
-          (r) => !needle || (r.name || '').toLowerCase().indexOf(needle) >= 0
+          (r) => !needle || (r.name || '').toLowerCase().indexOf(needle) >= 0,
         )
         .forEach((r) => {
           const lab = document.createElement('label');
           lab.setAttribute('data-testid', 'ap-region-option');
           lab.setAttribute(
             'style',
-            'display:flex;align-items:center;gap:6px;font-size:13px;padding:1px 0;'
+            'display:flex;align-items:center;gap:6px;font-size:13px;padding:1px 0;',
           );
           const box = document.createElement('input');
           box.type = 'checkbox';

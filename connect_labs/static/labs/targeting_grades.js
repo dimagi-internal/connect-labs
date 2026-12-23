@@ -104,10 +104,10 @@
         hint.textContent = !list.length
           ? 'Pick areas on the map or in the list, then grade each one here.'
           : missing
-          ? `${missing} area${missing === 1 ? '' : 's'} still need${
-              missing === 1 ? 's' : ''
-            } a grade.`
-          : 'Every area has a grade.';
+            ? `${missing} area${missing === 1 ? '' : 's'} still need${
+                missing === 1 ? 's' : ''
+              } a grade.`
+            : 'Every area has a grade.';
     }
 
     function render() {
@@ -120,8 +120,8 @@
         el(
           'h3',
           { class: 'text-base font-semibold text-gray-900 mr-auto' },
-          'Grade each area'
-        )
+          'Grade each area',
+        ),
       );
       if (list.length > 1) {
         const all = el('select', {
@@ -131,13 +131,13 @@
         });
         all.appendChild(el('option', { value: '' }, 'Set all to…'));
         grades.forEach((g) =>
-          all.appendChild(el('option', { value: g.key }, g.label))
+          all.appendChild(el('option', { value: g.key }, g.label)),
         );
         all.addEventListener('change', () => {
           if (!all.value) return;
           list.forEach(
             (r) =>
-              (state[r.key] = { ...(state[r.key] || {}), grade: all.value })
+              (state[r.key] = { ...(state[r.key] || {}), grade: all.value }),
           );
           render();
         });
@@ -145,7 +145,7 @@
       }
       mount.appendChild(head);
       mount.appendChild(
-        el('p', { class: 'text-sm text-gray-600 mb-3', 'data-tg-hint': '1' })
+        el('p', { class: 'text-sm text-gray-600 mb-3', 'data-tg-hint': '1' }),
       );
 
       const ul = el('ul', {
@@ -166,15 +166,15 @@
         const name = el(
           'span',
           { class: 'font-medium text-gray-900 mr-auto' },
-          r.desc.name || 'An area'
+          r.desc.name || 'An area',
         );
         if (r.desc.parent_name)
           name.appendChild(
             el(
               'span',
               { class: 'text-gray-500 font-normal' },
-              ` · ${r.desc.parent_name}`
-            )
+              ` · ${r.desc.parent_name}`,
+            ),
           );
         top.appendChild(name);
         const need = needText(cfg, r.key);
@@ -228,8 +228,8 @@
                   }`
                 : `Same as last time${
                     cfg.submitted_at ? ` (${cfg.submitted_at})` : ''
-                  }`
-            )
+                  }`,
+            ),
           );
         } else if (
           (cfg.previous && Object.keys(cfg.previous).length) ||
@@ -239,8 +239,8 @@
             el(
               'p',
               { class: 'text-xs text-sky-700', 'data-testid': 'tg-was' },
-              'New since last time'
-            )
+              'New since last time',
+            ),
           );
         }
         const note = el('input', {
@@ -265,7 +265,7 @@
       });
       if (list.length) mount.appendChild(ul);
       const dropped = Object.keys(cfg.previous || {}).filter(
-        (k) => !list.some((r) => r.key === k)
+        (k) => !list.some((r) => r.key === k),
       );
       if (dropped.length) {
         mount.appendChild(
@@ -277,8 +277,8 @@
             },
             `Not in this answer, graded last time: ${dropped
               .map((k) => cfg.previous[k].name || k)
-              .join(', ')}.`
-          )
+              .join(', ')}.`,
+          ),
         );
       }
       write(list);
