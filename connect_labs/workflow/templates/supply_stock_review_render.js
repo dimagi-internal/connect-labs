@@ -49,7 +49,9 @@ function WorkflowUI({
       return one.alias;
     },
   );
-  var canAsk = !!(actions && actions.querySupply) && !(view && view.supply);
+  // A saved run shows what was saved; a live one (whose `view.supply` is the live data) can ask.
+  var saved = !!((view && view.isCompleted) || (instance && instance.snapshot));
+  var canAsk = !!(actions && actions.querySupply) && !saved;
   var askKey = itemIndex + '|' + asOf;
   var opening = itemIndex === 0 && !asOf;
   React.useEffect(
