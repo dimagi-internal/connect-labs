@@ -622,7 +622,8 @@ def _delivery_photo():
         label=_("Photo of the delivery (optional)"),
         required=False,
         validators=[FileExtensionValidator(["png", "jpg", "jpeg"])],
-        widget=forms.FileInput(attrs={"class": "text-sm", "accept": "image/jpeg,image/png"}),
+        # Shown back before it is signed for, by static/supply_chain/photo_preview.js.
+        widget=forms.FileInput(attrs={"class": "text-sm", "accept": "image/jpeg,image/png", "data-photo-preview": ""}),
     )
 
 
