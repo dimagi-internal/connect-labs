@@ -26,7 +26,8 @@ Where the forms are is the round's `followup_forms`, a list of:
 The daily directory import (`importer._import_rounds`) reads every round's forms
 after the round's own submissions, so a follow-up links to the submission it
 belongs to: by a person's decision (`links`), then by the email the applicant's
-own submission was sent from, then by any other email it gave, then by a directory contact of the applicant's organisation, then by organisation name. It links to
+own submission was sent from, then by any other email it gave, then by a directory
+contact of the applicant's organisation, then by organisation name. It links to
 the applicant's LATEST submission, the one the round page shows, so the page and
 the goals read the same follow-ups. Reviews read them too: the AI review's prompt
 and `marketplace_round_responses` carry them beside the application (`answers_for`).
