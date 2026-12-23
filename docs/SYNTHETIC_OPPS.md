@@ -207,7 +207,8 @@ so a regeneration applies them again. Training and pay are read on
   in place once stock has been handed out. It takes the removed visits' use back out of the
   stock ledger. If you restore those visits later, their use is NOT booked again (the visit
   reader lists them as `reinstated_after_reversal`), so settle the handouts before applying it.
-- `payments` pays approved visits at one declared rate. A clone has no payment unit.
+- `payments` pays approved visits at one declared rate, and not those over the payment limit,
+  as in Connect. A clone has no payment unit.
 
 The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
 reads, as the person), `transplant_build.py` (the job's step 2).

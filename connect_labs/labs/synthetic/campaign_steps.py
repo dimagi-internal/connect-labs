@@ -10,7 +10,7 @@ Each is an optional step here, off unless declared:
   plan, and find a declared share of the children still missing;
 * ``stock_outs``: a worker who has used the last of an item makes no more visits until the next
   handout reaches them (the supply chain's own records say when);
-* ``payments``: each worker is paid for approved visits, on declared days.
+* ``payments``: each worker is paid for approved visits, on declared days (not for ones over the payment limit).
 
 The figures a step needs (a pass mark, a share found, a rate) are choices, not measurements, so every
 step that has one carries a ``note`` saying where it comes from.
@@ -36,7 +36,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, model_validator
 
 from .generator.fixtures.person_names import PersonNamesConfig, apply_person_names
-from .generator.fixtures.works import PAYABLE_STATUSES, build_works_and_modules
+from .generator.fixtures.works import build_works_and_modules
 from .plan_walk import _expected, _put, _route
 from .transplant import _point_in
 from .visit_patch import _move_visit
@@ -507,7 +507,8 @@ def _training(fixtures: dict, step: TrainingStep, workers: list[str], first: dt.
 def _payments(fixtures: dict, step: PaymentStep, visits: list[dict], seed: int) -> dict:
     earned: dict[str, list[str]] = defaultdict(list)
     for v in visits:
-        if v.get("status") in PAYABLE_STATUSES:
+        # Not `over_limit`: that visit is valid data, but Connect does not pay the worker for it.
+        if v.get("status") == "approved":
             earned[v["username"]].append(str(v["visit_date"])[:10])
     rows = []
     for worker in sorted(earned):
