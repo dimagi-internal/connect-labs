@@ -6,7 +6,6 @@
  * 2. Renders workflow using DynamicWorkflow (AI-generated code)
  * 3. Fetches and passes pipeline data to the workflow component
  * 4. Handles state updates via API
- * 5. Includes AI chat panel for editing workflows
  * 6. Provides controls for saving/discarding changes and editing code
  */
 
@@ -132,7 +131,7 @@ interface ExtendedWorkflowData extends WorkflowDataFromDjango {
 }
 
 /**
- * Main workflow runner component with state management, pipeline data, and AI chat.
+ * Main workflow runner component with state management and pipeline data.
  */
 function WorkflowRunner({
   workflowData: initialData,
