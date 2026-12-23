@@ -31,6 +31,7 @@ from functools import wraps
 from django.db import OperationalError, connection, transaction
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseNotAllowed
 from django.utils import timezone
+from django.utils.log import log_response
 
 from connect_labs.supply_chain.history.rewind import rewind
 from connect_labs.utils.request_telemetry import emit_handled_exception_metric
@@ -128,7 +129,8 @@ def as_of_view(view_func, *, rewind=True):
       the block sets a lock and a statement timeout (rolled back with it); a
       rewind or render that hits either is answered 503 "busy", and one that
       runs past TOTAL_SECONDS in all is stopped and answered 503 "too long".
-      Each 503 is logged and counted with its reason (`_unavailable`).
+      Each 503 is logged and counted with its reason (`_unavailable`); "busy" on
+      a lock is a warning, the others are errors.
 
     Rendering happens inside the block because a TemplateResponse renders
     lazily; left to Django it would render after the rollback, against live
@@ -215,7 +217,13 @@ def _unavailable(request, reason, message, program_id, as_of, started):
         (time.monotonic() - started) * 1000,
     )
     emit_handled_exception_metric(request, reason)
-    return HttpResponse(message, status=503, content_type="text/plain; charset=utf-8")
+    response = HttpResponse(message, status=503, content_type="text/plain; charset=utf-8")
+    if isinstance(reason, PastViewLocked):
+        # The lock timeout doing its job, usually two past views of one program at once: the reader is
+        # told to try again. Django logs any 5xx at ERROR unless it was logged already, so log it here
+        # as the warning it is. A view that is itself too slow is left at ERROR: that one needs a fix.
+        log_response("Past view busy: %s", request.path, response=response, request=request, level="warning")
+    return response
 
 
 def _stop_after(seconds):

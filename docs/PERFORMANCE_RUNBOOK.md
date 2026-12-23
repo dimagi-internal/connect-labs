@@ -790,7 +790,8 @@ use the same `labs-jj-postgres`. So answer "which service?" from metrics before 
   **A 503 from a `supply/…` route is a past view (`?as_of=`) that could not be built.** The
   exception names which side to fix. `PastViewLocked`: another transaction holds the program's
   rows, so look for the request that is holding them, not at the ones that failed (`ops_db_connections`
-  shows an old `idle in transaction`). `PastViewTooLong` or `PastViewStatementTimeout`: this rewind
+  shows an old `idle in transaction`); usually it is another past view of the same program, and it is
+  logged as a warning, not an error. `PastViewTooLong` or `PastViewStatementTimeout`: this rewind
   is itself the slow one. The program and date are in `/ecs/labs-jj-web`, on `past view refused:`.
 
   **A 502 from `pipeline-rows` or `pipeline-query` is labs' own answer, not a gateway error**: the

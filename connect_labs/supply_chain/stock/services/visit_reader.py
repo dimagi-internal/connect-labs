@@ -526,6 +526,7 @@ def run_scheduled() -> dict:
     programme's visits into the ledger until the product owner says so.
     """
     from connect_labs.labs.access.scopes import SYSTEM
+    from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
     from connect_labs.supply_chain import scopes
     from connect_labs.supply_chain.data_access import SupplyDataAccess
     from connect_labs.supply_chain.operations import call_operation
@@ -556,6 +557,11 @@ def run_scheduled() -> dict:
             report = call_operation(
                 "visit_consumption_ingest", access, {"opportunity_id": opportunity_id}, channel="command"
             )
+        except OpportunityNotServedError as refused:
+            # Registered, so it passed the check above, but turned off: labs' own answer, every hour
+            # until it is turned on again. Nothing was read, so nothing was posted or reversed.
+            results[key] = {"skipped": str(refused)}
+            continue
         except Exception as error:  # one opportunity's failure must not stop the rest
             logger.exception("supply visit reader failed for opportunity %s", opportunity_id)
             results[key] = {"error": str(error)}

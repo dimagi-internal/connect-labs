@@ -376,3 +376,60 @@ def test_an_instance_with_no_public_origin_offers_no_sign_in(asgi_app, settings)
     assert metadata.json()["error"] == "not_found"
     assert "resource_metadata" not in challenged.headers.get("www-authenticate", "")
     assert "Personal Access Token" in challenged.json()["error_description"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("path", ["/mcp/", "/mcp/no_user_visit/"])
+def test_a_client_that_hangs_up_before_its_request_is_read_is_not_an_error(asgi_app, path):
+    """The server logs whatever the app raises at ERROR, so a client that left must not raise."""
+    import anyio
+
+    _, raw = mint_token(User.objects.create(username="gone-mcp"), name="gone")
+    asked = []
+
+    async def receive():
+        asked.append(1)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        pass
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"authorization", f"Bearer {raw}".encode()),
+            (b"content-type", b"application/json"),
+            (b"accept", b"application/json, text/event-stream"),
+            (b"mcp-protocol-version", b"2026-07-28"),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+
+    async def _run():
+        async with asgi_app.router.lifespan_context(asgi_app):
+            await asgi_app(scope, receive, send)
+
+    anyio.run(_run)
+    assert asked  # it got past sign-in to reading the request, which is where it raised
+
+
+def test_any_other_failure_in_the_mcp_app_still_raises():
+    import anyio
+
+    from config.asgi import _ClientGone
+
+    async def broken(scope, receive, send):
+        raise RuntimeError("a real failure")
+
+    with pytest.raises(RuntimeError):
+        anyio.run(_ClientGone(broken), {"type": "http"}, None, None)
