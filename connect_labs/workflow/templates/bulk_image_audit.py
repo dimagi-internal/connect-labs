@@ -131,6 +131,8 @@ RENDER_CODE = """function WorkflowUI({ definition, instance, workers, pipelines,
     // scope) generic form-field picker if a different form structure is ever
     // needed for these agents.
     const MUAC_READING_FIELD = 'muac_group/muac_display_group_2/muac_colour_display/soliciter_muac_cm';
+    // The follow-up form's weight. For a registration-form weight photo,
+    // build_review_config swaps in that form's own field.
     const KMC_WEIGHT_READING_FIELD = 'child_weight_visit';
 
     // Catalog of each agent's verdicts. Mirrors the agents' `result_actions`
@@ -187,7 +189,9 @@ RENDER_CODE = """function WorkflowUI({ definition, instance, workers, pipelines,
     // closed) rather than everything.
     const agentAppliesToType = (agentId, typeId) => {
         const req = AI_AGENTS[agentId]?.requiresImageType;
-        if (req === 'weight') return /weight/i.test(typeId);
+        // A photo of a paper birth-weight record is not a photo of a scale.
+        // build_review_config refuses the same pairing for older copies of this page.
+        if (req === 'weight') return /weight/i.test(typeId) && !/document/i.test(typeId);
         if (req === 'muac') return /muac/i.test(typeId);
         return false;
     };

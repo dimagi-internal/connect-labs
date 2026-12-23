@@ -33,6 +33,36 @@ ai_reviewers map consumed by tasks._run_ai_review_on_sessions:
     on that path sharing whichever related field happened to have a value first.
 """
 
+# The typed weight on the KMC follow-up form ("Record Visit Details"). Workflow pages send
+# this one field for every weight photo, and each workflow keeps its own copy of the page
+# code, so the correction for other forms is made here, where every run passes.
+KMC_VISIT_WEIGHT_FIELD = "child_weight_visit"
+
+# Weight photos on the KMC registration form -> the typed weight on that same form. The
+# follow-up field is never on a registration form, so comparing against it skips every photo.
+# A bare name is searched for anywhere in the form, which covers the app versions that nest
+# it differently (see the enrollment_weight_g paths in kmc_programme_metrics.py).
+KMC_REGISTRATION_WEIGHT_FIELDS = {
+    "child_details/upload_weight_image": "child_weight_reg",
+}
+
+# Photos of a paper birth record, not of a scale. A scale reader has nothing to read there,
+# and with "fail unmatched" switched on it would fail a good photo.
+DOCUMENT_IMAGE_PATHS = {
+    "child_details/birth_weight_group/birth_weight_document_image",
+}
+SCALE_READER_AGENT_IDS = {"scale_validation", "scale_dial_read"}
+
+
+def _reading_field_for(image_path: str, comparison_field: str | None) -> str | None:
+    """The field holding the typed reading for this photo.
+
+    Only the follow-up default is replaced: any other field was chosen on purpose.
+    """
+    if comparison_field == KMC_VISIT_WEIGHT_FIELD:
+        return KMC_REGISTRATION_WEIGHT_FIELDS.get(image_path, comparison_field)
+    return comparison_field
+
 
 def _filter_rule(image_path: str) -> dict:
     return {
@@ -76,6 +106,8 @@ def build_review_config(
         for reviewer in entry.get("reviewers") or []:
             if not reviewer or not reviewer.get("agent_id"):
                 continue
+            if image_path in DOCUMENT_IMAGE_PATHS and reviewer["agent_id"] in SCALE_READER_AGENT_IDS:
+                continue
 
             # A form_field config value (e.g. the scale agent's comparison_field) becomes
             # the reading rule that supplies form_data["reading"] to the agent, AND is
@@ -83,7 +115,7 @@ def build_review_config(
             # value later even when another reviewer on the same path has a different
             # (or no) comparison_field — see the docstring above.
             config = reviewer.get("config") or {}
-            comparison_field = config.get("comparison_field")
+            comparison_field = _reading_field_for(image_path, config.get("comparison_field"))
 
             ai_reviewers.setdefault(image_path, []).append(
                 {
