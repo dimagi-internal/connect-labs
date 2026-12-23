@@ -103,6 +103,37 @@ def imported(call):
     return call
 
 
+class TestTheOtherEmailAnApplicationGives:
+    """An application asks for the account's address and the contact person's; a follow-up may give either."""
+
+    @pytest.fixture
+    def two_of_one_name(self, call):
+        call.questions = [*QUESTIONS, {"id": "contact", "text": "Primary contact email"}]
+        call.save()
+        for slug, row, contact in [("cedar-a", 4, "Desk@cedar-a.example"), ("cedar-b", 5, "desk@cedar-b.example")]:
+            r = _applicant(call, slug, row, f"login@{slug}.example")
+            r.org_name = "Cedar Trust"
+            r.responses = {"contact": contact}
+            r.save()
+        return call
+
+    def _linked(self, call, email):
+        followup_responses.ingest(call, {"prog-a": [HEADER_A, ["2026-11-02 10:00:00", "Cedar Trust", email, "12"]]})
+        followup = SolicitationFollowup.objects.get(solicitation=call)
+        return followup.response and followup.response.llo_entity.slug
+
+    def test_tells_apart_two_applicants_of_one_name(self, two_of_one_name):
+        assert self._linked(two_of_one_name, "desk@cedar-a.example") == "cedar-a"
+
+    def test_the_address_it_was_sent_from_comes_first(self, two_of_one_name):
+        two_of_one_name.responses.filter(source_row=5).update(responses={"contact": "login@cedar-a.example"})
+        assert self._linked(two_of_one_name, "login@cedar-a.example") == "cedar-a"
+
+    def test_one_given_by_both_links_neither(self, two_of_one_name):
+        two_of_one_name.responses.filter(source_row__in=[4, 5]).update(responses={"contact": "shared@cedar.example"})
+        assert self._linked(two_of_one_name, "shared@cedar.example") is None
+
+
 class TestNormaliseForms:
     def test_keeps_a_valid_list(self):
         forms = followup_responses.normalise_forms(FORMS)
