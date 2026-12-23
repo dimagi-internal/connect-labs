@@ -59,7 +59,7 @@ Distribution page's own actions, returning here.
   </section>
 
   <section class="card_bg border-brand-border-light border" data-testid="week-handouts">
-    <h2 class="text-lg font-semibold text-brand-deep-purple mb-2">Handouts to record and confirm</h2>
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2"><h2 class="text-lg font-semibold text-brand-deep-purple">Handouts to record and confirm</h2><a class="text-sm text-brand-indigo hover:underline" href="{% url 'supply_chain:handouts' %}?llo={{ llo.org_id }}">Every hand-out, FLW by FLW</a></div>
     <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Handouts, scrolls sideways">
       <table class="w-full min-w-[40rem] divide-y divide-gray-200">
         <thead><tr><th class="px-3 py-2 text-left">Handout</th><th class="px-3 py-2 text-left">From</th><th class="px-3 py-2 text-left">FLWs</th><th class="px-3 py-2 text-left">Where it stands</th>{% if not supply_as_of %}<th class="px-3 py-2 text-right"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>

@@ -794,6 +794,59 @@ def distribution_receipt_confirm_all(access, distribution_id, exceptions=None, r
     return record(Distribution.objects.get(pk=distribution_id))
 
 
+@register_operation(
+    name="distribution_receipts_confirm",
+    summary=(
+        "One person confirms everything they were handed at once: several handout lines, which may be different "
+        "products and so different handouts, all to the same place. Each line keeps what the giver said was given "
+        "beside what the receiver says arrived. All of them are recorded, or none."
+    ),
+    input_schema=obj(
+        {
+            "data": _data_with(
+                ("lines",),
+                lines={
+                    "type": "array",
+                    "minItems": 1,
+                    "items": obj(
+                        {"line_id": ID, "quantity_received": {"type": ["number", "string"], "minimum": 0}},
+                        required=("line_id", "quantity_received"),
+                    ),
+                },
+                received_on=_DATE,
+                received_by={"type": "string", "maxLength": 150},
+            ),
+        },
+        required=("data",),
+    ),
+    is_write=True,
+)
+def distribution_receipts_confirm(access, data):
+    from django.db import transaction
+
+    from connect_labs.supply_chain.models import DistributionLine
+
+    ids = [line["line_id"] for line in data["lines"]]
+    if len(set(ids)) != len(ids):
+        raise ValueError("a line is named twice")
+    places = set(
+        DistributionLine.objects.filter(distribution__program_id=access._require_program(), pk__in=ids).values_list(
+            "to_supply_point_id", flat=True
+        )
+    )
+    if len(places) > 1:
+        raise ValueError("these lines went to different places; each place confirms its own")
+    shared = {k: data[k] for k in ("received_on", "received_by") if data.get(k)}
+    with transaction.atomic():
+        runs = [
+            access.confirm_distribution_receipt(
+                line["line_id"], {**shared, "quantity_received": line["quantity_received"]}
+            )
+            for line in data["lines"]
+        ]
+    return record(runs[0])
+
+
 def _pack_of(item, commodity):
     """The carton size of a handed-out product: {base, pack, per_pack}, from the trade item else the product."""
     for source in (item, commodity):

@@ -72,6 +72,7 @@ UNCOVERED_TODAY = frozenset(
         "distribution_plan",
         "distribution_receipt_confirm",
         "distribution_receipt_confirm_all",
+        "distribution_receipts_confirm",
         "distribution_record",
         "document_attach",
         "document_list",
@@ -243,7 +244,7 @@ def test_the_numbers_phase_two_leaves():
     tools = set(agent_operations())
     writes = {n for n, op in agent_operations().items() if op.is_write}
     assert len(tools) == len(COVERED) + len(UNCOVERED_TODAY)
-    assert (len(ENFORCED), len(RUNNER_ONLY), len(UNCOVERED_TODAY)) == (20, 1, 132)
+    assert (len(ENFORCED), len(RUNNER_ONLY), len(UNCOVERED_TODAY)) == (20, 1, 133)
     assert writes <= UNCOVERED_TODAY, "writes are phase 3's (per-object write capabilities); none is covered yet"
 
 
