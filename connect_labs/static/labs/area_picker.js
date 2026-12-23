@@ -78,6 +78,7 @@
  *                                   // its own source, toggled with setLayerVisible(id, on); hover shows `tip`
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
  *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
+ *     startCountries: ['SOM'],      // countryFirst, nothing picked yet: the countries already added
  *   })
  *
  *   AreaPicker.insideAny(geometry, limits)  // true | false | null (can't tell)
@@ -950,7 +951,11 @@
         nextEl: opts.nextEl,
         remindEl: opts.remindEl,
         countries,
-        start: named(limits.length ? limits : opts.initial),
+        start: limits.length
+          ? named(limits)
+          : (opts.initial || []).length
+            ? named(opts.initial)
+            : opts.startCountries || [],
         fixed: limits.length > 0,
         placesUrl: urls.places,
         input,
@@ -2082,6 +2087,7 @@
         treeEl: byId('tree'),
         pasteEl: byId('paste'),
         countryFirst: cfg.country_first,
+        startCountries: cfg.start_countries,
         countriesEl: byId('countries'),
         headEl: byId('where'),
         nextEl: byId('next'),

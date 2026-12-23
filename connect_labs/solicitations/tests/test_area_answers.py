@@ -265,3 +265,11 @@ def test_the_entry_page_opens_at_the_level_need_is_given_for(client, world):
     client.force_login(world["manager"])
     page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
     assert page.context["picker"]["level"] == 2
+
+
+def test_the_entry_page_opens_on_the_country_need_is_given_for(client, world):
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
+    assert page.context["picker"]["start_countries"] == ["SOM"]
+    assert page.context["tg_config"]["places_only"] is True
+    assert "Where you could work</h1>" in page.content.decode()

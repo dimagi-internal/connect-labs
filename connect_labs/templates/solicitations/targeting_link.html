@@ -19,7 +19,7 @@
       </ul>
     {% else %}
       {% if preview and not present_mode %}<div class="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="tg-preview">This is the page an organisation fills in through its private link. You can try it here; nothing is saved. <a class="underline" href="{% url 'solicitations:area_answers' call.public_id %}">All answers</a></div>{% endif %}
-      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-1">Where you could run {{ programme_label }}</h1>
+      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-1">Where you could {% if any_programme %}work{% else %}run {{ programme_label }}{% endif %}</h1>
       {% if not fixed_programme %}<p class="text-sm mb-3"><a href="?" class="text-indigo-700 underline">Choose another programme</a></p>{% endif %}
       <p class="text-sm text-gray-700 mb-2">Pick every area you want to tell us about, then give each one a grade: where you work today, where you are confident you could deliver, where you are not, and where it is unsafe or you have no access.</p>
       {% if link %}<p class="text-xs text-gray-500 mb-4">Each save is kept as a new answer; earlier answers are not lost. You don't need an account: this private link works until {{ link.expires_at|date:"j M Y" }}.</p>{% endif %}
@@ -37,7 +37,7 @@
 
       {% if saved %}
       <div class="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800" data-testid="tg-saved">
-        <i class="fa-solid fa-circle-check mr-1"></i>Saved {{ saved.areas.count }} graded area{{ saved.areas.count|pluralize }} for {{ programme_label }}.
+        <i class="fa-solid fa-circle-check mr-1"></i>Saved {{ saved.areas.count }} graded area{{ saved.areas.count|pluralize }}{% if not any_programme %} for {{ programme_label }}{% endif %}.
       </div>
       {% endif %}
       {% if error %}<div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="geo-error">{{ error }}</div>{% endif %}

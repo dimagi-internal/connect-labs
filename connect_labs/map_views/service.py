@@ -152,6 +152,7 @@ def need_layer(ref: str) -> dict | None:
         "legend": drawn["legend"],
         "ranking": ranked,
         "by_key": {r["key"]: r for r in ranked["rows"]},
+        "countries": sorted({a["country"] for a in layer["areas"] if a.get("country")}),
         "url": f"{reverse('map_views:view', args=[view.slug])}?layers={layer_id}",
         "picker_layer": {
             "id": "need",
