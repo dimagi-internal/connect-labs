@@ -150,10 +150,13 @@ def apply_to_opportunity(
     }
     if dry_run:
         return outcome
-    # First: saving is where the caller may be refused, and a refusal must change nothing.
+    # These two first: they are where the caller may be refused, and a refusal must change no visit.
     if clone is not None:
         _remember(program_id, stored, clone_at, row.opportunity_id, steps, result.report, caller, via)
+    outcome["stock_taken_back"] = _take_back_stock(program_id, row.opportunity_id, before - after, caller)
     for endpoint, name in {**FILES, None: STATE_FILE}.items():
+        if endpoint is not None and endpoint not in fixtures:
+            continue  # never written and not part of these steps
         content = json.dumps(result.state if endpoint is None else fixtures[endpoint]).encode()
         if name in folder:
             drive.update_file(folder[name], content)
@@ -161,7 +164,6 @@ def apply_to_opportunity(
             drive.upload_file(row.gdrive_folder_id, name, content)
     SyntheticOpportunity.objects.filter(pk=row.pk).update(visit_count=len(after))
     invalidate_synthetic_caches(row.opportunity_id)
-    outcome["stock_taken_back"] = _take_back_stock(program_id, row.opportunity_id, before - after)
     return outcome
 
 
@@ -176,16 +178,15 @@ def _clone_of(definition: dict, label: str):
     return None, spec, None
 
 
-def _take_back_stock(program_id: int, opportunity_id: int, gone: set[str]) -> int:
+def _take_back_stock(program_id: int, opportunity_id: int, gone: set[str], caller) -> int:
     """Remove from the ledger what visits that no longer exist had used, and forget the reader ever read them."""
     if not gone:
         return 0
-    from connect_labs.labs.access.scopes import SYSTEM
     from connect_labs.supply_chain.data_access import SupplyDataAccess
     from connect_labs.supply_chain.models import Movement
     from connect_labs.supply_chain.operations import call_operation
 
-    access = SupplyDataAccess(access_token="", program_id=program_id, caller=SYSTEM)
+    access = SupplyDataAccess(access_token="", program_id=program_id, caller=caller)
     standing = Movement.objects.filter(program_id=program_id, opportunity_id=opportunity_id, visit_id__in=gone)
     ids = list(standing.standing_consumption().values_list("pk", flat=True))
     for pk in ids:
