@@ -3,7 +3,8 @@
 A summary every few minutes, from web requests, Celery tasks and MCP calls alike, of everything
 logged at ERROR or above and every unhandled exception. Per kind of error it holds the exception's
 class, where in the code it happened (file, function, line), how often and when, the release, the
-audit trail's request id, and the product area. NEVER the message, a path, local variables, the
+audit trail's request id, the product area, and whether the web tier or the Celery worker sent it
+(so canopy notices a dead worker behind a healthy site). NEVER the message, a path, local variables, the
 request, a user, or anything from a programme, a partner or a visit: the SDK builds each field from
 the code itself, and both it and canopy refuse any other (``canopy_sdk.errors.check_report``).
 Anything added here widens what leaves labs, so it needs that decision first.

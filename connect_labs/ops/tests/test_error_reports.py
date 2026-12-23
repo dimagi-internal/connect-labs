@@ -123,3 +123,20 @@ def test_off_or_not_connected_sends_nothing(canopy, settings):
     logger.error("one")
     assert sdk._installed.send() is False
     assert canopy.sent == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "source"),
+    [
+        (["/usr/local/bin/gunicorn", "config.asgi:application"], "web"),
+        (["/usr/local/bin/celery", "-A", "config.celery_app", "worker", "--beat"], "worker"),
+        (["manage.py", "run_synthetic_job"], None),
+    ],
+)
+def test_a_report_says_only_which_tier_sent_it(canopy, monkeypatch, argv, source):
+    """How labs' tiers start (``docker/start``, ``docker/start_celery``). A one-off job says neither."""
+    monkeypatch.setattr("sys.argv", argv)
+    error_reports.install()
+    logger.error("one")
+    assert sdk._installed.send() is True
+    assert canopy.sent[0][1].get("source") == source
