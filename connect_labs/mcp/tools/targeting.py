@@ -284,3 +284,73 @@ def targeting_compare(user, submission_id: int, against_id=None) -> dict:
         return targeting.compare(older, newer)
     except ValidationError as exc:
         raise _mcp_error(exc) from exc
+
+
+@register(
+    name="targeting_call_answers",
+    description=(
+        "What every organisation answered one call about where it could work, as one table: each place, its rank on "
+        "the call's need map, and each organisation's grade there, with how many could work there now. Reads the "
+        "newest answer each organisation gave THIS call (targeting_submit with solicitation_id, or a "
+        "geography_link_issue link with answers_solicitation_id). `page_url` is the same table with a map; "
+        "`form_url` is the page an organisation fills in, to look at."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "solicitation_id": {"type": ["string", "integer"]},
+            "synthetic": {"type": "boolean", "default": False},
+        },
+        "required": ["solicitation_id"],
+        "additionalProperties": False,
+    },
+)
+def targeting_call_answers(user, solicitation_id, synthetic: bool = False) -> dict:
+    from connect_labs.map_views.service import need_layer
+
+    call = _call(user, solicitation_id)
+    caller = _caller(user)
+    subs = [s for s in targeting.for_call(call, synthetic=synthetic) if targeting.may_read(caller, s.org)]
+    table = targeting.answers_table(subs, need_layer(call.need_map))
+    base = targeting.call_answers_url(call)
+    return {
+        "organisations": [o.name for o in table["orgs"]],
+        "places": [
+            {
+                "name": r["name"],
+                "parent_name": r["parent_name"],
+                "need_rank": r["need"]["rank"] if r["need"] else None,
+                "need": r["need"]["value"] if r["need"] else None,
+                "grades": [c["grade"].get("key") if c else None for c in r["cells"]],
+                "could_work_now": r["ready"],
+            }
+            for r in table["rows"]
+        ],
+        "need_map": call.need_map,
+        "page_url": base,
+        "form_url": f"{base}form/",
+    }
+
+
+@register(
+    name="targeting_call_need_map_set",
+    is_write=True,
+    description=(
+        "Set the map of need a call shows to the organisations saying where they could work, and beside their "
+        "answers: `need_map` is '<map view slug>:<layer id>' (map_view_set), a real or simulated choropleth of admin "
+        "areas that is not internal and not on a private map. '' removes it. The call's managers only."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"solicitation_id": {"type": ["string", "integer"]}, "need_map": {"type": "string"}},
+        "required": ["solicitation_id", "need_map"],
+        "additionalProperties": False,
+    },
+)
+def targeting_call_need_map_set(user, solicitation_id, need_map: str) -> dict:
+    call = _call(user, solicitation_id)
+    try:
+        targeting.set_need_map(_caller(user), call, need_map)
+    except (ValidationError, PermissionDenied) as exc:
+        raise _mcp_error(exc) from exc
+    return {"solicitation_id": call.public_id, "need_map": call.need_map}

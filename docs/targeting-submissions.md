@@ -101,6 +101,23 @@ submission. `targeting_current` returns its `map_url`.
 
 A targeting layer on a saved map view (`docs/map-views.md`) draws the same current submissions beside other layers, with a display label per organisation.
 
+## Asking for a call
+
+Where an organisation can work is an input to choosing it, so a call can ask before it decides:
+
+1. `targeting_call_need_map_set` gives the call a need map: a ranked layer of a saved map view
+   (`docs/map-views.md`), never an internal one or one on a private map.
+2. `geography_link_issue(targeting, answers_solicitation_id, synthetic?)` issues each invited
+   organisation its link. The page shades the map by need, lists the highest places and gives each
+   picked place's rank. It says the shade is there to inform: need does not have to change an answer.
+   What is saved is a submission for that call (`TargetingSubmission.solicitation`).
+3. `/solicitations/<id>/area-answers/` shows every answer together: places in order of need, a column
+   per organisation, a grade in each cell, how many could work there now (working or confident), and a
+   map shaded by that count or by need. For the call's managers and Dimagi staff. `?synthetic=1` reads
+   simulated answers (also shown when there are no real ones). `targeting_call_answers` returns the table.
+4. `/solicitations/<id>/area-answers/form/` (`?org=<slug>`) opens the page an organisation fills in,
+   signed in and without its private link; nothing there can be saved.
+
 ## Next
 
 - Feed `targeting_current(geometry=true)` straight into `microplans_bulk_create_plans`.

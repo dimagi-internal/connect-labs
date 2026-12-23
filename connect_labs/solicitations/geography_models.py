@@ -69,6 +69,13 @@ class GeographyLink(models.Model):
     # `programme` fixes the programme; blank lets the person choose one on the page.
     targeting = models.BooleanField(default=False)
     programme = models.CharField(max_length=40, blank=True, default="")
+    # The call a targeting link asks for (`solicitation` is the call whose limits a call link SETS).
+    # What is saved is an answer to that call, and the page shows the call's need map.
+    answers = models.ForeignKey(
+        "solicitations.Solicitation", null=True, blank=True, on_delete=models.CASCADE, related_name="answer_links"
+    )
+    # What is saved through it is invented, for a simulation: kept on the simulated chain.
+    synthetic = models.BooleanField(default=False, db_default=False)
 
     token_hash = models.CharField(max_length=64, unique=True)
     # The first characters of the raw token, so two links can be told apart on a list.
@@ -96,6 +103,10 @@ class GeographyLink(models.Model):
             models.CheckConstraint(
                 condition=models.Q(targeting=False) | models.Q(kind=KIND_ORG),
                 name="geography_link_targeting_is_org",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(targeting=True) | models.Q(answers__isnull=True, synthetic=False),
+                name="geography_link_answers_is_targeting",
             ),
         ]
 

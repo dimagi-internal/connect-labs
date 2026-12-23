@@ -69,7 +69,9 @@ COVERED_FROM = 0.8
 DEFAULT_OPACITY = {"categorical": 0.3, "choropleth": 0.7, "targeting": 0.45, "counts": 0.7, "microplans": 0.5}
 
 #: What a layer adds to an admin area (`source` is the area's boundary source, so a value's citation is `cite`).
-_AREA_EXTRA = ("category", "value", "label", "tip", "cite", "count")
+_AREA_EXTRA = ("category", "value", "label", "tip", "cite", "count", "facts")
+MAX_COLUMNS = 6
+MAX_REASONS = 8
 
 
 # -- cleaning what a caller gives ------------------------------------------------
@@ -142,6 +144,9 @@ def _clean_areas(layer: dict, raw_areas, what: str, *, needs: str) -> list[dict]
             extra["category"] = cat
         elif needs == "value":
             extra["value"] = _number(raw.get("value"), f"{here} value")
+            facts = _clean_facts(raw.get("facts"), layer.get("columns") or [], here)
+            if facts:
+                extra["facts"] = facts
         elif needs == "count":
             count = raw.get("count")
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
@@ -149,6 +154,47 @@ def _clean_areas(layer: dict, raw_areas, what: str, *, needs: str) -> list[dict]
             extra["count"] = count
         out.append({**area, **{k: v for k, v in extra.items() if v != ""}})
     return out
+
+
+def _clean_columns(raw, what: str) -> list[dict]:
+    """The further figures a ranked list shows beside the one it ranks by: [{key, label, format}]."""
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_COLUMNS:
+        raise _bad(f"{what}: columns is a list of at most {MAX_COLUMNS} {{key, label, format}}")
+    out, seen = [], set()
+    for j, col in enumerate(raw):
+        key = col.get("key") if isinstance(col, dict) else None
+        if not isinstance(key, str) or not LAYER_ID.match(key) or key in seen:
+            raise _bad(f"{what}: column {j + 1} needs its own key (lower-case letters, digits, - or _)")
+        seen.add(key)
+        fmt = col.get("format")
+        out.append(
+            {
+                "key": key,
+                "label": _text(col.get("label"), f"{what} column label", 80) or key,
+                "format": fmt if fmt in ("percent", "number", "integer") else "number",
+            }
+        )
+    return out
+
+
+def _clean_reasons(raw, what: str) -> list[str]:
+    """Why this figure ranks need, and why this source: short sentences shown beside the list."""
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_REASONS:
+        raise _bad(f"{what}: reasons is a list of at most {MAX_REASONS} sentences")
+    return [_text(r, f"{what} reason", 400) for r in raw if r]
+
+
+def _clean_facts(raw, columns: list[dict], what: str) -> dict:
+    if raw in (None, {}):
+        return {}
+    known = {c["key"] for c in columns}
+    if not isinstance(raw, dict) or not set(raw) <= known:
+        raise _bad(f"{what}: facts gives numbers for the layer's columns ({', '.join(sorted(known)) or 'none set'})")
+    return {k: _number(v, f"{what} {k}") for k, v in raw.items() if v is not None}
 
 
 def _clean_one(raw, i: int) -> dict:
@@ -215,6 +261,9 @@ def _clean_one(raw, i: int) -> dict:
             layer.pop("_category_keys")
         else:
             layer["scale"] = _clean_scale(raw.get("scale") or {}, what)
+            layer["ranked"] = bool(raw.get("ranked"))
+            layer["columns"] = _clean_columns(raw.get("columns"), what)
+            layer["reasons"] = _clean_reasons(raw.get("reasons"), what)
             layer["areas"] = _clean_areas(layer, raw.get("areas") or [], what, needs="value")
     elif kind == "targeting":
         orgs = raw.get("orgs")
@@ -456,6 +505,37 @@ def _tip(*parts) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def ranking(layer: dict) -> dict:
+    """A choropleth layer as a list, highest value first: rank, colour band, value and the layer's other columns.
+
+    Areas with the same value share a rank.
+    """
+    scale = layer.get("scale") or {}
+    fmt = scale.get("format") or "number"
+    columns = layer.get("columns") or []
+    valued = [a for a in layer.get("areas") or [] if isinstance(a.get("value"), (int, float))]
+    breaks, colours = _bands([a["value"] for a in valued], scale) if valued else ([], [])
+    rows, rank, last = [], 0, None
+    for i, a in enumerate(sorted(valued, key=lambda a: (-a["value"], a.get("name", "")))):
+        if a["value"] != last:
+            rank, last = i + 1, a["value"]
+        facts = a.get("facts") or {}
+        rows.append(
+            {
+                "rank": rank,
+                "key": a["key"],
+                "name": a.get("name", ""),
+                "parent_name": a.get("parent_name", ""),
+                "country": a.get("country", ""),
+                "level": a.get("level"),
+                "value": _fmt(a["value"], fmt),
+                "colour": colours[_band_of(a["value"], breaks)],
+                "facts": [_fmt(facts.get(c["key"]), c["format"]) for c in columns],
+            }
+        )
+    return {"value_label": scale.get("label", ""), "columns": columns, "rows": rows, "of": len(rows)}
+
+
 def _render_areas(layer: dict) -> dict:
     if layer.get("style") == "categorical":
         cats = {c["key"]: c for c in layer.get("categories") or []}
@@ -500,6 +580,8 @@ def _render_areas(layer: dict) -> dict:
     return {
         "areas": areas,
         "legend": legend,
+        "ranking": ranking(layer) if layer.get("ranked") else None,
+        "reasons": layer.get("reasons") or [],
         "scale_label": scale.get("label", ""),
         "opacity_default": DEFAULT_OPACITY["choropleth"],
     }

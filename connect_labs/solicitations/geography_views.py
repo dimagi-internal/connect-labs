@@ -39,6 +39,7 @@ from django.views.decorators.cache import never_cache
 
 from connect_labs.audit_trail.context import get_audit_context
 from connect_labs.labs.area_picker import boundary_urls
+from connect_labs.labs.presentation import is_present_mode
 from connect_labs.microplans import views as microplans_views
 from connect_labs.microplans.core import iso
 from connect_labs.solicitations import access, geography, service_areas, targeting
@@ -120,6 +121,55 @@ def _org_reach(stored) -> dict:
     return {"name": "reach", "stored": stored or [], "required": True}
 
 
+def _need_for(call):
+    """The call's map of need, drawn and ranked, or None (`map_views.service.need_layer`)."""
+    from connect_labs.map_views.service import need_layer
+
+    return need_layer(call.need_map) if call is not None else None
+
+
+def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) -> dict:
+    """What the "where could you run this" page needs, whoever is looking at it: the person asked, or a preview."""
+    grades = {g["key"]: g for g in vocab["grades"]}
+    previous = {
+        row.key: {
+            "grade": row.grade,
+            "grade_label": grades.get(row.grade, {}).get("label", row.grade),
+            "note": row.note,
+            "name": row.name,
+        }
+        for row in (now.areas.all() if now else ())
+    }
+    if need:
+        picker["layers"] = [need["picker_layer"]]
+    return {
+        "call": call,
+        "need": need,
+        "need_top": need["ranking"]["rows"][:8] if need else [],
+        "programme_label": targeting.programme_label(programme_key, vocab),
+        "picker": picker,
+        "tg_config": {
+            "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
+            "previous": previous,
+            "submitted_at": f"{now.submitted_at:%-d %b %Y}" if now else "",
+            "picker_id": "geo",
+            "picker_input": "geo-areas-input",
+            "output": "tg-graded-input",
+            "mount": "tg-grades",
+            "submit": "tg-save",
+            "initial": service_areas.without_geometry(initial),
+            # {area key: {rank, value, colour}}: each picked place says how it ranks on the call's need map.
+            "need": (
+                {k: {"rank": r["rank"], "value": r["value"], "colour": r["colour"]} for k, r in need["by_key"].items()}
+                if need
+                else {}
+            ),
+            "need_label": need["ranking"]["value_label"] if need else "",
+            "need_of": need["ranking"]["of"] if need else 0,
+        },
+    }
+
+
 def _link_picker(request, token, *, initial, country_first, reach=None):
     urls = {
         name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
@@ -191,23 +241,17 @@ class GeographyLinkPage(_LinkGate):
             context["choose_programme"] = True
             return _private(render(request, "solicitations/targeting_link.html", context, status=status))
         key = ANY_PROGRAMME if programme == "any" else programme
-        now = targeting.current(org, key)
-        history = list(targeting.history(org, key))
-        previous = {}
-        if now is not None:
-            for row in now.areas.all():
-                grade = next((g for g in vocab["grades"] if g["key"] == row.grade), {})
-                previous[row.key] = {
-                    "grade": row.grade,
-                    "grade_label": grade.get("label", row.grade),
-                    "note": row.note,
-                    "name": row.name,
-                }
+        call, synthetic = self.link.answers, self.link.synthetic
+        now = targeting.current(org, key, synthetic=synthetic)
+        history = list(targeting.history(org, key, synthetic=synthetic))
+        if call is not None:
+            # A call's link shows what was said to that call, not what the organisation told anyone else.
+            history = [s for s in history if s.solicitation_id == call.pk]
+            now = history[0] if history else None
         initial = posted if posted is not None else [row.area for row in now.areas.all()] if now else []
         context.update(
             {
                 "programme": programme,
-                "programme_label": targeting.programme_label(key, vocab),
                 "fixed_programme": bool(self.link.programme),
                 "current": now,
                 "history": [
@@ -218,18 +262,15 @@ class GeographyLinkPage(_LinkGate):
                     for sub in history[:6]
                 ],
                 "submitted_by_name": name or (now.submitted_by_name if now else ""),
-                "picker": _link_picker(request, self.token, initial=initial, country_first=True),
-                "tg_config": {
-                    "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
-                    "previous": previous,
-                    "submitted_at": f"{now.submitted_at:%-d %b %Y}" if now else "",
-                    "picker_id": "geo",
-                    "picker_input": "geo-areas-input",
-                    "output": "tg-graded-input",
-                    "mount": "tg-grades",
-                    "submit": "tg-save",
-                    "initial": service_areas.without_geometry(initial),
-                },
+                **_grading_context(
+                    call=call,
+                    now=now,
+                    initial=initial,
+                    vocab=vocab,
+                    programme_key=key,
+                    picker=_link_picker(request, self.token, initial=initial, country_first=True),
+                    need=_need_for(call),
+                ),
             }
         )
         return _private(render(request, "solicitations/targeting_link.html", context, status=status))
@@ -639,7 +680,134 @@ __all__ = [
     "WhoWorksWhereView",
     "OrgAreasView",
     "CallAreaLinksView",
+    "AreaAnswersView",
+    "AreaAnswerFormView",
 ]
+
+
+class _CallAnswersPage(SignedInPage):
+    """A page about where the organisations answering a call said they could work.
+
+    For whoever manages the call and for Dimagi staff; each organisation's grades only
+    for a reader who may see them (`targeting.may_read`).
+    """
+
+    def _call(self, pk):
+        call = _solicitation_or_404(self.da(), pk)
+        caller = self.da().caller
+        access.require(
+            access.can_manage(caller, call) or geography.may_ask_many(caller),
+            "Only the organisation that owns this call, platform support or Dimagi staff can see these answers.",
+        )
+        return call
+
+    def _answers(self, call, request):
+        """The answers to show: real ones, or the simulated ones when asked for or when there are no others."""
+        caller = self.da().caller
+        subs = [s for s in targeting.for_call(call) if targeting.may_read(caller, s.org)]
+        real = [s for s in subs if not s.synthetic]
+        if request.GET.get("synthetic") == "1" or not real:
+            return [s for s in subs if s.synthetic], True
+        return real, False
+
+
+class AreaAnswersView(_CallAnswersPage):
+    """Every organisation's answer to a call on one page: places by need, organisations across, a grade in each cell."""
+
+    template_name = "solicitations/area_answers.html"
+    #: How many organisations could work in a place now -> its colour on the map.
+    READY_COLOURS = ("#d1d5db", "#a7d7c5", "#4fae8f", "#0f766e")
+
+    def get(self, request, pk):
+        call = self._call(pk)
+        subs, synthetic = self._answers(call, request)
+        need = _need_for(call)
+        table = targeting.answers_table(subs, need)
+        top = len(self.READY_COLOURS) - 1
+        ready_layer = {
+            "id": "ready",
+            "visible": True,
+            "opacity": 0.75,
+            "line": 1,
+            "line_colour": "#374151",
+            "areas": [
+                {
+                    "geometry": r["geometry"],
+                    "colour": self.READY_COLOURS[min(r["ready"], top)],
+                    "name": r["name"],
+                    "tip": f"{r['ready']} could work here now",
+                }
+                for r in table["rows"]
+                if r["geometry"]
+            ],
+        }
+        picker = _area_picker(request, "answers", empty_text="")
+        picker["layers"] = [{**need["picker_layer"], "visible": False}] if need else []
+        picker["layers"].append(ready_layer)
+        ctx = self.get_context_data(
+            call=call,
+            table=table,
+            need=need,
+            synthetic=synthetic,
+            grades=targeting.vocabulary()["grades"],
+            ready_legend=[
+                {"colour": c, "label": f"{i} or more" if i == top else str(i)}
+                for i, c in enumerate(self.READY_COLOURS)
+            ],
+            picker=picker,
+            present_mode=is_present_mode(request),
+        )
+        return _private(self.render_to_response(ctx))
+
+
+class AreaAnswerFormView(_CallAnswersPage):
+    """The page an organisation fills in for a call, as it sees it, opened signed in. Nothing here can be saved.
+
+    ``?org=<slug>`` shows it with that organisation's answer; without one it is empty.
+    """
+
+    template_name = "solicitations/targeting_link.html"
+
+    def get(self, request, pk):
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        call = self._call(pk)
+        now, org = None, None
+        if request.GET.get("org"):
+            org = _org_or_404(request.GET["org"])
+            access.require(targeting.may_read(self.da().caller, org), "You can't see this organisation's grades.")
+            subs, _ = self._answers(call, request)
+            now = next((s for s in subs if s.org_id == org.pk), None)
+        vocab = targeting.vocabulary()
+        programme = now.programme if now else (request.GET.get("programme") or "").strip().lower()
+        if programme not in {p["key"] for p in vocab["programmes"]}:
+            programme = ANY_PROGRAMME
+        initial = [row.area for row in now.areas.all()] if now else []
+        ctx = self.get_context_data(
+            preview=True,
+            target_name=org.name if org else "The organisation's name",
+            fixed_programme=True,
+            programme=programme or "any",
+            submitted_by_name=now.submitted_by_name if now else "",
+            present_mode=is_present_mode(request),
+            **_grading_context(
+                call=call,
+                now=now,
+                initial=initial,
+                vocab=vocab,
+                programme_key=programme,
+                picker=_area_picker(
+                    request,
+                    "geo",
+                    initial=initial,
+                    input_id="geo-areas-input",
+                    empty_text="Nothing picked yet.",
+                    country_first=True,
+                ),
+                need=_need_for(call),
+            ),
+        )
+        return _private(self.render_to_response(ctx))
 
 
 class TargetingMapView(SignedInPage):
@@ -667,7 +835,7 @@ class TargetingMapView(SignedInPage):
 
         solicitation, orgs = None, None
         if request.GET.get("solicitation"):
-            solicitation = _solicitation_or_404(request.GET["solicitation"])
+            solicitation = _solicitation_or_404(self.da(), request.GET["solicitation"])
         else:
             slugs = [s.strip() for s in (request.GET.get("orgs") or "").split(",") if s.strip()][: self.MAX_ORGS]
             orgs = [_org_or_404(s) for s in slugs]

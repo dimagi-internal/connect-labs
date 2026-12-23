@@ -35,14 +35,25 @@
     </nav>
     {% endif %}
 
-    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
+    <div class="grid grid-cols-1 {% if ranked %}lg:grid-cols-2{% else %}lg:grid-cols-[minmax(0,1fr)_20rem]{% endif %} gap-4">
       <div class="min-w-0" style="height: {% if present_mode %}82vh{% else %}min(44rem, 75vh){% endif %}; min-height: 22rem;">
         {% include "labs/_area_picker.html" with picker=picker height="h-full" %}
       </div>
       <aside class="space-y-3 text-sm lg:overflow-y-auto" style="max-height: {% if present_mode %}82vh{% else %}min(44rem, 75vh){% endif %};" data-testid="mv-layers" aria-label="Layers">
+        {% if ranked %}
+        <section class="rounded-lg border border-gray-200 p-3" data-testid="mv-ranking" data-layer="{{ ranked.id }}">
+          <h2 class="font-semibold text-gray-900">{{ ranked.title }} <span class="ml-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium align-middle {% if ranked.provenance == 'simulated' %}bg-amber-100 text-amber-800{% else %}bg-emerald-100 text-emerald-800{% endif %}">{{ ranked.provenance_label }}</span></h2>
+          {% if ranked.reasons %}<ul class="mt-2 list-disc pl-5 space-y-1 text-xs text-gray-700" data-testid="mv-reasons">{% for r in ranked.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+          <table class="mt-3 w-full text-xs">
+            <thead><tr class="border-b border-gray-300 text-left align-bottom"><th scope="col" class="py-1 pr-2">Rank</th><th scope="col" class="py-1 pr-2">Place</th><th scope="col" class="py-1 pr-2 text-right">{{ ranked.ranking.value_label }}</th>{% for c in ranked.ranking.columns %}<th scope="col" class="py-1 pl-2 text-right font-medium">{{ c.label }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for r in ranked.ranking.rows %}<tr class="border-b border-gray-100"><td class="py-1 pr-2 tabular-nums">{{ r.rank }}</td><th scope="row" class="py-1 pr-2 text-left font-medium text-gray-900"><span class="inline-block h-3 w-3 rounded-sm mr-1.5 border border-black/10 align-[-1px]" style="background: {{ r.colour }}"></span>{{ r.name }}{% if r.parent_name %} <span class="font-normal text-gray-500">{{ r.parent_name }}</span>{% endif %}</th><td class="py-1 pr-2 text-right font-semibold tabular-nums">{{ r.value }}</td>{% for f in r.facts %}<td class="py-1 pl-2 text-right tabular-nums text-gray-700">{{ f|default:"–" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+          <p class="mt-2 text-[11px] text-gray-500"><span class="font-medium">Source:</span> {{ ranked.source }}</p>
+        </section>
+        {% endif %}
         {% for layer in panel %}
         {% comment %} A screenshot shows what the link switched on, and nothing else. {% endcomment %}
-        {% if not present_mode or layer.visible %}
+        {% if not present_mode or layer.visible and layer.id != ranked.id %}
         <section class="rounded-lg border border-gray-200 p-3" data-testid="mv-layer" data-layer="{{ layer.id }}">
           <label class="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" class="mt-1" data-mv-toggle="{{ layer.id }}"{% if layer.visible %} checked{% endif %} aria-label="Show {{ layer.title }}">

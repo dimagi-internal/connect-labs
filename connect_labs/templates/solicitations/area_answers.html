@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block css %}
+  {{ block.super }}
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% endblock css %}
+
+{% block title %}Where each organisation could work · {{ call.title }}{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-2xl mx-auto px-0 sm:px-4 {% if present_mode %}py-2{% else %}py-4 sm:py-6{% endif %}" data-testid="area-answers">
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-6">
+    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">{{ call.title }}</p>
+    <h1 class="text-2xl font-semibold text-brand-deep-purple">Where each organisation could work
+      {% if synthetic and table.orgs %}<span class="ml-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 align-middle" data-testid="aa-simulated">Simulated</span>{% endif %}
+    </h1>
+    {% if table.rows %}
+    <p class="mt-1 mb-4 text-sm text-gray-700" data-testid="aa-summary">{{ table.orgs|length }} organisation{{ table.orgs|length|pluralize }} answered for {{ table.rows|length }} place{{ table.rows|length|pluralize }}. In {{ table.ready_places }} of them, at least one works now or is confident it could.{% if not present_mode %} <a class="text-brand-indigo underline" href="{% url 'solicitations:area_answer_form' call.public_id %}">See the page they fill in</a>{% endif %}</p>
+
+    <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-5">
+      <div>
+        <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" role="radiogroup" aria-label="Shade the map by">
+          <label class="inline-flex items-center gap-1.5"><input type="radio" name="aa-shade" value="ready" checked> Organisations that could work there</label>
+          {% if need %}<label class="inline-flex items-center gap-1.5"><input type="radio" name="aa-shade" value="need"> Need</label>{% endif %}
+        </div>
+        <div style="height: min(38rem, 72vh); min-height: 20rem;">{% include "labs/_area_picker.html" with picker=picker height="h-full" %}</div>
+        <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-700" data-aa-legend="ready">
+          {% for item in ready_legend %}<li class="inline-flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded-sm border border-black/10" style="background: {{ item.colour }}"></span>{{ item.label }}</li>{% endfor %}
+        </ul>
+        {% if need %}
+        <div class="mt-2 text-xs text-gray-700" data-aa-legend="need" hidden>
+          <ul class="flex flex-wrap gap-x-4 gap-y-1">{% for item in need.legend %}<li class="inline-flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded-sm border border-black/10" style="background: {{ item.colour }}"></span>{{ item.label }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm" data-testid="aa-table">
+          <thead>
+            <tr class="border-b border-gray-300 text-left align-bottom">
+              <th scope="col" class="py-2 pr-3 font-semibold">Place</th>
+              {% if need %}<th scope="col" class="py-2 pr-3 font-semibold">Need</th>{% endif %}
+              {% for org in table.orgs %}<th scope="col" class="py-2 px-1 text-center text-xs font-semibold"><a class="hover:underline" href="{% url 'solicitations:area_answer_form' call.public_id %}?org={{ org.slug|urlencode }}{% if synthetic %}&amp;synthetic=1{% endif %}">{{ org.name }}</a></th>{% endfor %}
+              <th scope="col" class="py-2 pl-2 text-center font-semibold">Could work</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in table.rows %}
+            <tr class="border-b border-gray-100" data-testid="aa-row">
+              <th scope="row" class="py-1.5 pr-3 text-left font-medium text-gray-900 whitespace-nowrap">{{ r.name }}{% if r.parent_name and r.parent_name != r.name %} <span class="font-normal text-gray-500">{{ r.parent_name }}</span>{% endif %}</th>
+              {% if need %}<td class="py-1.5 pr-3 whitespace-nowrap">{% if r.need %}<span class="inline-block h-3 w-3 rounded-sm mr-1 border border-black/10" style="background: {{ r.need.colour }}"></span>{{ r.need.value }} <span class="text-gray-500">#{{ r.need.rank }}</span>{% else %}<span class="text-gray-400">not ranked</span>{% endif %}</td>{% endif %}
+              {% for cell in r.cells %}
+              <td class="py-1 px-1 text-center">{% if cell %}<span class="inline-block w-full rounded px-1 py-1 text-[11px] font-medium leading-tight text-white" style="background: {{ cell.grade.colour|default:'#6b7280' }}" title="{{ cell.grade.label }}{% if cell.note %}: {{ cell.note }}{% endif %}">{{ cell.grade.short|default:cell.grade.label }}</span>{% else %}<span class="text-gray-300" aria-label="not answered">·</span>{% endif %}</td>
+              {% endfor %}
+              <td class="py-1.5 pl-2 text-center font-semibold tabular-nums {% if not r.ready %}text-red-700{% endif %}">{{ r.ready }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if need %}<p class="mt-3 text-xs text-gray-500" data-testid="aa-need-source">Places are in order of need: {{ need.ranking.value_label|default:need.title }}, ranked among {{ need.ranking.of }}. Source: {{ need.source }}{% if not present_mode %} <a class="underline" href="{{ need.url }}">Open the need map</a>{% endif %}</p>{% endif %}
+      </div>
+    </div>
+    {% else %}
+    <p class="mt-3 text-sm text-gray-600" data-testid="aa-empty">No organisation has said where it could work for this call yet. <a class="text-brand-indigo underline" href="{% url 'solicitations:area_answer_form' call.public_id %}">See the page they fill in</a></p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  {% if table.rows %}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "labs/_area_picker_scripts.html" %}
+  <script>
+    document.querySelectorAll('input[name="aa-shade"]').forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        var picker = window.AreaPicker && window.AreaPicker.maps.answers;
+        ['ready', 'need'].forEach(function (id) {
+          if (picker) picker.setLayerVisible(id, radio.value === id);
+          var legend = document.querySelector('[data-aa-legend="' + id + '"]');
+          if (legend) legend.hidden = radio.value !== id;
+        });
+      });
+    });
+  </script>
+  {% endif %}
+{% endblock javascript %}

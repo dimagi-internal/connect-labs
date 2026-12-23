@@ -82,6 +82,8 @@ class MapViewPage(_SignedIn, TemplateView):
         return super().get_context_data(
             view=view,
             panel=panel,
+            # The first switched-on layer that is a ranked list is written out beside the map.
+            ranked=next((layer for layer in panel if layer["visible"] and layer.get("ranking")), None),
             days=_days(self.request, panel),
             withheld=drawn["withheld"],
             picker=picker,

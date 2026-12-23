@@ -43,6 +43,12 @@ Choropleth bands come from `breaks` when given. Otherwise they are quantiles of 
 up to 5 bands, from one of the sequential palettes `orange`, `blue`, `purple` or `green`.
 The legend counts the areas in each band.
 
+**Ranked lists.** A choropleth with `ranked: true` is also written out beside the map, highest value
+first: rank, place, value, then up to six further `columns` filled from each area's `facts`, with the
+layer's `reasons` (why this figure, why this source) above and its source below. It is how a map of
+need states its ranking and its grounds. A call can show one to the organisations it asks where they
+could work (`docs/targeting-submissions.md`, "Asking for a call").
+
 An area's outline is resolved once, when the layer is saved (`service_areas.normalise`, one
 area at a time, so a region and a district inside it can sit in the same layer).
 

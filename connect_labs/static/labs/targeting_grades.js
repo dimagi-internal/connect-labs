@@ -50,6 +50,13 @@
     }));
   }
 
+  // How a place ranks on the call's map of need ("Need 82%: rank 3 of 74"), or '' when it is not ranked.
+  function needText(cfg, key) {
+    const n = ((cfg && cfg.need) || {})[key];
+    if (!n) return '';
+    return `Need ${n.value}: rank ${n.rank} of ${cfg.need_of}`;
+  }
+
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
     Object.entries(attrs || {}).forEach(([k, v]) => {
@@ -153,6 +160,20 @@
             ),
           );
         top.appendChild(name);
+        const need = needText(cfg, r.key);
+        if (need) {
+          const chip = el('span', {
+            class:
+              'inline-flex items-center gap-1.5 rounded border border-gray-200 px-2 py-1 text-xs text-gray-700',
+            'data-testid': 'tg-need',
+            title: cfg.need_label || '',
+          });
+          const dot = el('span', { class: 'inline-block w-3 h-3 rounded-sm' });
+          dot.style.background = cfg.need[r.key].colour;
+          chip.appendChild(dot);
+          chip.appendChild(el('span', {}, need));
+          top.appendChild(chip);
+        }
         const select = el('select', {
           class:
             'border border-gray-300 rounded-lg px-2 py-2 text-sm min-w-[12rem]',
@@ -282,5 +303,5 @@
     else boot();
   }
 
-  global.TargetingGrades = { areaKey, rows, payload, create, boot };
+  global.TargetingGrades = { areaKey, rows, payload, needText, create, boot };
 })(typeof window !== 'undefined' ? window : globalThis);

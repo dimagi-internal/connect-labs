@@ -61,7 +61,7 @@ def find_usable_link(raw) -> GeographyLink | None:
     if not raw or not isinstance(raw, str) or len(raw) > _tokens.MAX_TOKEN_LENGTH:
         return None
     digest = hash_token(raw)
-    link = GeographyLink.objects.filter(token_hash=digest).select_related("org", "solicitation").first()
+    link = GeographyLink.objects.filter(token_hash=digest).select_related("org", "solicitation", "answers").first()
     if link is None or not hmac.compare_digest(link.token_hash, digest) or not link.is_usable:
         return None
     return link
@@ -101,6 +101,12 @@ def links_for(*, org=None, solicitation=None):
 def _require_org(caller, org) -> None:
     if not access.can_manage_org(caller, org):
         raise PermissionDenied(f"Only members of {org.name} (or platform support) can set where it works.")
+
+
+def _require_asker(caller, org) -> None:
+    """Who may ask an organisation where it could work for a call: itself, support, or Dimagi staff."""
+    if not may_ask_many(caller):
+        _require_org(caller, org)
 
 
 def _require_call(caller, solicitation) -> None:
@@ -195,6 +201,8 @@ def issue_link(
     user=None,
     targeting_mode: bool = False,
     programme: str = "",
+    answers=None,
+    synthetic: bool = False,
     _for_directory: bool = False,
 ):
     """A new link and its raw token -- the only time the token exists.
@@ -203,12 +211,16 @@ def issue_link(
     ``solicitation`` for one that sets that call's area limits. ``targeting_mode``
     makes an org link ask for graded areas per programme (`targeting`) instead of a
     plain list; ``programme`` fixes the programme (blank: the person chooses).
+    ``answers`` is the call it asks for: what is saved is that call's answer, and the
+    page shows the call's need map. ``synthetic`` keeps what is saved simulated.
     """
     if (org is None) == (solicitation is None):
         raise ValidationError({"target": "name an organisation or a call, not both"})
     programme = (programme or "").strip().lower()
     if programme and not targeting_mode:
         raise ValidationError({"programme": "a programme is for a targeting link"})
+    if (answers is not None or synthetic) and not targeting_mode:
+        raise ValidationError({"targeting": "only a targeting link answers a call, or is simulated"})
     if targeting_mode and solicitation is not None:
         raise ValidationError({"targeting": "a targeting link is for an organisation, not a call's limits"})
     if programme and programme not in {p["key"] for p in targeting.vocabulary()["programmes"]}:
@@ -223,7 +235,9 @@ def issue_link(
             raise ValidationError({"solicitation": "this call has no owning organisation to issue a link for"})
         kind, target_org = KIND_CALL, solicitation.owner_org
     else:
-        if not _for_directory:
+        if answers is not None:
+            _require_asker(caller, org)
+        elif not _for_directory:
             _require_org(caller, org)
         kind, target_org = KIND_ORG, org
     raw = _tokens.new_token()
@@ -234,6 +248,8 @@ def issue_link(
         label=(label or "").strip()[:MAX_LABEL],
         targeting=bool(targeting_mode),
         programme=programme,
+        answers=answers,
+        synthetic=bool(synthetic),
         token_hash=hash_token(raw),
         token_hint=_tokens.hint(raw),
         expires_at=timezone.now() + timedelta(days=days),
@@ -287,7 +303,7 @@ def save_through_link(link: GeographyLink, raw, reach_raw=None, *, require_reach
 @transaction.atomic
 def save_targeting_through_link(link: GeographyLink, graded, *, programme: str, submitted_by_name: str = "", note=""):
     """Record a targeting submission through a targeting link. Returns it."""
-    link = GeographyLink.objects.select_for_update(of=("self",)).select_related("org").get(pk=link.pk)
+    link = GeographyLink.objects.select_for_update(of=("self",)).select_related("org", "answers").get(pk=link.pk)
     if not link.is_usable or not link.targeting:
         raise PermissionDenied("This link can no longer be used.")
     if link.programme and programme != link.programme:
@@ -301,8 +317,10 @@ def save_targeting_through_link(link: GeographyLink, graded, *, programme: str, 
         source=SOURCE_LINK,
         areas=graded,
         link=link,
+        solicitation=link.answers,
         submitted_by_name=submitted_by_name,
         note=note,
+        synthetic=link.synthetic,
         _checked=True,
     )
     now = timezone.now()
@@ -340,6 +358,8 @@ def serialize_link(link: GeographyLink) -> dict:
         "label": link.label,
         "targeting": link.targeting,
         "programme": link.programme,
+        "answers_solicitation_id": link.answers.public_id if link.answers_id else None,
+        "synthetic": link.synthetic,
         "token_hint": link.token_hint,
         "state": link.state,
         "created_at": link.created_at.isoformat(),

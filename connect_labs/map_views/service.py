@@ -131,6 +131,39 @@ def describe(view: MapView, user, *, geometry: bool = False) -> dict:
     }
 
 
+def need_layer(ref: str) -> dict | None:
+    """The need layer a call names (``"<map slug>:<layer id>"``), drawn and ranked, for the call's own pages.
+
+    Only a choropleth of admin areas that is neither internal nor on a private map: an organisation
+    answering a call sees it without a login. None when the reference is blank or no longer fits.
+    """
+    slug, _, layer_id = (ref or "").partition(":")
+    view = MapView.objects.filter(slug=slug).exclude(visibility=VISIBILITY_PRIVATE).first() if layer_id else None
+    layer = next((la for la in (view.layers or []) if la.get("id") == layer_id), None) if view else None
+    if not layer or layer.get("kind") != "areas" or layer.get("style") != "choropleth" or layer.get("internal"):
+        return None
+    drawn = layers_mod._render_areas(layer)
+    ranked = layers_mod.ranking(layer)
+    return {
+        "title": layer["title"],
+        "source": layer.get("source", ""),
+        "provenance": layer["provenance"],
+        "provenance_label": layers_mod.PROVENANCES[layer["provenance"]],
+        "legend": drawn["legend"],
+        "ranking": ranked,
+        "by_key": {r["key"]: r for r in ranked["rows"]},
+        "url": f"{reverse('map_views:view', args=[view.slug])}?layers={layer_id}",
+        "picker_layer": {
+            "id": "need",
+            "visible": True,
+            "opacity": layer.get("opacity", drawn["opacity_default"]),
+            "line": layer.get("line"),
+            "line_colour": layer.get("line_colour"),
+            "areas": drawn["areas"],
+        },
+    }
+
+
 def _caller(user):
     from connect_labs.solicitations.access import caller_for
 
