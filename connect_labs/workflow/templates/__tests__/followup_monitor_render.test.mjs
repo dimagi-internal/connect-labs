@@ -372,3 +372,71 @@ test('a live run reads the monitor JSON for its plan', () => {
   ]);
   assert.ok(text(out).includes('Reading the monitor'));
 });
+
+// A study with a batch issued (and maybe assigned) and no visit yet.
+function beforeFieldwork(assigned) {
+  const m = JSON.parse(JSON.stringify(MONITOR));
+  const fw = m.fieldwork;
+  fw.as_of = null;
+  fw.first_issue = '2026-11-22';
+  fw.enumerators = [];
+  fw.daily.forEach((d) => {
+    d.attempted = d.completed = d.cumulative_completed = 0;
+  });
+  fw.weekly.forEach((w) => {
+    w.attempted = w.completed = w.cumulative_completed = 0;
+  });
+  fw.map.points.forEach((p) => {
+    p.status = 'to_go';
+    p.visited = null;
+    if (!assigned) p.enumerator = '';
+  });
+  fw.distance.actual = [];
+  if (!assigned) fw.distance.planned = [];
+  return m;
+}
+
+function drawSaved(monitor) {
+  return load([]).WorkflowUI({
+    definition: { config: {} },
+    instance: { program_id: 10242, snapshot: { name: 'Before' } },
+    scope: {},
+    view: { isCompleted: true, state: { plan_id: 14001, monitor } },
+  });
+}
+
+test('before the first visit no planned day is read as a day of missed work', () => {
+  const t = text(drawSaved(beforeFieldwork(true)));
+  assert.ok(t.includes('No visits yet'));
+  assert.ok(t.includes('2 households issued on 22 Nov'));
+  assert.ok(t.includes('2 assigned to 1 enumerator'));
+  // The last planned day (24 Nov) is neither selected nor counted against.
+  assert.ok(!t.includes('24 Nov (Tue)'));
+  assert.ok(!t.includes('Done to date'));
+  assert.ok(!t.includes('Answers by group so far'));
+  // The plan, and who holds it, is what there is to read.
+  assert.ok(t.includes('Who visits which household'));
+  assert.ok(t.includes('sim-enumerator-4'));
+  assert.ok(t.includes('Walking distance per enumerator per day'));
+});
+
+test('an issued batch with no work plan says so and draws no empty tables', () => {
+  const t = text(drawSaved(beforeFieldwork(false)));
+  assert.ok(t.includes('None assigned to an enumerator yet'));
+  assert.ok(t.includes('Where the work stands'));
+  assert.ok(!t.includes('Interviews completed against the work plan'));
+  assert.ok(!t.includes('Walking distance per enumerator per day'));
+  assert.ok(!t.includes('Median min'));
+});
+
+test('an enumerator with work but no visits yet still has a row', () => {
+  const m = JSON.parse(JSON.stringify(MONITOR));
+  m.fieldwork.distance.planned.push(
+    Object.assign({}, m.fieldwork.distance.planned[0], {
+      enumerator: 'zainab',
+    }),
+  );
+  const t = text(drawSaved(m));
+  assert.ok(t.includes('zainab'));
+  assert.ok(t.includes('24 Nov (Tue)'));
+});

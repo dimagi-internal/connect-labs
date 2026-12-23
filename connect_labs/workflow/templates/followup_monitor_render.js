@@ -182,6 +182,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
     color: SUB,
     fontWeight: 600,
     fontSize: '0.72rem',
+    overflowWrap: 'normal',
   });
   var headFirst = Object.assign({}, head, { textAlign: 'left' });
   var scroll = { overflowX: 'auto', maxWidth: '100%' };
@@ -370,8 +371,11 @@ function WorkflowUI({ definition, instance, scope, view }) {
         break;
       }
     }
-    if (selIndex < 0) selIndex = series.length - 1;
+    // No visits yet: leave no day selected. The last PLANNED day would read as a team
+    // that is behind before it has started.
+    if (selIndex < 0 && fw.as_of) selIndex = series.length - 1;
   }
+  var beforeFieldwork = !fw.as_of;
   var cur = series[selIndex] || {};
   var curTo = period === 'day' ? cur.date : cur.to;
 
@@ -466,7 +470,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
     var asOf = fw.as_of || '';
     var vals = series.map(function (r) {
       var start = period === 'day' ? r.date : r.from;
-      if (asOf && start > asOf) return null;
+      if (!asOf || start > asOf) return null;
       return cumulative ? r.cumulative_completed : drillCheck.get(r);
     });
     var plan = series.map(function (r) {
@@ -694,6 +698,48 @@ function WorkflowUI({ definition, instance, scope, view }) {
     </section>
   );
 
+  // ── before the first visit: what is issued, who has it, and when it is planned ──
+  var plannedDays = (fw.distance && fw.distance.planned) || [];
+  var issuedPoints = (fw.map && fw.map.points) || [];
+  var assignedCount = issuedPoints.filter(function (p) {
+    return p.enumerator;
+  }).length;
+  var plannedWho = [];
+  var plannedDates = [];
+  plannedDays.forEach(function (d) {
+    if (plannedWho.indexOf(d.enumerator) < 0) plannedWho.push(d.enumerator);
+    if (plannedDates.indexOf(d.date) < 0) plannedDates.push(d.date);
+  });
+  plannedWho.sort();
+  plannedDates.sort();
+  var readyBlock = (
+    <section aria-label="Before fieldwork" style={card}>
+      <h2 style={h2}>No visits yet</h2>
+      <div style={{ marginTop: '0.3rem', fontSize: '0.9rem' }}>
+        {issuedPoints.length}
+        {' households issued' +
+          (fw.first_issue ? ' on ' + dayLabel(fw.first_issue) : '') +
+          '. '}
+        {assignedCount
+          ? assignedCount +
+            ' assigned to ' +
+            plannedWho.length +
+            (plannedWho.length === 1 ? ' enumerator' : ' enumerators') +
+            (plannedDates.length
+              ? ', with visits planned from ' +
+                dayLabel(plannedDates[0]) +
+                ' to ' +
+                dayLabel(plannedDates[plannedDates.length - 1]) +
+                '.'
+              : '.')
+          : 'None assigned to an enumerator yet, so there is no work plan.'}
+      </div>
+      <div style={small}>
+        The daily checks, back checks and answers appear with the first visit.
+      </div>
+    </section>
+  );
+
   // ── the checks for the selected period, each opening its trend ────────────
   var checks = (
     <section aria-label="Checks" style={card}>
@@ -768,9 +814,31 @@ function WorkflowUI({ definition, instance, scope, view }) {
 
   // ── map: every household, by where it stands ─────────────────────────────
   var points = (fw.map && fw.map.points) || [];
-  var enumNames = (fw.enumerators || []).map(function (e) {
+  // Everyone with visits, then everyone in the work plan who has none yet.
+  var enumRows = (fw.enumerators || []).slice();
+  plannedWho.forEach(function (name) {
+    var known = enumRows.some(function (e) {
+      return e.enumerator === name;
+    });
+    if (!known) enumRows.push({ enumerator: name, attempted: 0, flags: [] });
+  });
+  enumRows.sort(function (a, b) {
+    return a.enumerator < b.enumerator
+      ? -1
+      : a.enumerator > b.enumerator
+        ? 1
+        : 0;
+  });
+  var enumNames = enumRows.map(function (e) {
     return e.enumerator;
   });
+  var assignedTo = {};
+  points.forEach(function (p) {
+    if (p.enumerator)
+      assignedTo[p.enumerator] = (assignedTo[p.enumerator] || 0) + 1;
+  });
+  // Before fieldwork every household is "to go", so the map shows who has which instead.
+  var colourByEnum = beforeFieldwork && assignedCount > 0;
   function enumColor(name) {
     var i = enumNames.indexOf(name);
     return ENUM_COLORS[(i < 0 ? 0 : i) % ENUM_COLORS.length];
@@ -779,6 +847,66 @@ function WorkflowUI({ definition, instance, scope, view }) {
   function statusAt(p) {
     if (!curTo || !p.visited || p.visited <= curTo) return p.status;
     return 'to_go';
+  }
+  function wardPolys(f) {
+    return f.geometry.type === 'Polygon'
+      ? [f.geometry.coordinates]
+      : f.geometry.coordinates;
+  }
+  function insideRing(x, y, ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      if (
+        ring[i][1] > y !== ring[j][1] > y &&
+        x <
+          ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) /
+            (ring[j][1] - ring[i][1]) +
+            ring[i][0]
+      )
+        inside = !inside;
+    }
+    return inside;
+  }
+  // Where a ward's name goes: the emptiest spot inside it, clear of its boundary and
+  // of the households. Everything here is in the drawing's own units.
+  function labelSpot(rings, dots, W, H, half) {
+    var best = null;
+    var clear = -1;
+    for (var gx = half + 6; gx <= W - half - 6; gx += 18) {
+      for (var gy = 20; gy <= H - 14; gy += 14) {
+        var least = 1e9;
+        // The text is wide: its two ends and its middle must all be inside and clear.
+        for (var e = -1; e <= 1 && least > clear; e++) {
+          var tx = gx + e * half;
+          var inWard = rings.some(function (g) {
+            return insideRing(tx, gy, g);
+          });
+          if (!inWard) {
+            least = -1;
+            break;
+          }
+          for (var a = 0; a < rings.length; a++) {
+            for (var b = 0; b < rings[a].length; b++) {
+              least = Math.min(
+                least,
+                Math.hypot(rings[a][b][0] - tx, rings[a][b][1] - gy),
+              );
+            }
+          }
+          for (var c = 0; c < dots.length; c++) {
+            least = Math.min(
+              least,
+              Math.hypot(dots[c][0] - tx, dots[c][1] - gy),
+            );
+          }
+        }
+        if (least > clear) {
+          clear = least;
+          best = [gx, gy];
+        }
+      }
+    }
+    return best;
   }
   function mapSvg() {
     var wards = (m.map_wards && m.map_wards.features) || [];
@@ -795,17 +923,23 @@ function WorkflowUI({ definition, instance, scope, view }) {
     points.forEach(function (p) {
       grow(p.lon, p.lat);
     });
-    if (!points.length) {
-      wards.forEach(function (f) {
-        (f.geometry.type === 'Polygon'
-          ? [f.geometry.coordinates]
-          : f.geometry.coordinates
-        ).forEach(function (poly) {
-          poly[0].forEach(function (c) {
-            grow(c[0], c[1]);
-          });
+    // The view is the households plus the wards around them, but a ward much larger than
+    // the sample may add at most a third of the sample's span on each side.
+    var box = [minX, maxX, minY, maxY];
+    wards.forEach(function (f) {
+      wardPolys(f).forEach(function (poly) {
+        poly[0].forEach(function (c) {
+          grow(c[0], c[1]);
         });
       });
+    });
+    if (points.length) {
+      var roomX = (box[1] - box[0]) / 3;
+      var roomY = (box[3] - box[2]) / 3;
+      minX = Math.max(minX, box[0] - roomX);
+      maxX = Math.min(maxX, box[1] + roomX);
+      minY = Math.max(minY, box[2] - roomY);
+      maxY = Math.min(maxY, box[3] + roomY);
     }
     if (minX > maxX) return <div style={small}>Nothing to map yet.</div>;
     var padX = (maxX - minX) * 0.06 + 0.002;
@@ -907,7 +1041,13 @@ function WorkflowUI({ definition, instance, scope, view }) {
               cx={px(p.lon)}
               cy={py(p.lat)}
               r={dim ? 2.5 : 4.2}
-              fill={STATUS[stNow] ? STATUS[stNow].color : '#cbd5e1'}
+              fill={
+                colourByEnum && p.enumerator
+                  ? enumColor(p.enumerator)
+                  : STATUS[stNow]
+                    ? STATUS[stNow].color
+                    : '#cbd5e1'
+              }
               stroke={selEnum && !dim ? enumColor(p.enumerator) : '#ffffff'}
               strokeWidth={selEnum && !dim ? 1.6 : 0.8}
               opacity={dim ? 0.35 : 1}
@@ -923,23 +1063,39 @@ function WorkflowUI({ definition, instance, scope, view }) {
           );
         })}
         {wards.map(function (f, i) {
-          var c =
-            f.geometry.type === 'Polygon'
-              ? f.geometry.coordinates[0][0]
-              : f.geometry.coordinates[0][0][0];
+          var name =
+            f.properties.ward +
+            (f.properties.arm === 'intervention'
+              ? ' (intervention)'
+              : ' (comparison)');
+          var at = labelSpot(
+            wardPolys(f).map(function (poly) {
+              return poly[0].map(function (c) {
+                return [px(c[0]), py(c[1])];
+              });
+            }),
+            points.map(function (p) {
+              return [px(p.lon), py(p.lat)];
+            }),
+            W,
+            H,
+            name.length * 3.4,
+          );
+          var first0 = wardPolys(f)[0][0][0];
           return (
             <text
               key={'l' + i}
-              x={Math.max(4, Math.min(W - 120, px(c[0])))}
-              y={Math.max(14, Math.min(H - 4, py(c[1])))}
+              x={at ? at[0] : Math.max(90, Math.min(W - 90, px(first0[0])))}
+              y={at ? at[1] : Math.max(14, Math.min(H - 6, py(first0[1])))}
+              textAnchor="middle"
               fontSize="12"
               fontWeight="700"
+              stroke="#ffffff"
+              strokeWidth="3"
+              paintOrder="stroke"
               fill={f.properties.arm === 'intervention' ? INDIGO : AMBER}
             >
-              {f.properties.ward +
-                (f.properties.arm === 'intervention'
-                  ? ' (intervention)'
-                  : ' (comparison)')}
+              {name}
             </text>
           );
         })}
@@ -963,32 +1119,36 @@ function WorkflowUI({ definition, instance, scope, view }) {
         }}
       >
         <h2 style={h2}>
-          Where the work stands{curTo ? ', ' + dayLabel(curTo) : ''}
+          {colourByEnum
+            ? 'Who visits which household'
+            : 'Where the work stands' + (curTo ? ', ' + dayLabel(curTo) : '')}
         </h2>
-        <label style={small}>
-          Enumerator{' '}
-          <select
-            value={selEnum}
-            onChange={function (e) {
-              setSelEnum(e.target.value);
-            }}
-            style={{
-              fontSize: '0.8rem',
-              border: '1px solid #e5e7eb',
-              borderRadius: '0.4rem',
-              padding: '0.15rem 0.3rem',
-            }}
-          >
-            <option value="">Everyone</option>
-            {enumNames.map(function (n2) {
-              return (
-                <option key={n2} value={n2}>
-                  {n2}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+        {enumNames.length ? (
+          <label style={small}>
+            Enumerator{' '}
+            <select
+              value={selEnum}
+              onChange={function (e) {
+                setSelEnum(e.target.value);
+              }}
+              style={{
+                fontSize: '0.8rem',
+                border: '1px solid #e5e7eb',
+                borderRadius: '0.4rem',
+                padding: '0.15rem 0.3rem',
+              }}
+            >
+              <option value="">Everyone</option>
+              {enumNames.map(function (n2) {
+                return (
+                  <option key={n2} value={n2}>
+                    {n2}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        ) : null}
       </div>
       <div
         style={{
@@ -999,21 +1159,38 @@ function WorkflowUI({ definition, instance, scope, view }) {
           fontSize: '0.78rem',
         }}
       >
-        {Object.keys(STATUS).map(function (k3) {
+        {(colourByEnum
+          ? enumNames.map(function (n3) {
+              return {
+                key: n3,
+                color: enumColor(n3),
+                label: n3,
+                count: assignedTo[n3] || 0,
+              };
+            })
+          : Object.keys(STATUS).map(function (k3) {
+              return {
+                key: k3,
+                color: STATUS[k3].color,
+                label: STATUS[k3].label,
+                count: counts[k3] || 0,
+              };
+            })
+        ).map(function (row) {
           return (
-            <span key={k3} style={{ whiteSpace: 'nowrap' }}>
+            <span key={row.key} style={{ whiteSpace: 'nowrap' }}>
               <span
                 style={{
                   display: 'inline-block',
                   width: '0.7rem',
                   height: '0.7rem',
                   borderRadius: '999px',
-                  background: STATUS[k3].color,
+                  background: row.color,
                   marginRight: '0.3rem',
                   verticalAlign: 'middle',
                 }}
               />
-              {STATUS[k3].label} <b>{counts[k3] || 0}</b>
+              {row.label} <b>{row.count}</b>
             </span>
           );
         })}
@@ -1024,7 +1201,9 @@ function WorkflowUI({ definition, instance, scope, view }) {
           ? 'Lines: ' +
             selEnum +
             "'s planned route for each field day to date. "
-          : 'Pick an enumerator to see their households and planned routes. '}
+          : enumNames.length
+            ? 'Pick an enumerator to see their households and planned routes. '
+            : ''}
         Intervention ward outlined in indigo, comparison ward in amber.
       </div>
     </section>
@@ -1347,6 +1526,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
           <thead>
             <tr>
               <th style={headFirst}>Enumerator</th>
+              <th style={head}>Assigned</th>
               <th style={head}>Attempted</th>
               <th style={head}>Per day</th>
               <th style={head}>Median min</th>
@@ -1359,7 +1539,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
             </tr>
           </thead>
           <tbody>
-            {(fw.enumerators || []).map(function (e) {
+            {enumRows.map(function (e) {
               var on = selEnum === e.enumerator;
               return (
                 <tr
@@ -1385,6 +1565,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
                     />
                     {e.enumerator}
                   </td>
+                  <td style={cell}>{assignedTo[e.enumerator] || 0}</td>
                   <td style={cell}>{e.attempted}</td>
                   <td style={cell}>{num(e.per_day, 1)}</td>
                   <td
@@ -1440,7 +1621,11 @@ function WorkflowUI({ definition, instance, scope, view }) {
                       : '—'}
                   </td>
                   <td style={Object.assign({}, first, { fontSize: '0.72rem' })}>
-                    {e.flags.length ? e.flags.join('; ') : chip('ok', 'None')}
+                    {e.flags.length
+                      ? e.flags.join('; ')
+                      : e.attempted
+                        ? chip('ok', 'None')
+                        : '—'}
                   </td>
                 </tr>
               );
@@ -1778,18 +1963,19 @@ function WorkflowUI({ definition, instance, scope, view }) {
     <div style={wrap} data-followup-monitor={completed ? 'saved' : 'live'}>
       {header}
       {connectBox}
-      {hero}
-      {checks}
+      {beforeFieldwork ? readyBlock : null}
+      {plannedDays.length || !beforeFieldwork ? hero : null}
+      {beforeFieldwork ? null : checks}
       {mapBlock}
       {actionsBlock}
       {groupsBlock}
-      {enumBlock}
-      {distanceBlock}
-      {backcheckBlock}
-      {qualityBlock}
-      {lqasBlock}
-      {estimatesBlock}
-      {analysisBlock}
+      {enumRows.length ? enumBlock : null}
+      {plannedDays.length ? distanceBlock : null}
+      {beforeFieldwork ? null : backcheckBlock}
+      {beforeFieldwork ? null : qualityBlock}
+      {beforeFieldwork ? null : lqasBlock}
+      {beforeFieldwork ? null : estimatesBlock}
+      {beforeFieldwork ? null : analysisBlock}
     </div>
   );
 
