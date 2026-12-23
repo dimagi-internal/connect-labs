@@ -40,7 +40,7 @@ python manage.py runserver
 | `audit/`         | Quality assurance review of FLW visits             | [README](connect_labs/audit/README.md)           |
 | `tasks/`         | Task management for FLW follow-ups                 | [README](connect_labs/tasks/README.md)           |
 | `workflow/`      | Configurable workflow engine with React UIs        | [README](connect_labs/workflow/README.md)        |
-| `ai/`            | AI agent integration via pydantic-ai               | [README](connect_labs/ai/README.md)              |
+| `ai/`            | Every direct AI call labs makes                    | [README](connect_labs/ai/README.md)              |
 | `solicitations/` | RFP management scoped by program                   | `data_access.py`, `api_views.py`, `mcp_tools.py` |
 
 ## Documentation Map

@@ -25,7 +25,7 @@ Workflows are defined as JSON definitions with associated React component code (
 | `workflow_definition`   | `WorkflowDefinitionRecord`  | Name, statuses, config, template_type, pipeline_sources |
 | `workflow_render_code`  | `WorkflowRenderCodeRecord`  | React component JSX (linked to definition)              |
 | `workflow_run`          | `WorkflowRunRecord`         | Execution instance with state, period, status           |
-| `workflow_chat_history` | `WorkflowChatHistoryRecord` | AI conversation messages                                |
+| `workflow_chat_history` | `WorkflowChatHistoryRecord` | Old AI conversations; only deleted, never written       |
 
 **Pipeline records** (experiment=`"pipeline"`):
 

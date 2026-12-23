@@ -19,9 +19,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Literal
 
-from django.conf import settings
+from pydantic import BaseModel, Field
 
+from connect_labs.ai import calls
 from connect_labs.audit_reviews.models import CallNote, CallNoteItem
 from connect_labs.audit_reviews.service import Refused
 
@@ -33,7 +35,6 @@ GOOGLE_DOC = "application/vnd.google-apps.document"
 MAX_DOC_CHARS = 60_000
 MAX_DRAFT_CHARS = 1_500
 MAX_OTHER_TOPICS = 10
-MODEL = getattr(settings, "AUDIT_REVIEWS_NOTES_MODEL", "claude-sonnet-4-6")
 DRAFT_STATUSES = {CallNoteItem.DISCUSSED, CallNoteItem.NOT_COVERED}
 
 
@@ -116,37 +117,21 @@ def _agenda(note: CallNote) -> list[dict]:
     return out
 
 
-TOOL = {
-    "name": "record_call_outcomes",
-    "description": "Record, for each agenda point, whether the call's notes show it was discussed and what was said.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "points": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {"type": "integer", "description": "The agenda point's id."},
-                        "status": {"type": "string", "enum": ["discussed", "not_covered"]},
-                        "outcome": {
-                            "type": "string",
-                            "description": "What was said or agreed about this point, in one to three plain "
-                            "sentences. Empty when not covered.",
-                        },
-                    },
-                    "required": ["id", "status", "outcome"],
-                },
-            },
-            "other_topics": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Short names (a few words each) of topics discussed that match no agenda point.",
-            },
-        },
-        "required": ["points", "other_topics"],
-    },
-}
+class PointDraft(BaseModel):
+    id: int = Field(description="The agenda point's id.")
+    status: Literal["discussed", "not_covered"]
+    outcome: str = Field(
+        description="What was said or agreed about this point, in one to three plain sentences. "
+        "Empty when not covered."
+    )
+
+
+class CallDrafts(BaseModel):
+    points: list[PointDraft]
+    other_topics: list[str] = Field(
+        description="Short names (a few words each) of topics discussed that match no agenda point."
+    )
+
 
 INSTRUCTIONS = """You help Dimagi staff record a call they held with an LLO (a local partner organisation \
 that employs frontline workers, FLWs) about performance issues in a Kangaroo Care program.
@@ -155,33 +140,16 @@ You get the call's agenda (points staff meant to raise, each with an id and who 
 meeting notes Google Gemini took. For EVERY agenda point, say whether the notes show it was discussed, \
 and if so what was said or agreed, in one to three plain sentences. Only use what the notes say: do not \
 guess, and say "not_covered" when the notes do not mention the point. Name people only as the notes do. \
-Then list short names of other topics discussed that match no agenda point. Record the result with the \
-record_call_outcomes tool."""
+Then list short names of other topics discussed that match no agenda point."""
 
 
 def _ask_model(agenda: list[dict], doc_name: str, text: str) -> dict:
-    from connect_labs.ai import claude
-
-    client = claude.client()
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        system=INSTRUCTIONS,
-        tools=[TOOL],
-        tool_choice={"type": "tool", "name": TOOL["name"]},
-        messages=[
-            {
-                "role": "user",
-                "content": "Agenda (JSON):\n"
-                + json.dumps(agenda, ensure_ascii=False)
-                + f"\n\nGemini notes ({doc_name or 'untitled'}):\n<notes>\n{text}\n</notes>",
-            }
-        ],
+    prompt = (
+        "Agenda (JSON):\n"
+        + json.dumps(agenda, ensure_ascii=False)
+        + f"\n\nGemini notes ({doc_name or 'untitled'}):\n<notes>\n{text}\n</notes>"
     )
-    for block in response.content:
-        if getattr(block, "type", None) == "tool_use":
-            return block.input if isinstance(block.input, dict) else {}
-    return {}
+    return calls.run("call_notes", prompt, output=CallDrafts, instructions=INSTRUCTIONS).model_dump()
 
 
 def draft_outcomes(note: CallNote) -> dict:

@@ -4401,80 +4401,6 @@ def create_example_workflow(request):
     return create_workflow_from_template_view(request)
 
 
-@login_required
-@require_GET
-def get_chat_history_api(request, definition_id):
-    """API endpoint to get chat history for a workflow definition."""
-    try:
-        data_access = WorkflowDataAccess(request=request)
-        messages = data_access.get_chat_messages(definition_id)
-
-        return JsonResponse(
-            {
-                "success": True,
-                "definition_id": definition_id,
-                "messages": messages,
-            }
-        )
-
-    except Exception:
-        logger.exception("Failed to get chat history for definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
-
-
-@login_required
-@require_POST
-def clear_chat_history_api(request, definition_id):
-    """API endpoint to clear chat history for a workflow definition."""
-    try:
-        data_access = WorkflowDataAccess(request=request)
-        cleared = data_access.clear_chat_history(definition_id)
-
-        return JsonResponse(
-            {
-                "success": True,
-                "definition_id": definition_id,
-                "cleared": cleared,
-            }
-        )
-
-    except Exception:
-        logger.exception("Failed to clear chat history for definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
-
-
-@login_required
-@require_POST
-def add_chat_message_api(request, definition_id):
-    """API endpoint to add a message to chat history."""
-    try:
-        data = json.loads(request.body)
-        role = data.get("role")
-        content = data.get("content")
-
-        if not role or not content:
-            return JsonResponse({"error": "role and content are required"}, status=400)
-
-        if role not in ("user", "assistant"):
-            return JsonResponse({"error": "role must be 'user' or 'assistant'"}, status=400)
-
-        data_access = WorkflowDataAccess(request=request)
-        data_access.add_chat_message(definition_id, role, content)
-
-        return JsonResponse(
-            {
-                "success": True,
-                "definition_id": definition_id,
-            }
-        )
-
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    except Exception:
-        logger.exception("Failed to add chat message for definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
-
-
 def _page_write_refused(request, definition):
     """A 403 if `definition` is a page the viewer may not edit, else None.
 
@@ -5979,8 +5905,6 @@ class PipelineEditView(LoginRequiredMixin, TemplateView):
                     "updateSchema": f"/labs/workflow/api/pipeline/{definition_id}/schema/",
                     "preview": f"/labs/workflow/api/pipeline/{definition_id}/preview/",
                     "sqlPreview": f"/labs/workflow/api/pipeline/{definition_id}/sql/",
-                    "chatHistory": f"/labs/workflow/api/pipeline/{definition_id}/chat/history/",
-                    "chatClear": f"/labs/workflow/api/pipeline/{definition_id}/chat/clear/",
                 },
             }
 
@@ -6250,54 +6174,6 @@ def get_pipeline_sql_preview_api(request, definition_id):
 
     except Exception:
         logger.exception("Failed to generate SQL preview for pipeline %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
-
-
-@login_required
-@require_GET
-def get_pipeline_chat_history_api(request, definition_id):
-    """API endpoint to get chat history for a pipeline."""
-    from connect_labs.workflow.data_access import PipelineDataAccess
-
-    try:
-        data_access = PipelineDataAccess(request=request)
-        messages = data_access.get_chat_history(definition_id)
-        data_access.close()
-
-        return JsonResponse(
-            {
-                "success": True,
-                "definition_id": definition_id,
-                "messages": messages,
-            }
-        )
-
-    except Exception:
-        logger.exception("Failed to get pipeline chat history %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
-
-
-@login_required
-@require_POST
-def clear_pipeline_chat_history_api(request, definition_id):
-    """API endpoint to clear chat history for a pipeline."""
-    from connect_labs.workflow.data_access import PipelineDataAccess
-
-    try:
-        data_access = PipelineDataAccess(request=request)
-        data_access.clear_chat_history(definition_id)
-        data_access.close()
-
-        return JsonResponse(
-            {
-                "success": True,
-                "definition_id": definition_id,
-                "cleared": True,
-            }
-        )
-
-    except Exception:
-        logger.exception("Failed to clear pipeline chat history %s", definition_id)
         return JsonResponse({"error": "An internal error occurred"}, status=500)
 
 

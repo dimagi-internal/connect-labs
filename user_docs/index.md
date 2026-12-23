@@ -41,7 +41,7 @@ graph LR
 | [Shared Report Templates](shared-report-templates.md) | Keep many per-opportunity reports in step from one template, one set of pipelines and one registry |
 | [Cross-Programme Reports](cross-program-rollups.md) | Roll opportunities from different Connect programmes up into one report |
 | [Weekly Trends and Saved Runs](weekly-trends-and-snapshots.md) | How trend lines come from saved runs, and how to build and repair the history |
-| [AI Features](ai-features.md)         | AI assistants embedded throughout Labs for editing, reviewing, and analysis   |
+| [AI Features](ai-features.md)         | Where Labs uses AI to review, draft and analyse, and what it is sent          |
 | [Embedding Labs in Other Systems](embedding-labs.md) | Show labs reports inside Connect (and later other systems), as the person viewing, with no second sign-in |
 
 **Engineers on other systems:** the [For Developers](developers/index.md) section has technical integration guides.

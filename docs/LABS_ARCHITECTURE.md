@@ -172,8 +172,8 @@ What data do you need?
 ├── CommCare HQ case data
 │   └── CommCare HQ OAuth + Case API v2 (see coverage/ app)
 │
-├── AI agent integration
-│   └── Add agent in ai/agents/, register tools, use AIStreamView for SSE
+├── An AI answer to one question
+│   └── Add a Use to ai/calls.py and call calls.run (an assistant is a canopy agent instead)
 │
 ├── Something an agent should be able to do
 │   └── An MCP tool in mcp/tools/ (or the app's mcp_tools.py), registered via tool_registry

@@ -1,71 +1,51 @@
 # AI App
 
-AI agent integration using pydantic-ai with SSE streaming. Agents modify workflow definitions, pipeline schemas, render code, and solicitations via tool functions.
-
-Unlike other labs apps, the AI app has **no data_access.py** — agents call into other apps' DataAccess classes via tool functions.
-
-## Key Files
-
-| File                           | Purpose                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| `views.py`                     | `AIStreamView` — single POST endpoint for all agent types, SSE streaming |
-| `agents/workflow_agent.py`     | Edits workflow definitions, render code, pipeline schemas via tools      |
-| `agents/pipeline_agent.py`     | Edits standalone pipeline schemas and visualizations                     |
-| `agents/solicitation_agent.py` | Queries solicitations (read-only, uses GPT-4o-mini)                      |
-| `claude.py`                    | The Claude API key in force; every Claude call in labs goes through it   |
-| `types.py`                     | `UserDependencies` dataclass — shared context for all agents             |
-| `session_store.py`             | Redis-backed message history (optional, 7-day TTL)                       |
-| `urls.py`                      | Single route: `POST /ai/stream/`                                         |
-
-## Architecture
-
-**Single endpoint:** `POST /ai/stream/` receives `{agent_type, prompt, definition, schema, ...}` and returns SSE events:
-
-- `delta` — streaming text tokens
-- `complete` — final event with updated definitions, schemas, render code
-
-**Agent pattern (pydantic-ai):**
+Every direct AI call labs makes. A direct call is one question and one answer: no tools, no conversation.
+Assistants that act for a person are canopy agents (`docs/canopy-agent-panel.md`), not part of this app.
 
 ```python
-agent = Agent(claude.model("anthropic:claude-sonnet-..."), deps_type=AgentDeps)  # call claude.model() outside the event loop
+from connect_labs.ai import calls
 
-@agent.tool
-async def update_definition(ctx: RunContext[AgentDeps], definition: dict) -> str:
-    ctx.deps.pending_definition = definition  # Modify shared state
-    return "Updated definition"
+calls.run("criteria", prompt)                      # -> str
+calls.run("area_choice", text, output=AreaChoice)  # -> an AreaChoice (a pydantic model)
+calls.run("ors_pack_check", rules, image=jpeg)     # -> str
+calls.stream("fund_report", prompt)                # -> pieces of text as they arrive
 ```
 
-Tools mutate a `deps` dataclass during streaming. The view collects pending changes from deps after the agent finishes and returns them in the `complete` event.
+Nothing outside this app imports `anthropic`, `openai` or `pydantic_ai`; `tests/test_claude.py` checks it.
 
-## Agents
+| File         | Purpose                                                                                |
+| ------------ | -------------------------------------------------------------------------------------- |
+| `calls.py`   | `USES` (every call, what it sends, its limits), who can answer it, `run` and `stream`  |
+| `claude.py`  | The two Claude clients: labs' own API key, and canopy                                  |
+| `checks.py`  | Tries each call with an invented question of the same kind                             |
+| `prompts.py` | Instructions for the two streamed answers                                              |
+| `views.py`   | `POST /ai/stream/` `{agent, prompt}`: application feedback and the fund report, as SSE |
+| `tasks.py`   | `check_ai_calls`, every six hours: an error in the log names each call that fails      |
 
-**Workflow Agent** (`workflow_agent.py`):
+## Who answers a call
 
-- Tools: `update_definition`, `update_render_code`, `add_pipeline_source`, `remove_pipeline_source`, `update_pipeline_schema`
-- Models: Claude Sonnet/Opus
-- Context-aware: tracks active tab (workflow vs pipeline)
+Staff choose per call at **Labs Admin › AI calls** (`/labs/admin/ai-calls/`, table `AICallChoice`):
 
-**Pipeline Agent** (`pipeline_agent.py`):
+- **Claude through canopy**, on canopy's Claude subscriptions. The default.
+- **Claude on labs' API key**, set at Labs Admin › Claude API key. Billed per token.
+- **OpenAI**, offered only where `OPENAI_API_KEY` is set.
 
-- Tools: `update_schema`, `update_render_code`
-- Models: Claude Sonnet/Opus
-- Understands pipeline schema structure (fields, aggregations, grouping_key, terminal_stage)
+A choice is read on every call, so it is in force at once. Nothing falls back from one to another by itself.
 
-**Solicitation Agent** (`solicitation_agent.py`):
+**Keep personal data and real field photos off canopy.** It does not check what labs sends, and its calls run on a
+subscription's data terms, not the API key's. A call that can carry them has `personal=True`, which makes the API key its
+default: today the ORS pack check (field photos) and the call notes import (notes that can name workers).
 
-- Tools: `list_solicitations`, `get_program_details`, `list_programs`, `list_organizations`, `list_opportunities`
-- Model: GPT-4o-mini
-- Read-only (no create/update tools yet)
+## Adding a call
 
-## Cross-App Connections
+1. Add a `Use` to `USES`: what it sends in plain words, `max_tokens`, its `kind`, and `personal=True` if it can carry
+   personal data.
+2. Call `calls.run` or `calls.stream` with its key, from synchronous code.
 
-- **Depends on:** `workflow/` (WorkflowDataAccess, PipelineDataAccess for saving chat history), `solicitations/` (SolicitationsDataAccess)
-- **Used by:** Called from workflow editor and pipeline editor UIs
+It is then on the admin page, in the checks and in the log (`ai call: <use> via <route:model>: ok in 2.10s, …`; never
+what was said).
 
 ## Testing
 
-```bash
-pytest connect_labs/ai/
-```
-
-Mock pydantic-ai agents and DataAccess classes.
+`pytest connect_labs/ai/`. Elsewhere, stub `calls.run`.

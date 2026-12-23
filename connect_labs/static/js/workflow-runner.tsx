@@ -33,7 +33,6 @@ import {
   ActionDialog,
   type ActionRequest,
 } from '@/components/workflow/ActionDialog';
-import { AIChat } from '@/components/AIChat';
 import { DEFAULT_RENDER_CODE } from '@/components/workflow/defaultRenderCode';
 import { createActionHandlers } from '@/components/workflow/actionHandlers';
 import type {
@@ -72,7 +71,6 @@ import type {
   PipelineRowsQueryResult,
 } from '@/components/workflow/types';
 import {
-  MessageCircle,
   Code,
   Save,
   RotateCcw,
@@ -271,7 +269,6 @@ function WorkflowRunner({
   const cancelPipelineLoad = React.useRef<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [isCodeEditorOpen, setIsCodeEditorOpen] = useState(false);
   const [editingCode, setEditingCode] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -844,22 +841,6 @@ function WorkflowRunner({
     },
     [initialData.apiEndpoints.updateState, csrfToken, isEditMode],
   );
-
-  // Handle workflow definition update from AI
-  const handleWorkflowUpdate = useCallback(
-    (newDefinition: Record<string, unknown>) => {
-      console.log('Workflow definition updated by AI:', newDefinition);
-      setDefinition(newDefinition as typeof definition);
-    },
-    [],
-  );
-
-  // Handle render code update from AI
-  const handleRenderCodeUpdate = useCallback((newRenderCode: string) => {
-    console.log('Render code updated by AI');
-    setRenderCode(newRenderCode);
-    setRenderError(null);
-  }, []);
 
   // Handle render errors
   const handleRenderError = useCallback((errorMsg: string) => {
@@ -1563,11 +1544,7 @@ function WorkflowRunner({
         />
       )}
       {/* Main Content */}
-      <div
-        className={`flex-1 min-w-0 transition-all duration-300 ${
-          isChatOpen ? 'mr-96' : ''
-        }`}
-      >
+      <div className="flex-1 min-w-0">
         {/* Tab Bar - Only show in edit mode when pipelines exist */}
         {isEditMode &&
           definition.pipeline_sources &&
@@ -2069,8 +2046,6 @@ function WorkflowRunner({
                   updateSchema: `/labs/workflow/api/pipeline/${selectedPipelineId}/schema/`,
                   preview: `/labs/workflow/api/pipeline/${selectedPipelineId}/preview/`,
                   sqlPreview: `/labs/workflow/api/pipeline/${selectedPipelineId}/sql/`,
-                  chatHistory: `/labs/workflow/api/pipeline/${selectedPipelineId}/chat/history/`,
-                  chatClear: `/labs/workflow/api/pipeline/${selectedPipelineId}/chat/clear/`,
                 }}
               />
             </div>
@@ -2088,88 +2063,6 @@ function WorkflowRunner({
           </div>
         )}
       </div>
-
-      {/* Chat Toggle Button - Only show in edit mode */}
-      {isEditMode && !isChatOpen && (
-        <button
-          onClick={() => setIsChatOpen(true)}
-          className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 rounded-full shadow-lg transition-all duration-300 bg-blue-600 hover:bg-blue-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          title="Edit workflow with AI"
-        >
-          <MessageCircle size={24} />
-        </button>
-      )}
-
-      {/* Chat Panel - Only show in edit mode */}
-      {isEditMode && (
-        <div
-          className={`fixed top-0 right-0 h-full w-96 bg-white shadow-2xl z-40 transform transition-transform duration-300 ease-in-out ${
-            isChatOpen ? 'translate-x-0' : 'translate-x-full'
-          }`}
-        >
-          {isChatOpen && (
-            <AIChat
-              agentType="workflow"
-              definitionId={initialData.definition_id}
-              opportunityId={primaryOppId}
-              currentDefinition={definition}
-              currentRenderCode={renderCode}
-              onDefinitionUpdate={handleWorkflowUpdate}
-              onRenderCodeUpdate={handleRenderCodeUpdate}
-              onPipelineSchemaUpdate={async (pipelineId, schema) => {
-                // Save pipeline schema via API
-                try {
-                  const response = await fetch(
-                    `/labs/workflow/api/pipeline/${pipelineId}/schema/`,
-                    {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': csrfToken,
-                      },
-                      body: JSON.stringify({ schema }),
-                    },
-                  );
-                  if (response.ok) {
-                    // Refresh pipeline data if we're viewing this pipeline
-                    if (selectedPipelineId === pipelineId) {
-                      loadPipelineForEditing(pipelineId);
-                    }
-                    // Also refresh workflow pipeline data
-                    loadPipelineData();
-                  }
-                } catch (e) {
-                  console.error('Failed to update pipeline schema:', e);
-                }
-              }}
-              activeContext={
-                activeTab === 'pipeline' &&
-                selectedPipelineId &&
-                selectedPipelineData
-                  ? {
-                      active_tab: 'pipeline',
-                      pipeline_id: selectedPipelineId,
-                      pipeline_alias:
-                        definition.pipeline_sources?.find(
-                          (s: { pipeline_id: number }) =>
-                            s.pipeline_id === selectedPipelineId,
-                        )?.alias || '',
-                      pipeline_schema: (
-                        selectedPipelineData.definition as Record<
-                          string,
-                          unknown
-                        >
-                      )?.schema as Record<string, unknown>,
-                    }
-                  : { active_tab: 'workflow' }
-              }
-              historyEndpoint={`/labs/workflow/api/${initialData.definition_id}/chat/history/`}
-              clearEndpoint={`/labs/workflow/api/${initialData.definition_id}/chat/clear/`}
-              onClose={() => setIsChatOpen(false)}
-            />
-          )}
-        </div>
-      )}
 
       {/* Code Editor Modal - Only show in edit mode */}
       {isEditMode && isCodeEditorOpen && (

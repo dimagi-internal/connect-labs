@@ -712,3 +712,24 @@ class ClaudeAPIKey(models.Model):
     @classmethod
     def load(cls):
         return cls.objects.filter(pk=cls.SINGLETON_PK).first()
+
+
+class AICallChoice(models.Model):
+    """Who answers one of labs' direct AI calls, where staff moved it off its default.
+
+    Set at Labs Admin › AI calls and read on every call by `connect_labs.ai.calls`, whose `USES`
+    names the calls and whose `choices()` names what each can be set to. No row means the default.
+    """
+
+    use = models.CharField(max_length=50, primary_key=True)
+    choice = models.CharField(max_length=100)  # route:model
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        db_table = "labs_ai_call_choice"
+
+    def __str__(self) -> str:
+        return f"{self.use}: {self.choice}"

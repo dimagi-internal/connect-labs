@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from connect_labs.ai import calls
 from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 from connect_labs.solicitations import ai_review
 from connect_labs.solicitations.tests.factories import grant, make_call, make_org, make_response, make_user
@@ -81,10 +82,18 @@ class TestTheRun:
         assert review.score == 72  # weighted 60/40 from the criteria
         assert (review.outcome, review.flags, review.ask_next) == ("pick", ["capacity"], "Who leads the fieldwork?")
         assert review.strengths == "Long survey record." and review.concerns == "Small team."
-        assert review.provenance == {"model": ai_review.model_name(), "skill": "labs-ai-review"}
+        assert review.provenance == {"model": calls.model_name("response_review"), "skill": "labs-ai-review"}
         assert not world["draft"].reviews.exists()
         # The model read the call's criteria and the response's answers.
         assert "Ten years of surveys." in stub_model[0] and "`c1`" in stub_model[0]
+
+    def test_contact_questions_are_left_out_of_what_the_model_reads(self, world):
+        call, response = world["call"], world["first"]
+        call.questions = [*call.questions, {"id": "contact", "text": "Contact email", "type": "text"}]
+        response.responses = {**response.responses, "contact": "someone@partner.example"}
+        prompt = ai_review.build_prompt(call, response)
+        assert "Ten years of surveys." in prompt
+        assert "Contact email" not in prompt and "someone@partner.example" not in prompt
 
     def test_by_slug_and_for_chosen_responses(self, world, stub_model):
         out = _tool(user=world["owner"], slug=world["call"].slug, response_ids=[world["second"].pk])

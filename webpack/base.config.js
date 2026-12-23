@@ -45,10 +45,6 @@ module.exports = {
       __dirname,
       '../connect_labs/static/js/task-progress.ts',
     ),
-    'solicitation-chat': path.resolve(
-      __dirname,
-      '../connect_labs/static/js/solicitation-chat.tsx',
-    ),
     // Connect Web's form player and post-submission progress poller (connect_labs/connect_web).
     'connect-web': path.resolve(
       __dirname,

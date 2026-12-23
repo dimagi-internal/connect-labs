@@ -537,11 +537,13 @@ class TestClassify:
         result = area_choice.classify_round(answered)
         assert (result["classified"], result["failed"], result["remaining"]) == (3, 1, 1)
 
-    def test_the_agent_returns_a_label_and_reason(self, settings):
-        # pydantic-ai's own test model: the wiring, with no network.
-        settings.MARKETPLACE_AREA_CHOICE_MODEL = "test"
-        result = area_choice.classify_text("We used the DHS survey")
-        assert result.label in {"data", "need", "other"} and isinstance(result.reason, str)
+    def test_the_call_asks_for_a_label_and_reason(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr(area_choice.calls, "run", lambda *a, **kw: asked.append((a, kw)))
+        area_choice.classify_text("We used the DHS survey")
+        [((use, text), kw)] = asked
+        assert (use, text) == ("area_choice", "We used the DHS survey")
+        assert kw == {"output": area_choice.AreaChoice, "instructions": area_choice.INSTRUCTIONS}
 
     def test_the_task_classifies_the_round(self, answered, model):
         from connect_labs.marketplace.tasks import classify_area_choices

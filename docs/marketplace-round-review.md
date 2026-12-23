@@ -331,8 +331,8 @@ stay under `/labs/marketplace/rounds/<slug>/` and an owned call's under its call
 - **Criteria** are the call's own (set on the call, never versioned), so every
   standing AI review counts as on the current criteria. The Criteria step links to
   the call's edit page.
-- **The Labs AI review** (`solicitations/ai_review.py`): labs' own model (pydantic-ai,
-  configured as `marketplace/area_choice.py`; `SOLICITATION_AI_REVIEW_MODEL` overrides)
+- **The Labs AI review** (`solicitations/ai_review.py`): the model staff
+  chose at Labs Admin › AI calls (`connect_labs/ai/calls.py`), sent no contact questions,
   scores each submitted response on every criterion (1-10 with a reason) and gives an
   outcome, strengths, concerns, flags and what to ask next, saved through
   `create_review(kind="ai")` with `provenance = {model, skill: "labs-ai-review"}`.

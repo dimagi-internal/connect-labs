@@ -1,6 +1,6 @@
 # AI Features
 
-Connect Labs has AI assistants embedded throughout the application. They help program managers and administrators make changes, understand data, and get things done faster — without needing to write code.
+Connect Labs uses AI in several places to help program managers, administrators and applicants review, draft and understand things faster.
 
 ---
 
@@ -8,23 +8,21 @@ Connect Labs has AI assistants embedded throughout the application. They help pr
 
 ```mermaid
 flowchart LR
-    AI[Claude AI] --> W[Workflow Editor\nAssistant]
-    AI --> P[Pipeline Editor\nAssistant]
-    AI --> A[Audit Image\nReviewer]
+    AI[Claude AI] --> A[Audit Image\nReviewer]
     AI --> S[Solicitation\nCriteria Generator]
     AI --> C[Application\nCoach]
     AI --> R[Labs AI\nResponse Review]
 ```
 
-### Workflow & Pipeline Editor Assistant
+### Changing a Workflow or Pipeline
 
-When editing a workflow or pipeline in the Workflow Engine, an AI assistant is available to help make changes. You can describe what you want in plain English:
+Report pages have an assistant panel on the right, and you can also use Claude through the [Connect MCP](connect-mcp.md). Describe what you want in plain English:
 
 - _"Add a column showing the average weight from the last 3 visits"_
 - _"Change the status labels from Active/Inactive to Enrolled/Graduated"_
 - _"Remove the RUTF field from the table — it's not relevant for this program"_
 
-The AI understands the current workflow's structure and makes targeted changes. Replies appear word-by-word as the AI writes them, so you can start reading immediately rather than waiting for the full response to arrive. After each change, you can preview the result and either keep it or ask for a revision. More advanced edits can be done with Claude through the [Connect MCP](connect-mcp.md) — see [Reports with Claude](reports-with-claude.md).
+See [Reports with Claude](reports-with-claude.md). The workflow and pipeline editors themselves no longer have a chat box.
 
 ---
 
@@ -135,19 +133,22 @@ Applicants still have access to the public call page, the respond page, and thei
 
 | Can do                                      | Can't do                                    |
 | ------------------------------------------- | ------------------------------------------- |
-| Edit workflow display logic                 | Submit CommCare forms                       |
-| Update pipeline data fields                 | Change CommCare HQ settings                 |
-| Pre-screen audit images                     | Access individual patient health records    |
-| Suggest solicitation criteria               | Submit responses on behalf of organizations |
-| Coach applicants on response quality        | Make changes in the main CommCare platform  |
-| Score and review solicitation responses     |                                             |
-| Answer questions about the current workflow |                                             |
+| Pre-screen audit images                     | Submit CommCare forms                       |
+| Suggest solicitation criteria               | Change CommCare HQ settings                 |
+| Coach applicants on response quality        | Access individual patient health records    |
+| Score and review solicitation responses     | Submit responses on behalf of organizations |
+| Write a fund report from its totals         | Make changes in the main CommCare platform  |
 
 ---
 
 ## Data Privacy
 
-AI features in Connect Labs route through a **governed endpoint** — content that passes through AI processing is handled under Dimagi's Zero Data Retention (ZDR) agreement with Anthropic. This means prompt content is not stored by the AI provider after processing.
+Labs reaches Claude in two ways, and an administrator chooses which one each feature uses:
+
+- **Directly, on Labs' own Anthropic account.** This is the default for the audit photos Claude checks and for importing the notes of a call with a partner. They are handled under Dimagi's Zero Data Retention (ZDR) agreement with Anthropic, so the AI provider does not store them after processing.
+- **Through Canopy**, Dimagi's agent platform, on its Claude subscriptions. This is the default for everything else on this page: suggested criteria, feedback on a draft application, AI reviews of applications, and fund reports. The ZDR agreement does not cover these.
+
+Questions that ask for contact details, and their answers, are left out of what the AI reads when it reviews an application or gives feedback on a draft.
 
 !!! info "Stricter data handling"
     If you work with programmes that have stricter requirements, connect Claude to Labs through the restricted address, `https://labs.connect.dimagi.com/mcp/no_user_visit/`. It lets Claude read and edit how your programme is built, but never shows it a real beneficiary's visit. See [What "No User Visit Data" Means](connect-mcp.md#what-no-user-visit-data-means). An administrator can also lock an account to that level permanently, so it holds whatever address or token is used.
@@ -157,13 +158,13 @@ AI features in Connect Labs route through a **governed endpoint** — content th
 ## Common Questions
 
 **The AI made a change I don't like. Can I undo it?**
-Yes. In the workflow editor, use the **Undo** button or ask the AI to revert its last change. The workflow version history also lets you restore any previous version.
+Yes. Ask the AI to put it back, or restore an earlier version from the workflow's version history.
 
 **Can the AI see patient data?**
-The AI used for workflow and pipeline editing does not have access to individual patient records. For audit image review, images are sent to the AI for analysis but processed under ZDR terms — they are not retained by the AI provider.
+The features on this page are not sent patient records. For audit image review, photos are sent to the AI under ZDR terms — see [Data Privacy](#data-privacy).
 
 **Which AI is being used?**
-Connect Labs uses Claude (made by Anthropic) as the AI for workflow editing, pipeline assistance, solicitation criteria generation, the Application Coach, and the Labs AI response review. Audit image review also uses Claude's vision capability.
+Claude, made by Anthropic. An administrator can choose a different model for a feature.
 
 **Why does the AI reply appear word by word instead of all at once?**
 AI responses now stream in as they are written, so you see the answer building in real time rather than waiting for the full reply to arrive. This is normal — you do not need to wait for the response to finish before you start reading.

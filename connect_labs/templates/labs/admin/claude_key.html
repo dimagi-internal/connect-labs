@@ -9,8 +9,8 @@
       <i class="fa-solid fa-key text-orange-600 mr-2"></i>Claude API Key
     </h1>
     <p class="text-gray-600 mt-1">
-      The Anthropic key behind every AI feature in labs. A change takes effect at once, with no deploy. The key is stored
-      encrypted and never shown again.
+      The Anthropic key for the features that <a href="{% url 'labs_admin:ai_calls' %}" class="text-blue-600">AI calls</a>
+      sets to use it. A change takes effect at once, with no deploy. The key is stored encrypted and never shown again.
     </p>
   </div>
 
@@ -25,7 +25,7 @@
   <div class="bg-white rounded-xl shadow-sm p-6">
     <dl class="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2 text-sm mb-6">
       <dt class="text-gray-500">Status</dt>
-      <dd class="md:col-span-2 {% if in_force %}text-gray-900{% else %}text-red-700 font-semibold{% endif %}" data-testid="status">{% if in_force %}Set{% else %}Not set: everything in labs that uses Claude fails{% endif %}</dd>
+      <dd class="md:col-span-2 {% if in_force %}text-gray-900{% else %}text-red-700 font-semibold{% endif %}" data-testid="status">{% if in_force %}Set{% else %}Not set: the features that use it fail{% endif %}</dd>
       {% if saved %}
       <dt class="text-gray-500">Saved</dt>
       <dd class="md:col-span-2 text-gray-900" data-testid="saved">
@@ -47,37 +47,10 @@
 
     {% if saved %}
     <form method="post" class="mt-6 border-t pt-4"
-          onsubmit="return confirm('Delete the key? Claude features in labs stop working until a new one is saved.');">{% csrf_token %}
+          onsubmit="return confirm('Delete the key? The features that use it stop working until a new one is saved.');">{% csrf_token %}
       <button name="delete" value="1" class="text-red-600 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Delete the key</button>
-      <span class="text-xs text-gray-500 ml-2">Claude features stop working until a new one is saved.</span>
+      <span class="text-xs text-gray-500 ml-2">The features that use it stop working until a new one is saved.</span>
     </form>
-    {% endif %}
-  </div>
-
-  <div class="bg-white rounded-xl shadow-sm p-6 mt-6">
-    <h2 class="text-lg font-semibold text-gray-900">Claude through canopy</h2>
-    <p class="text-sm text-gray-600 mt-1 mb-4">
-      Makes six example calls on canopy's Claude subscription, without the key above. The inputs are invented. No labs
-      feature uses this path yet.
-    </p>
-    <form method="post">{% csrf_token %}
-      <button name="try_canopy" value="1" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded">Run the examples</button>
-      <span class="text-xs text-gray-500 ml-2">Takes up to a minute.</span>
-    </form>
-    {% if canopy_results %}
-    <table class="w-full text-sm mt-4" data-testid="canopy-results">
-      <thead><tr class="text-left text-gray-500"><th class="py-1 pr-4">Example</th><th class="pr-4">Result</th><th class="pr-4">Seconds</th><th>What came back</th></tr></thead>
-      <tbody>
-        {% for r in canopy_results %}
-        <tr class="border-t align-top">
-          <td class="py-2 pr-4">{{ r.example }}</td>
-          <td class="py-2 pr-4 font-semibold {% if r.passed %}text-green-700{% else %}text-red-700{% endif %}">{% if r.passed %}Passed{% else %}Failed{% endif %}</td>
-          <td class="py-2 pr-4">{{ r.seconds }}</td>
-          <td class="py-2 break-words">{{ r.said }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
     {% endif %}
   </div>
 </div>

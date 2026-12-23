@@ -52,7 +52,7 @@ The only local Django models used by labs are cache tables in `connect_labs/labs
 - **Need visit/user CSV data for analysis?** → `AnalysisPipeline` (handles caching transparently)
 - **Need opportunity/organization metadata?** → HTTP call to `/export/opp_org_program_list/`
 - **Need CommCare HQ case data?** → CommCare HQ OAuth + Case API v2 (see `labs/integrations/commcare/` and `labs/analysis/backends/sql/cchq_fetcher.py`)
-- **Need AI integration?** → Add agent in `ai/agents/`, SSE streaming via `AIStreamView`
+- **Need AI integration?** → One question, one answer: add a `Use` to `ai/calls.py` and call `calls.run`. An assistant that acts for a person is a canopy agent
 - **Need async processing?** → Celery task in `{app}/tasks.py`, SSE for progress
 
 ## Data Export API Endpoints
@@ -158,7 +158,7 @@ Task tracking for FLW follow-ups with timeline, comments, and AI assistant.
 Data-driven workflows with custom React UIs and pipeline integration.
 
 - **DataAccess:** `WorkflowDataAccess`, `PipelineDataAccess` (both extend `BaseDataAccess`) in `workflow/data_access.py`
-- **Proxy models:** `WorkflowDefinitionRecord`, `WorkflowRenderCodeRecord`, `WorkflowRunRecord`, `WorkflowChatHistoryRecord`, `PipelineDefinitionRecord` (experiment=`"workflow"` / `"pipeline"`)
+- **Proxy models:** `WorkflowDefinitionRecord`, `WorkflowRenderCodeRecord`, `WorkflowRunRecord`, `PipelineDefinitionRecord` (experiment=`"workflow"` / `"pipeline"`)
 - **Key views:** Workflow list (`/workflow/`), definition view, run view
 - **Templates:** Predefined workflow templates in `workflow/templates/` (audit_with_ai_review, bulk_image_audit, mbw_auditing_v5, performance_review [multi-opp], ocs_outreach)
 - **Render code:** React components stored as LabsRecords, rendered dynamically in workflow runner
@@ -212,17 +212,16 @@ TEMPLATE = {
 - `actions.streamAuditProgress(task_id, onProgress, onComplete, onError)` → SSE stream
 - `actions.cancelAudit(task_id)` → cancel endpoint
 
-### `ai/` — AI Agent Integration
+### `ai/` — Direct AI Calls
 
-> See also: [`connect_labs/ai/README.md`](../connect_labs/ai/README.md) for data model details and testing guidance.
+> See also: [`connect_labs/ai/README.md`](../connect_labs/ai/README.md) for who answers each call and how to add one.
 
-SSE streaming endpoints for AI-assisted editing using pydantic-ai agents.
+One question, one answer. Assistants are canopy agents, not here.
 
-- **No data_access.py** — agents call into other apps' DataAccess classes via tool functions
-- **Agents:** `workflow_agent.py`, `pipeline_agent.py`, `solicitation_agent.py`, `coding_agent.py` in `ai/agents/`
-- **Key view:** `AIStreamView` at `/ai/stream/` (POST → SSE streaming)
-- **Tool calls:** Agents modify workflow definitions, render code, pipeline schemas via WorkflowDataAccess/PipelineDataAccess
-- **Models:** Claude Sonnet/Opus or GPT via pydantic-ai
+- **The layer:** `ai/calls.py` — `USES`, `run()`, `stream()`; nothing else imports an AI SDK
+- **Who answers:** Claude through canopy by default, labs' API key or OpenAI; staff choose per call at `/labs/admin/ai-calls/`
+- **Key view:** `AIStreamView` at `/ai/stream/` (application feedback and the fund report, as SSE)
+- **Never through canopy:** personal data and real field photos (`Use.personal`)
 
 ### `solicitations/` — RFP Management
 

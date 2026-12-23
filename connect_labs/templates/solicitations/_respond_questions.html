@@ -57,7 +57,7 @@
                 </div>
             {% else %}
                 {% with qf=block %}
-                <div class="mb-6" data-question>
+                <div class="mb-6" data-question{% if qf.personal %} data-personal{% endif %}>
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         {{ qf.question.text }}
                         {% if qf.question.required %}<span class="text-red-500 ml-1">*</span>{% endif %}
