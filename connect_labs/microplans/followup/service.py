@@ -775,6 +775,9 @@ def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at
     long walk is counted (``flagged_days``) but does not stop the plan: a far household is still in
     the sample.
 
+    With no ``start``, a plan made while a batch is out begins once its enumerators have finished it.
+    An explicit earlier ``start`` is allowed (they may be done early), and ``overlap`` says so.
+
     Returns ``{batches: [entry], enumerators, fits, problems, enumerators_needed, ...totals}``."""
     import math
 
@@ -792,6 +795,16 @@ def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at
     names = list(dict.fromkeys(str(e).strip() for e in (enumerators or []) if str(e).strip()))
     names = names or enumerator_names("enumerator", cfg["enumerators"])
     first = parse_as_of(str(start)[:10] + "T00:00:00") if start else (at or parse_as_of(rec.now_iso()))
+    out = _planned_until(block, names)
+    if out and not start and first.date() < out["day"]:
+        first = first.replace(year=out["day"].year, month=out["day"].month, day=out["day"].day)
+    # A batch starting on a day has its first visits the day after, so the same day is no overlap.
+    overlap = (
+        f"{word.capitalize()} {out['batch']} is already out and {out['enumerator']} has visits planned in it until "
+        f"{out['day'].isoformat()}: starting before then gives them two days' work at once."
+        if out and first.date() < out["day"]
+        else None
+    )
     starts = rec.period_starts(first, len(pending) + 1, word)
     cap = workplan.THRESHOLDS["interviews_per_day"]
     entries, problems, needed = [], [], 1
@@ -834,7 +847,25 @@ def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at
         "fits": not problems,
         "problems": problems,
         "enumerators_needed": needed,
+        "overlap": overlap,
     }
+
+
+def _planned_until(block: dict, names: list[str]) -> dict | None:
+    """The last planned visit day, in the batches already out, of anyone in ``names``:
+    ``{day, batch, enumerator}``, or None when none of them has one."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    planned, last = planned_entries(block), None
+    for number, kept in assignments(block).items():
+        starts_at = kept.get("starts_at") or (planned.get(str(number)) or {}).get("starts_at")
+        if not starts_at:
+            continue
+        for d in kept["plan"]["days"]:
+            day = rec._field_date(starts_at, d["day"]).date()
+            if d["enumerator"] in names and (last is None or day > last["day"]):
+                last = {"day": day, "batch": int(number), "enumerator": d["enumerator"]}
+    return last
 
 
 def with_full_plan(block: dict, made: dict, at: datetime | None = None) -> dict:
