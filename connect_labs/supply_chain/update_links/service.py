@@ -472,6 +472,24 @@ def _confirm_received(scope, data):
     return "distribution_receipt_confirm", payload, Action.UPDATE
 
 
+def _confirm_bag(scope, data):
+    """One worker says what reached them of everything handed over that day, product by product."""
+    from connect_labs.supply_chain.update_links.forms import bag_lines
+
+    mine = {line.pk for line in bag_lines(scope)}
+    lines = data.get("lines") or []
+    if not lines or {line["line_id"] for line in lines} != mine:
+        raise OutOfScope("this hand-out has changed since the page was opened. Open the link again")
+    payload = {
+        "data": {
+            "lines": [{**line, "quantity_received": str(line["quantity_received"])} for line in lines],
+            "received_on": _iso(data.get("received_on") or timezone.localdate()),
+            "received_by": scope.link.connect_username or scope.link.org.name,
+        }
+    }
+    return "distribution_receipts_confirm", payload, Action.UPDATE
+
+
 def _attach_answer_document(link, data, result):
     """The approver's signed letter -- uploaded, or linked -- held against the approval it records."""
     url = (data.get("document_url") or "").strip()
@@ -565,6 +583,7 @@ ACTIONS = {
     "record_release": _record_release,
     "confirm_handout": _confirm_handout,
     "confirm_received": _confirm_received,
+    "confirm_bag": _confirm_bag,
 }
 
 
@@ -716,10 +735,28 @@ def _describe_handout_line(line_id):
     return text
 
 
+def _describe_bag(line_ids):
+    """What one worker confirmed, product by product: "120 sachets of ORS, 58 capsules of Vitamin A (60 given)"."""
+    from connect_labs.supply_chain.models import DistributionLine
+
+    lines = DistributionLine.objects.filter(pk__in=line_ids).select_related("distribution__commodity")
+    parts = []
+    for line in sorted(lines, key=lambda x: x.distribution.commodity.name.lower()):
+        if line.quantity_received is None:
+            continue
+        product = abbreviate_product(line.distribution.commodity.name)
+        text = f"{_quantity(line.quantity_received, line.quantity_unit)} of {product}"
+        if line.quantity_given is not None and line.quantity_given != line.quantity_received:
+            text += f" ({quantity_digits(line.quantity_given)} given)"
+        parts.append(text)
+    return ", ".join(parts)
+
+
 _DESCRIBERS = {
     "consignment_receive": _describe_consignment,
     "distribution_confirm": _describe_handout,
     "distribution_receipt_confirm": _describe_handout,
+    "distribution_receipts_confirm": _describe_handout,
     "approval_decide": _describe_approval,
     "receipt_record": _describe_receipt,
     "movement_record": _describe_movement,
@@ -735,6 +772,8 @@ def _read_back(operation, result_id, payload=None) -> str:
     if operation == "distribution_receipt_confirm" and payload:
         # The result is the whole handout; the person confirmed one line of it.
         return _describe_handout_line(payload["line_id"])
+    if operation == "distribution_receipts_confirm" and payload:
+        return _describe_bag([line["line_id"] for line in payload["data"]["lines"]])
     describer = _DESCRIBERS.get(operation)
     if describer is None or result_id is None:
         return ""
@@ -791,6 +830,7 @@ RECORD_NOUNS = {
     "record_release": "Release",
     "confirm_handout": "Handout confirmed",
     "confirm_received": "Handout received",
+    "confirm_bag": "Hand-out received",
 }
 
 
@@ -811,6 +851,7 @@ HAPPENED_ON_FIELDS = {
     "record_release": "occurred_on",
     "confirm_handout": "handed_out_on",
     "confirm_received": "received_on",
+    "confirm_bag": "received_on",
 }
 
 

@@ -42,6 +42,7 @@ __all__ = [
     "RecordAnswerForm",
     "ConfirmHandoutForm",
     "ConfirmReceivedForm",
+    "ConfirmBagForm",
     "PUBLIC_FORMS",
 ]
 
@@ -1114,7 +1115,69 @@ class ConfirmReceivedForm(PublicForm):
         return ["line", _pair("quantity_received", "received_on")]
 
     def is_available(self):
-        return self.fields["line"].queryset.exists()
+        # A person handed several products confirms them together (ConfirmBagForm), not one at a time.
+        return not bag_lines(self.scope) and self.fields["line"].queryset.exists()
+
+
+def bag_lines(scope) -> list:
+    """Everything one worker was handed on one day and has not yet confirmed; the earliest such day first.
+
+    Only on a link that covers one place, and only when that place got more than one product that day: a link over
+    several places cannot say whose bag it is, and one product is the ordinary form.
+    """
+    if scope is None or len(scope.supply_points[:2]) != 1:
+        return []
+    waiting = list(
+        _handout_lines(scope, given=True)
+        .select_related("distribution__commodity", "distribution__supply_point", "to_supply_point")
+        .order_by("distribution__distributed_on", "distribution__commodity__name", "pk")
+    )
+    if not waiting:
+        return []
+    first = waiting[0].distribution
+    bag = [
+        line
+        for line in waiting
+        if line.distribution.distributed_on == first.distributed_on
+        and line.distribution.supply_point_id == first.supply_point_id
+    ]
+    return bag if len(bag) > 1 else []
+
+
+class ConfirmBagForm(PublicForm):
+    """What a field worker sees after a hand-out: each product with what was given, to accept or correct."""
+
+    action = "confirm_bag"
+    title = _("Confirm what you were given")
+    intro = _("Count each item. If the number is right, leave it. If not, change it to what you have.")
+    submit_label = _("Confirm")
+    done_noun = _("hand-out")
+    only_when_available = True
+
+    received_on = forms.DateField(label=_("Received on"), widget=forms.DateInput(attrs=DATE))
+
+    def limit_to_scope(self, scope):
+        self.lines = bag_lines(scope)
+        for line in self.lines:
+            given = quantity_digits(line.quantity_given)
+            field = _quantity(abbreviate_product(line.distribution.commodity.name), allow_zero=True)
+            field.help_text = _("Given: %(amount)s") % {
+                "amount": f"{given} {unit_noun(line.quantity_unit, line.quantity_given)}"
+            }
+            field.initial = given.replace(",", "")
+            self.fields[f"got_{line.pk}"] = field
+        self.order_fields([f"got_{line.pk}" for line in self.lines] + ["received_on"])
+
+    def is_available(self):
+        return bool(self.lines)
+
+    def payload(self) -> dict:
+        return {
+            "received_on": self.cleaned_data["received_on"],
+            "lines": [
+                {"line_id": line.pk, "quantity_received": self.cleaned_data[f"got_{line.pk}"]} for line in self.lines
+            ],
+        }
 
 
 # In the order they appear on the page: the order, the money, the goods moving,
@@ -1133,6 +1196,7 @@ PUBLIC_FORMS = {
         RecordStockCountForm,
         RecordReleaseForm,
         ConfirmHandoutForm,
+        ConfirmBagForm,
         ConfirmReceivedForm,
     )
 }

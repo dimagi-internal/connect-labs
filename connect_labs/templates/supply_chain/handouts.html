@@ -1,0 +1,92 @@
+{% extends 'supply_chain/base.html' %}
+{% load supply_chain_extras %}
+
+{% comment %}
+Hand-outs: the store gives, the field worker confirms, and the visits use it up. The arranging is in
+supply_chain/handouts.py. The layout is plain CSS here, so nothing waits on the stylesheet being rebuilt.
+{% endcomment %}
+
+{% block supply_content %}
+{% if not has_program_context %}
+  <div class="rounded-lg border border-amber-200 bg-amber-50 p-4"><h3 class="text-lg font-semibold text-blue-900">No program selected</h3></div>
+{% else %}
+<style>
+  .ho-card { margin-bottom: 1rem; overflow: hidden; border: 1px solid #e4e3ea; border-radius: 0.75rem; background: #fff; box-shadow: 0 1px 2px rgb(22 0 109 / 0.05); }
+  .ho-wrap { overflow-x: auto; }
+  .ho-table { width: 100%; min-width: 44rem; border-collapse: collapse; font-size: 0.875rem; }
+  .ho-table th { padding: 0.55rem 1rem; background: #f7f7fb; color: #5b6072; font-size: 0.75rem; font-weight: 600; text-align: left; }
+  .ho-table td { padding: 0.55rem 1rem; border-top: 1px solid #efeef5; color: #1f2333; vertical-align: top; font-variant-numeric: tabular-nums; }
+  .ho-table small { display: block; color: #5b6072; font-size: 0.75rem; }
+  .ho-table .ok, .ho-count .ok { color: #0f766e; } .ho-table .off, .ho-count .off { color: #92400e; font-weight: 600; } .ho-table .wait, .ho-count .wait { color: #5b6072; }
+  .ho-bar { height: 0.35rem; width: 7rem; margin-top: 0.3rem; overflow: hidden; border-radius: 1rem; background: #e4e3ea; }
+  .ho-bar i { display: block; height: 100%; background: #0f766e; }
+  .ho-card summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; padding: 0.8rem 1rem; cursor: pointer; font-size: 0.875rem; }
+  .ho-card summary strong { color: #16006d; font-size: 1rem; }
+  .ho-count { margin-left: auto; }
+</style>
+<div class="mb-4 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h2 class="text-xl font-semibold text-brand-deep-purple">Hand-outs</h2>
+    <p class="mt-0.5 text-sm text-gray-600">What each store gave each field worker (FLW), and what the FLW says arrived.</p>
+  </div>
+  {% if partners|length > 1 %}
+  <form method="get" class="flex items-center gap-2 text-sm">
+    {% if request.GET.program_id %}<input type="hidden" name="program_id" value="{{ request.GET.program_id }}">{% endif %}
+    <label for="ho-llo" class="text-gray-600">Local partner</label>
+    <select id="ho-llo" name="llo" class="rounded-md border border-gray-300 px-2 py-1" onchange="this.form.submit()">
+      <option value="">All</option>
+      {% for pk, name in partners %}<option value="{{ pk }}"{% if pk == chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    <noscript><button class="button button-sm outline-style">Show</button></noscript>
+  </form>
+  {% endif %}
+</div>
+
+{% if totals %}
+<section class="ho-card" data-testid="handout-totals"><div class="ho-wrap" tabindex="0" role="region" aria-label="Totals by product, scrolls sideways">
+<table class="ho-table">
+  <thead><tr><th>Product</th><th>Handed out</th><th>Confirmed by the FLW</th><th>Used at visits</th><th>Should be left</th><th>FLW's own count</th></tr></thead>
+  <tbody>
+  {% for t in totals %}
+    <tr data-testid="handout-total">
+      <td><strong>{{ t.product|short_product }}</strong></td>
+      <td>{{ t.given|qty:t.unit }}<small>in {{ t.handovers }} hand-over{{ t.handovers|pluralize }}</small></td>
+      <td>{% if t.signed_percent is None %}—{% else %}{{ t.signed }} of {{ t.handovers }}
+        <div class="ho-bar" aria-hidden="true"><i style="width: {{ t.signed_percent }}%"></i></div>
+        {% if t.missing > 0 %}<small class="off">{{ t.missing|qty:t.unit }} did not arrive</small>{% elif t.differs %}<small class="off">{{ t.differs }} differ{{ t.differs|pluralize:"s," }}</small>{% elif t.signed %}<small class="ok">all as given</small>{% endif %}{% endif %}</td>
+      <td>{% if t.used is None %}<span class="wait">not read from visits</span>{% else %}{{ t.used|qty:t.unit }}{% endif %}</td>
+      <td>{% if t.left is None %}—{% else %}{{ t.left|qty:t.unit }}{% endif %}</td>
+      <td>{% if not t.counted %}<span class="wait">nobody has counted</span>{% else %}{{ t.counted }} of {{ t.people }} counted
+        {% if t.count_differs %}<small class="off">{{ t.count_differs }} differ{{ t.count_differs|pluralize:"s," }} from the records</small>{% else %}<small class="ok">matches the records</small>{% endif %}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div></section>
+{% endif %}
+
+<h3 class="mb-2 mt-5 text-sm font-semibold text-gray-900">Each hand-out</h3>
+{% for bag in bags %}
+<details class="ho-card" data-testid="handout"{% if forloop.first %} open{% endif %}>
+  <summary>
+    <strong>{{ bag.day|day }}</strong>
+    <span class="text-gray-700">{{ bag.partner|default:bag.store }}</span>
+    <span class="text-gray-600">{{ bag.people }} FLW{{ bag.people|pluralize }}</span>
+    <span class="ho-count"><span class="{% if bag.signed == bag.people %}ok{% else %}wait{% endif %}">{{ bag.signed }} of {{ bag.people }} confirmed</span>{% if bag.differs %} · <span class="off">{{ bag.differs }} differ{{ bag.differs|pluralize:"s," }}</span>{% endif %}</span>
+  </summary>
+  <div class="ho-wrap" tabindex="0" role="region" aria-label="Hand-out of {{ bag.day|day }}, scrolls sideways">
+  <table class="ho-table">
+    <thead><tr><th>FLW</th>{% for p in bag.products %}<th>{{ p|short_product }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in bag.rows %}
+      <tr data-testid="handout-row"><td><a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:worker_detail' row.id %}">{{ row.name }}</a></td>
+      {% for c in row.cells %}<td>{% if c is None %}<span class="wait">—</span>{% elif c.state == "planned" %}{{ c.planned|qty:c.unit }}<small>planned</small>{% elif c.state == "differs" %}{{ c.given|qty:c.unit }}<small class="off">FLW got {{ c.received|qty }}</small>{% elif c.state == "same" %}{{ c.given|qty:c.unit }}<small class="ok">✓ confirmed {{ c.received_on|day }}</small>{% elif c.state == "waiting" %}{{ c.given|qty:c.unit }}<small>not confirmed yet</small>{% else %}none{% endif %}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% empty %}
+<p class="mb-6 rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">Nothing has been handed out yet.</p>
+{% endfor %}
+{% if hidden %}<p class="text-sm"><a class="text-brand-indigo hover:underline" href="?{% if request.GET.program_id %}program_id={{ request.GET.program_id|urlencode }}&amp;{% endif %}{% if chosen %}llo={{ chosen }}&amp;{% endif %}all=1">Show {{ hidden }} earlier hand-out{{ hidden|pluralize }}</a></p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -37,7 +37,7 @@ from connect_labs.audit_trail.context import get_audit_context
 from connect_labs.supply_chain.api_views import has_program_context
 from connect_labs.supply_chain.form_views import OperationActionView, OperationFormView
 from connect_labs.supply_chain.update_links import service, tokens, verification
-from connect_labs.supply_chain.update_links.forms import PUBLIC_FORMS, UpdateLinkIssueForm, arriving
+from connect_labs.supply_chain.update_links.forms import PUBLIC_FORMS, UpdateLinkIssueForm, arriving, bag_lines
 from connect_labs.supply_chain.update_links.models import UpdateLinkSubmission
 from connect_labs.supply_chain.views import OperationBase
 
@@ -404,6 +404,7 @@ class UpdateLinkPublicView(LinkRequestMixin):
             ),
             "supply_points": _with_holdings(self.link.program_id, scope),
             "arriving": list(arriving(scope)),
+            "bag": bag_lines(scope),
             "approvals": list(scope.approvals) if scope.approvals is not None else [],
             "forms": [form for form in forms if form.is_available() or form is bound],
             # An approver link with every question answered has nothing left

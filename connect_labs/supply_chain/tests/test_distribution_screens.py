@@ -321,7 +321,8 @@ class TestEveryWriteOperationHasAScreen:
     # the comparison page, which predate this work.
     # The round's duty terms are set through the answer form (commitment_resolve)
     # and the tender's edit page (tender_update), which both call its setter.
-    ALREADY_HAD_SCREENS = {"quote_record", "award_create", "tender_set_duty_terms"}
+    # A worker confirms a whole bag on their update link (ConfirmBagForm), which has no labs screen of its own.
+    ALREADY_HAD_SCREENS = {"quote_record", "award_create", "tender_set_duty_terms", "distribution_receipts_confirm"}
     # Pinning a workflow into the supply tabs is done by whoever built the workflow,
     # through the MCP tool, for now; a screen waits until people pin from the page.
     NO_SCREEN_YET = {"view_pin", "view_unpin"}

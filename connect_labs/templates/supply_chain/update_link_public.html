@@ -41,6 +41,19 @@ own prefix so seven of them cannot collide.
   </div>
 {% endif %}
 
+{% if bag %}
+  <div class="bg-white border border-brand-border-light rounded-lg overflow-hidden mb-4" data-bag>
+    <h2 class="px-5 py-3 border-b border-brand-border-light text-base font-semibold text-gray-900">Handed to you</h2>
+    <div class="px-5 py-4">
+      {% for line in bag %}<div class="flex justify-between gap-4 text-base text-gray-900{% if not forloop.first %} mt-1{% endif %}"><span>{{ line.distribution.commodity.name|short_product }}</span><span class="font-semibold whitespace-nowrap">{{ line.quantity_given|qty:line.quantity_unit }}</span></div>{% endfor %}
+      <div class="text-sm text-gray-600 mt-2">{{ bag.0.distribution.distributed_on|day }}, from {{ bag.0.distribution.supply_point.name }}</div>
+    </div>
+    <p class="px-5 py-3 border-t border-brand-border-light text-sm">
+      <a href="#sign-confirm_bag" class="inline-block px-4 py-2 rounded-md bg-brand-indigo text-white font-medium">Check and confirm</a>
+    </p>
+  </div>
+{% endif %}
+
 {% if supply_points %}
   <p class="mb-4 text-sm" data-field-link>
     <a href="{% url 'supply_chain:update_link_field' link_token %}" class="inline-block px-4 py-2 rounded-md bg-brand-indigo text-white font-medium">Count stock on your phone</a>
