@@ -399,6 +399,58 @@ def _execute_connect_task(ctx: WorkerContext) -> None:
     ctx.record["connect_task_id"] = task.get("assigned_task_id") or task.get("id")
 
 
+#: ``send_push_notification``: Connect's UUID for each opportunity it may message,
+#: ``{"<opportunity id>": "<uuid>"}``. Set on the workflow's declaration only: Connect's
+#: API names an opportunity by UUID, and Labs knows it by its number.
+OPPORTUNITY_UUIDS = "opportunity_uuids"
+
+#: What a push preview says when every worker is on synthetic data.
+SYNTHETIC_PUSH_NOTE = "Synthetic data: no notification is sent."
+
+
+def _execute_push_notification(ctx: WorkerContext) -> None:
+    """Send one Connect push notification to the worker, as the person
+    (``connect_messages.send_push_notification``). A retry sends nothing to a worker whose
+    earlier attempt was sent, or may have been: a second copy cannot be taken back."""
+    from connect_labs.labs.connect_tokens import get_valid_access_token
+    from connect_labs.labs.synthetic.registry import get_synthetic_opp
+    from connect_labs.workflow import connect_messages
+
+    if ctx.prior.get("sent") or ctx.prior.get("synthetic"):
+        ctx.record.update({k: v for k, v in ctx.prior.items() if k not in ("status", "error", "at")})
+        return
+    if ctx.prior.get("maybe_sent"):
+        ctx.record["maybe_sent"] = True
+        raise connect_messages.ConnectMessageError(connect_messages.MAYBE_SENT, maybe_sent=True)
+    args = ctx.arguments
+    ctx.record.update({"message_title": args["message_title"], "message": args["message"]})
+    if get_synthetic_opp(ctx.opportunity_id) is not None:
+        ctx.record["synthetic"] = True
+        return
+    token = get_valid_access_token(ctx.execution.user)
+    # Saved BEFORE the request: if this process dies before the result is saved, a redelivered
+    # task finds the marker and does not send a second copy. The real result replaces it.
+    execution = ctx.execution
+    execution.results = {
+        **(execution.results or {}),
+        ctx.item["key"]: {**ctx.record, "maybe_sent": True, "status": "sending"},
+    }
+    execution.save(update_fields=["results"])
+    try:
+        connect_messages.send_push_notification(
+            token,
+            args[OPPORTUNITY_UUIDS][str(ctx.opportunity_id)],
+            usernames=[ctx.username],
+            title=args["message_title"],
+            body=args["message"],
+        )
+    except connect_messages.ConnectMessageError as e:
+        if e.maybe_sent:
+            ctx.record["maybe_sent"] = True
+        raise
+    ctx.record["sent"] = True
+
+
 def _case_record(item: dict, deliver_to: str | None) -> dict | None:
     """What a case conversation's task records about its case, or None for a worker one."""
     import datetime as dt
@@ -720,6 +772,38 @@ ACTION_TYPES: dict[str, ActionType] = {
             },
             execute=_execute_connect_task,
         ),
+        ActionType(
+            type="send_push_notification",
+            default_label="Send push notification",
+            description=(
+                "For each worker, a one-way push notification in their Connect app, the same one Connect's Send "
+                "Message page sends: `message` (required to send) and an optional `message_title` (blank reads "
+                "'Notification from Connect'). Every worker gets the same text. Sent as the person, who must be an "
+                "admin of an organization that manages the opportunity in Connect. Connect queues it: 'done' means "
+                "Connect accepted it, not that the phone showed it. It cannot be taken back. `opportunity_uuids` is "
+                "set on the workflow's declaration, never by the caller."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "workers": _workers_schema({}),
+                    "message_title": {"type": "string", "maxLength": 100},
+                    "message": {"type": "string", "maxLength": 1000},
+                    OPPORTUNITY_UUIDS: {
+                        "type": "object",
+                        "minProperties": 1,
+                        "propertyNames": {"pattern": "^[1-9][0-9]*$"},
+                        "additionalProperties": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+                        },
+                    },
+                },
+                "required": ["workers"],
+                "additionalProperties": False,
+            },
+            execute=_execute_push_notification,
+        ),
     )
 }
 
@@ -914,6 +998,12 @@ def _resolve(
     if unknown:
         raise ActionError("invalid", f"not workers on this run or page: {unknown[:10]}")
 
+    if action["type"] == "send_push_notification":
+        # No Labs task is made, so none of a task's title and priority: what the worker
+        # reads is only what the person typed.
+        _push_args(action, merged)
+        return merged, []
+
     merged.setdefault("priority", "medium")
     merged.setdefault("title", action["label"])
     skipped: list[dict] = []
@@ -945,6 +1035,25 @@ def _resolve(
 
             merged["bot"] = SYNTHETIC_BOT
     return merged, skipped
+
+
+def _push_args(action: dict, merged: dict) -> None:
+    """``send_push_notification``: the text trimmed, and each worker's opportunity matched to
+    the UUID the workflow declares for it, so a message never goes out on another one."""
+    merged["message_title"] = (merged.get("message_title") or "").strip()
+    merged["message"] = (merged.get("message") or "").strip()
+    if not merged["message"]:
+        raise ActionError("invalid", "message: write the message to send")
+    declared = action["defaults"].get(OPPORTUNITY_UUIDS) or {}
+    if (merged.get(OPPORTUNITY_UUIDS) or {}) != declared:
+        raise ActionError("invalid", f"{OPPORTUNITY_UUIDS} is set on the workflow, not by the caller")
+    unknown = sorted({i["key"].split("::", 1)[0] for i in merged["workers"]} - set(declared))
+    if unknown:
+        raise ActionError(
+            "invalid",
+            f"This action is not set up for opportunity {', '.join(unknown[:10])}: add its Connect UUID to the "
+            f"action's {OPPORTUNITY_UUIDS} on the workflow.",
+        )
 
 
 #: How long a Connect task is given when neither the call nor the declaration says.
@@ -1719,6 +1828,10 @@ def preview(
     if action["type"] == "create_connect_task":
         connect_task_type = _preview_connect_task_type(user, run, args, needs, out)
 
+    if action["type"] == "send_push_notification" and _all_synthetic(args):
+        out["synthetic"] = True
+        out["synthetic_note"] = SYNTHETIC_PUSH_NOTE
+
     workers = []
     for item in args["workers"]:
         who = roster[item["key"]]
@@ -1733,6 +1846,9 @@ def preview(
         if action["type"] == "create_connect_task":
             name = (connect_task_type or {}).get("name") or "Connect task"
             row["prompt"] = f"{name}, assigned in Connect, due {args['due_date']}."
+        if action["type"] == "send_push_notification":
+            # The exact text the phone shows, for the person confirming to read.
+            row["prompt"] = f"{args['message_title'] or 'Notification from Connect'}\n{args['message']}"
         if action["type"] == "start_ocs_outreach":
             row["prompt"] = item.get("prompt") or args.get("prompt")
             if coach_briefing.is_briefing(row["prompt"]):
