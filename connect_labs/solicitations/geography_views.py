@@ -142,6 +142,8 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
     }
     if need:
         picker["layers"] = [need["picker_layer"]]
+        # Open at the level the need is given for, so what is shaded is what can be picked.
+        picker["level"] = max((r["level"] or 0 for r in need["ranking"]["rows"]), default=0) or None
     return {
         "call": call,
         "need": need,
@@ -726,6 +728,9 @@ class AreaAnswersView(_CallAnswersPage):
         subs, synthetic = self._answers(call, request)
         need = _need_for(call)
         table = targeting.answers_table(subs, need)
+        for org in table["orgs"]:
+            # The page says once that it is simulated, so a column need not say it again.
+            org.column_name = org.name.replace("(simulated)", "").strip() if synthetic else org.name
         top = len(self.READY_COLOURS) - 1
         ready_layer = {
             "id": "ready",

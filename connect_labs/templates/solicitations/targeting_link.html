@@ -4,7 +4,7 @@
 {% block title %}Where {{ target_name }} could work · Connect Labs{% endblock %}
 
 {% block content %}
-<div class="max-w-screen-lg mx-auto px-0 sm:px-4 py-4 sm:py-8">
+<div class="{% if need %}max-w-screen-2xl{% else %}max-w-screen-lg{% endif %} mx-auto px-0 sm:px-4 py-4 sm:py-8">
   <div class="bg-white rounded-xl shadow-sm p-4 sm:p-8">
     <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">{{ target_name }}{% if call %} · {{ call.title }}{% endif %}</p>
     {% if choose_programme %}
@@ -44,7 +44,9 @@
 
       <form method="post">{% csrf_token %}
         <input type="hidden" name="programme" value="{{ programme }}">
+        {% if need %}<div class="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6"><div class="min-w-0">{% endif %}
         {% include "labs/_area_picker.html" with picker=picker %}
+        {% if need %}</div><div class="min-w-0">{% endif %}
         <input type="hidden" name="areas" id="geo-areas-input" value="">
         <div id="tg-grades" class="mt-4" data-testid="tg-grades"></div>
         <input type="hidden" name="graded" id="tg-graded-input" value="">
@@ -56,6 +58,7 @@
             <input type="text" name="note" maxlength="2000" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
           </label>
         </div>
+        {% if need %}</div></div>{% endif %}
         {% if preview %}<p class="mt-4 text-sm text-gray-500">The organisation saves its answer here.</p>{% else %}<button type="submit" id="tg-save" class="mt-4 w-full sm:w-auto inline-flex justify-center items-center px-5 py-3 bg-indigo-600 text-white text-base font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50">
           <i class="fa-solid fa-floppy-disk mr-2"></i>Save
         </button>{% endif %}

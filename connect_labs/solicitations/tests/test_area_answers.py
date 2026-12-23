@@ -247,3 +247,21 @@ def test_the_tools_set_the_need_map_and_read_the_answers(world):
         "grades": ["working"],
         "could_work_now": 1,
     }
+
+
+def test_the_shade_switch_is_a_served_script_and_columns_do_not_repeat_simulated(client, world):
+    """base.html puts page scripts in the head, so an inline one ran before the switch existed: it is deferred."""
+    world["a"].name = "Org A (simulated)"
+    world["a"].save(update_fields=["name"])
+    _answer(world, world["a"], ("Hightown", "d-high", "confident"))
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answers", args=[world["call"].public_id]))
+    body = page.content.decode()
+    assert "labs/area_answers" in body
+    assert page.context["table"]["orgs"][0].column_name == "Org A"
+
+
+def test_the_entry_page_opens_at_the_level_need_is_given_for(client, world):
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
+    assert page.context["picker"]["level"] == 2
