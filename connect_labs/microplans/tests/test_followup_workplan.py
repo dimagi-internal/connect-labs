@@ -257,3 +257,18 @@ def test_connect_times_with_and_without_a_zone_compare():
         {},
     )
     assert fw["totals"]["completed"] == 1
+
+
+def test_interview_length_from_connect_runs_from_form_opened_to_form_finished():
+    """Connect sets visit_date to the form's timeStart, so the length must come from timeEnd: read
+    from visit_date it was always blank, and "too short" never fired (found on real visits, 23 Dec)."""
+    from connect_labs.microplans.followup import connect_visits
+    from connect_labs.microplans.followup import fieldwork_monitor as fm
+
+    start, end = "2026-12-23T09:00:00.000Z", "2026-12-23T09:07:00.000Z"
+    form = {"household_id": "HH-0001", "reached": "yes", "meta": {"timeStart": start, "timeEnd": end}}
+    [visit] = connect_visits.survey_visits([{"username": "ada", "visit_date": start, "form_json": {"form": form}}])
+    assert fm._minutes(visit) == 7
+    form["meta"] = {}
+    [visit] = connect_visits.survey_visits([{"username": "ada", "visit_date": start, "form_json": {"form": form}}])
+    assert visit["visited_at"] == start and fm._minutes(visit) is None
