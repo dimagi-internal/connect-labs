@@ -978,7 +978,11 @@
     function openCountry(iso, quiet) {
       flight += 1;
       finder.setCountry(iso, true);
-      if (levels().indexOf(level) === -1) setLevel(levels()[0], true);
+      if (levels().indexOf(level) === -1) {
+        // Countries come first, so the level asked for could not be used until now.
+        const asked = levels().indexOf(Number(opts.level)) !== -1;
+        setLevel(asked ? Number(opts.level) : levels()[0], true);
+      }
       refreshLevels();
       if (map && iso && !quiet) zoomToCountry(iso);
     }
