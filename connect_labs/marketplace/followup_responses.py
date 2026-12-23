@@ -330,7 +330,7 @@ def set_link(round_, form_key: str, org_name: str, response_id: int | None) -> l
         form = next((f for f in forms if f["key"] == form_key), None)
         if form is None:
             raise ValidationError(
-                f"No follow-up form {form_key!r} on this round; it has: {', '.join(f['key'] for f in forms) or 'none'}."
+                f"No form {form_key!r} on this round; it has: {', '.join(f['key'] for f in forms) or 'none'}."
             )
         rows = [
             f
