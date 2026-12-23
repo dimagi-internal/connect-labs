@@ -352,7 +352,8 @@ def consignment_dispatch(access, data):
     name="consignment_receive",
     summary=(
         "Record that a consignment arrived. Received short, the difference is written off as a loss "
-        "naming the consignment rather than left on the road."
+        "naming the consignment rather than left on the road. Give received_by, the person who counted "
+        "it in, and shortfall_reason when some was missing."
     ),
     input_schema=obj(
         {
@@ -361,6 +362,8 @@ def consignment_dispatch(access, data):
                 ("received_on",),
                 received_on=_DATE,
                 quantity_received={"type": ["number", "string"], "minimum": 0},
+                received_by={"type": "string", "maxLength": 120},
+                shortfall_reason={"type": "string", "maxLength": 255},
             ),
         },
         required=("consignment_id", "data"),

@@ -23,7 +23,7 @@ from django.utils.translation import gettext_lazy as _
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.supply_chain.forms import DATE, INPUT, SEARCHABLE, SELECT
-from connect_labs.supply_chain.models import AwardApproval, Contract, Item, Payment, Shipment, SupplyPoint
+from connect_labs.supply_chain.models import AwardApproval, Consignment, Contract, Item, Payment, Shipment, SupplyPoint
 from connect_labs.supply_chain.update_links.models import COVERAGE_LISTED, COVERAGE_ORGANISATION
 from connect_labs.supply_chain.update_links.operations import DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS
 from connect_labs.supply_chain.update_links.service import CONFIRMABLE, SUPPLIER_SHIPMENT_STATUSES
@@ -36,6 +36,7 @@ __all__ = [
     "RecordShipmentForm",
     "UpdateShipmentForm",
     "RecordReceiptForm",
+    "ReceiveStockForm",
     "RecordStockCountForm",
     "RecordReleaseForm",
     "RecordAnswerForm",
@@ -605,7 +606,49 @@ ANSWER_FILE_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"]
 ANSWER_FILE_MAX_BYTES = 12 * 1024 * 1024
 
 
-class RecordReceiptForm(PublicForm):
+def _signature():
+    """The sign-off. The link says which organisation; only the person holding the phone can say who."""
+    return forms.CharField(
+        label=_("Received and checked by"),
+        max_length=120,
+        widget=forms.TextInput(attrs={**INPUT, "autocomplete": "name", "placeholder": _("Your full name")}),
+        help_text=_("Your name goes on the record as the person who signed for this delivery."),
+    )
+
+
+def _delivery_photo():
+    """Opened and checked as a picture, so the type kept is the file's own and not what the browser called it."""
+    return forms.ImageField(
+        label=_("Photo of the delivery (optional)"),
+        required=False,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg"])],
+        widget=forms.FileInput(attrs={"class": "text-sm", "accept": "image/jpeg,image/png"}),
+    )
+
+
+class _SignedDelivery(PublicForm):
+    """Goods counted in and signed for by a named person, with a photo if they took one."""
+
+    def clean(self):
+        cleaned = super().clean()
+        photo = cleaned.get("photo")
+        if photo and photo.size > ANSWER_FILE_MAX_BYTES:
+            self.add_error("photo", _("This photo is too large. Send a smaller one."))
+        return cleaned
+
+    def payload(self) -> dict:
+        import base64
+
+        data = {k: v for k, v in self.cleaned_data.items() if k != "photo"}
+        photo = self.cleaned_data.get("photo")
+        if photo:
+            data["photo_filename"] = photo.name
+            data["photo_content_type"] = photo.content_type
+            data["photo_content_base64"] = base64.b64encode(photo.read()).decode()
+        return data
+
+
+class RecordReceiptForm(_SignedDelivery):
     action = "record_receipt"
     title = _("Record goods received")
     intro = _(
@@ -647,20 +690,8 @@ class RecordReceiptForm(PublicForm):
         label=_("Batch or lot"), required=False, max_length=64, widget=forms.TextInput(attrs=INPUT)
     )
     expiry = forms.DateField(label=_("Expiry"), required=False, widget=forms.DateInput(attrs=DATE))
-    # The sign-off. The link says which organisation; only the person holding the phone can say who.
-    received_by = forms.CharField(
-        label=_("Received and checked by"),
-        max_length=120,
-        widget=forms.TextInput(attrs={**INPUT, "autocomplete": "name", "placeholder": _("Your full name")}),
-        help_text=_("Your name goes on the record as the person who signed for this delivery."),
-    )
-    # Opened and checked as a picture, so the type kept is the file's own and not what the browser called it.
-    photo = forms.ImageField(
-        label=_("Photo of the delivery (optional)"),
-        required=False,
-        validators=[FileExtensionValidator(["png", "jpg", "jpeg"])],
-        widget=forms.FileInput(attrs={"class": "text-sm", "accept": "image/jpeg,image/png"}),
-    )
+    received_by = _signature()
+    photo = _delivery_photo()
 
     def limit_to_scope(self, scope):
         if scope is not None:
@@ -686,26 +717,95 @@ class RecordReceiptForm(PublicForm):
 
     def clean(self):
         cleaned = super().clean()
-        photo = cleaned.get("photo")
-        if photo and photo.size > ANSWER_FILE_MAX_BYTES:
-            self.add_error("photo", _("This photo is too large. Send a smaller one."))
         if cleaned.get("quantity_rejected") and not (cleaned.get("rejection_reason") or "").strip():
             self.add_error("rejection_reason", _("Say why, so the rejection can be followed up."))
         return cleaned
 
-    def payload(self) -> dict:
-        import base64
-
-        data = {k: v for k, v in self.cleaned_data.items() if k != "photo"}
-        photo = self.cleaned_data.get("photo")
-        if photo:
-            data["photo_filename"] = photo.name
-            data["photo_content_type"] = photo.content_type
-            data["photo_content_base64"] = base64.b64encode(photo.read()).decode()
-        return data
-
     def is_available(self):
         return self.fields["contract"].queryset.exists() and self.fields["supply_point"].queryset.exists()
+
+
+def _arriving(scope):
+    """Stock on its way from another of the programme's stores to one this link covers."""
+    return Consignment.objects.filter(
+        program_id=scope.link.program_id, status="dispatched", to_supply_point__in=scope.supply_points
+    ).select_related("from_supply_point", "to_supply_point", "commodity", "item")
+
+
+class _ConsignmentChoice(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        what = abbreviate_product(obj.item.name if obj.item_id else obj.commodity.name)
+        amount = f"{quantity_digits(obj.quantity)} {unit_noun(obj.quantity_unit, obj.quantity)}"
+        batch = f", batch {obj.batch}" if obj.batch else ""
+        return (
+            f"{amount} of {what}{batch}, from {obj.from_supply_point.name} to {obj.to_supply_point.name} "
+            f"(sent {day_text(obj.dispatched_on)})"
+        )
+
+
+class ReceiveStockForm(_SignedDelivery):
+    """The other end of a trip between two stores: the partner counts it in and signs, with no labs login."""
+
+    action = "receive_stock"
+    title = _("Sign for stock from another store")
+    intro = _(
+        "Stock on its way to you. What you count in becomes stock at your store. Anything missing is recorded "
+        "as lost on the way, with your reason."
+    )
+    submit_label = _("Sign for this delivery")
+    done_noun = _("delivery")
+    only_when_available = True
+
+    consignment = _ConsignmentChoice(
+        label=_("Delivery"), queryset=Consignment.objects.none(), widget=forms.Select(attrs=SELECT)
+    )
+    received_on = forms.DateField(label=_("Received on"), widget=forms.DateInput(attrs=DATE))
+    quantity_received = _quantity(_("Quantity that arrived"), allow_zero=True)
+    shortfall_reason = forms.CharField(
+        label=_("Why any was missing"),
+        required=False,
+        max_length=255,
+        widget=forms.TextInput(attrs={**INPUT, "placeholder": _("e.g. one carton wet")}),
+    )
+    photo = _delivery_photo()
+    received_by = _signature()
+
+    def limit_to_scope(self, scope):
+        if scope is not None:
+            self.fields["consignment"].queryset = _arriving(scope)
+
+    def rows(self):
+        return [
+            "consignment",
+            _pair("quantity_received", "received_on"),
+            "shortfall_reason",
+            "photo",
+            "received_by",
+        ]
+
+    def clean(self):
+        cleaned = super().clean()
+        sent, received = cleaned.get("consignment"), cleaned.get("quantity_received")
+        if sent is None:
+            return cleaned
+        if received is not None:
+            carried = f"{quantity_digits(sent.quantity)} {unit_noun(sent.quantity_unit, sent.quantity)}"
+            if received > sent.quantity:
+                self.add_error(
+                    "quantity_received", _("Only %(carried)s were sent. Check the count.") % {"carried": carried}
+                )
+            elif received < sent.quantity and not (cleaned.get("shortfall_reason") or "").strip():
+                self.add_error(
+                    "shortfall_reason",
+                    _("%(carried)s were sent. Say why any are missing, so it can be followed up.")
+                    % {"carried": carried},
+                )
+        if cleaned.get("received_on") and cleaned["received_on"] < sent.dispatched_on:
+            self.add_error("received_on", _("This is before the delivery left."))
+        return cleaned
+
+    def is_available(self):
+        return self.fields["consignment"].queryset.exists()
 
 
 class RecordStockCountForm(PublicForm):
@@ -1028,6 +1128,7 @@ PUBLIC_FORMS = {
         RecordShipmentForm,
         UpdateShipmentForm,
         RecordReceiptForm,
+        ReceiveStockForm,
         RecordStockCountForm,
         RecordReleaseForm,
         ConfirmHandoutForm,
