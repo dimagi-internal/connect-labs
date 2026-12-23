@@ -105,3 +105,14 @@ test('a picked place says how it ranks on the need map, and an unranked one says
     'Need 44, #9 of 74 (Banadir as a whole)',
   );
 });
+
+test('a country added with no places in it is an area to grade only where the page allows it', () => {
+  const text = JSON.stringify([
+    { name: 'Somalia', level: 0, no_detail: true },
+    { name: 'Baydhaba', level: 2 },
+  ]);
+  const names = (list) => list.map((a) => a.name);
+  assert.deepEqual(names(T.pickedAreas(text, true)), ['Baydhaba']);
+  assert.deepEqual(names(T.pickedAreas(text)), ['Somalia', 'Baydhaba']);
+  assert.deepEqual(T.pickedAreas('not json', true), []);
+});

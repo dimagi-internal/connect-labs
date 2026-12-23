@@ -11,6 +11,7 @@
  *
  * Config (json_script, `tg-config`): {grades: [{key, label, colour}], previous:
  * {key: {grade, grade_label, note}}, picker_input, output, mount, submitted_at}.
+ * `places_only`: a country added with no places in it is not an area to grade.
  * A <select> per area, so it works with a thumb on a phone.
  */
 (function (global) {
@@ -24,6 +25,18 @@
     return `${desc.source || ''}:${desc.region || ref.region || ''}:${
       desc.name || ''
     }`;
+  }
+
+  // The picker's hidden input, read. With `placesOnly`, a country added with no places in it is left
+  // out: a page that opens on a country has not been told anything about it yet.
+  function pickedAreas(text, placesOnly) {
+    let areas = [];
+    try {
+      areas = text ? JSON.parse(text) : [];
+    } catch (e) {
+      areas = [];
+    }
+    return placesOnly ? areas.filter((desc) => !desc.no_detail) : areas;
   }
 
   // Rows for the picked areas, in the picker's order, each with the grade it has (or had).
@@ -302,11 +315,7 @@
     }
 
     function fromPicker() {
-      try {
-        picked = pickerInput.value ? JSON.parse(pickerInput.value) : [];
-      } catch (e) {
-        picked = [];
-      }
+      picked = pickedAreas(pickerInput.value, cfg.places_only);
       render();
     }
 
@@ -328,5 +337,13 @@
     else boot();
   }
 
-  global.TargetingGrades = { areaKey, rows, payload, needText, create, boot };
+  global.TargetingGrades = {
+    areaKey,
+    pickedAreas,
+    rows,
+    payload,
+    needText,
+    create,
+    boot,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

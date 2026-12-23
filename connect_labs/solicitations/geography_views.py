@@ -144,11 +144,14 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
         picker["layers"] = [need["picker_layer"]]
         # Open at the level the need is given for, so what is shaded is what can be picked.
         picker["level"] = max((r["level"] or 0 for r in need["ranking"]["rows"]), default=0) or None
+        # And on the country it is given for, so need is in view before anything is typed.
+        picker["start_countries"] = need["countries"]
     return {
         "call": call,
         "need": need,
         "need_top": need["ranking"]["rows"][:8] if need else [],
         "programme_label": targeting.programme_label(programme_key, vocab),
+        "any_programme": not programme_key,
         "picker": picker,
         "tg_config": {
             "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
@@ -171,6 +174,7 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
             ),
             "need_label": need["ranking"]["value_label"] if need else "",
             "need_of": need["ranking"]["of"] if need else 0,
+            "places_only": bool(need),
         },
     }
 

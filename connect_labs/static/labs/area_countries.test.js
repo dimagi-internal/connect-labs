@@ -754,6 +754,22 @@ describe('with the map beside the list', () => {
     expect(hooks.getLevel()).toBe(2);
   });
 
+  it('starts on the countries the page names, at the level it asks for', async () => {
+    arrive();
+    const picker = await page({
+      startCountries: ['UGA'],
+      level: 2,
+      mapEl: document.createElement('div'),
+      token: 't',
+    });
+    picker.map().load();
+    await flush();
+    expect(chips()).toEqual(['Uganda · needs detail']);
+    expect(hooks.getCountryIso()).toBe('UGA');
+    expect(hooks.getLevel()).toBe(2);
+    expect(byId('where').textContent).toBe('Where in Uganda?');
+  });
+
   it('says so when the map cannot be loaded, and the list still works', async () => {
     window.mapboxReady = Promise.resolve(false);
     const mapEl = document.createElement('div');
