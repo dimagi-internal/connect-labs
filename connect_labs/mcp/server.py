@@ -111,6 +111,22 @@ def _unknown_arguments(spec, arguments: dict) -> list[str]:
     return sorted(k for k in arguments if k not in accepted and k not in declared and k not in ("wait", "progress"))
 
 
+def _missing_arguments(spec, arguments: dict) -> list[str]:
+    """Arguments the tool's schema requires that were not given and that the handler has no default for."""
+    import inspect
+
+    required = (spec.input_schema or {}).get("required") or []
+    try:
+        params = inspect.signature(spec.handler).parameters
+    except (TypeError, ValueError):
+        return []
+    return [
+        name
+        for name in required
+        if name not in arguments and name in params and params[name].default is inspect.Parameter.empty
+    ]
+
+
 def _closing_connections(fn):
     """Wrap a sync callable so it closes this thread's DB connections on exit.
 
@@ -823,6 +839,15 @@ def _run_registry_tool_inner(
             {"reason": "unknown_argument", "unknown": unknown, "takes": takes},
         )
         raise _tool_error(err) from err
+    missing = _missing_arguments(spec, arguments)
+    if missing:
+        audit(user, spec.name, arguments, success=False, error_code="INVALID_SCHEMA", is_write=spec.is_write)
+        err = MCPToolError(
+            "INVALID_SCHEMA",
+            f"{spec.name} needs {', '.join(map(repr, missing))}.",
+            {"reason": "missing_argument", "missing": missing},
+        )
+        raise _tool_error(err) from err
     delegated = (getattr(access_token, "claims", None) or {}).get("auth_method") == "delegated"
     if delegated:
         # Before anything is read for it: a run page's grant reaches only its own run and
@@ -902,6 +927,15 @@ def _run_registry_tool_inner(
         audit(user, spec.name, arguments, success=False, error_code=e.code, is_write=spec.is_write)
         raise _tool_error(e) from e
     except Exception as e:  # noqa: BLE001
+        if isinstance(e, LabsAPIError) and e.status_code == 404:
+            # Connect's answer, not a fault: it does not have this, or this person may not see it.
+            audit(user, spec.name, arguments, success=False, error_code="NOT_FOUND", is_write=spec.is_write)
+            err = MCPToolError(
+                "NOT_FOUND",
+                f"Connect has nothing here that you can see: it does not exist, or your account has no access. ({e})",
+                {"reason": "not_found_or_no_access"},
+            )
+            raise _tool_error(err) from e
         audit(user, spec.name, arguments, success=False, error_code="UPSTREAM_ERROR", is_write=spec.is_write)
         # Surface the full traceback inline — same diagnostic choice the old
         # transport made; faster to debug than digging through CloudWatch. The

@@ -375,7 +375,11 @@ class LabsRecordAPIClient:
             return self._attach_snapshot_loaders([record_class(item) for item in records_data])
 
         except httpx.HTTPError as e:
-            logger.error(f"Failed to fetch records: {e}", exc_info=True)
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404:
+                # An answer, as in get_record_by_id: this scope is not there, or not this person's to read.
+                logger.info("No records served for this scope")
+            else:
+                logger.error(f"Failed to fetch records: {e}", exc_info=True)
             raise _wrap_http_error(f"Failed to fetch records from production API: {e}", e) from e
 
     @_audited(_AuditAction.READ)

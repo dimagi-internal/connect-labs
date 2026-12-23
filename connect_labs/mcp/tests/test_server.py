@@ -172,6 +172,30 @@ def test_run_registry_tool_surfaces_labs_api_detail(monkeypatch):
     assert "forbidden body" in msg
 
 
+def test_what_connect_does_not_serve_is_an_answer_not_a_fault(monkeypatch, caplog):
+    from fastmcp.exceptions import ToolError
+
+    from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+    from connect_labs.mcp import server
+    from connect_labs.mcp.tool_registry import Tool as RegistryToolSpec
+
+    def _absent(user):
+        raise LabsAPIError("404 for program 5", status_code=404, body="")
+
+    codes = []
+    spec = RegistryToolSpec(
+        name="t", description="d", input_schema={"type": "object"}, handler=_absent, is_write=False
+    )
+    monkeypatch.setattr(server, "_write_audit", lambda *a, **k: codes.append(k.get("error_code")))
+    monkeypatch.setattr(server, "current_user", lambda: None)
+
+    with pytest.raises(ToolError) as excinfo:
+        server._run_registry_tool(spec, {})
+    assert "your account has no access" in str(excinfo.value) and "Traceback" not in str(excinfo.value)
+    assert codes == ["NOT_FOUND"]
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
 def test_run_registry_tool_maps_mcptoolerror_code(monkeypatch):
     """An MCPToolError raised by a handler becomes a ToolError carrying its
     message; the original code is recoverable via the cause chain."""

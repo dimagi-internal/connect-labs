@@ -1,4 +1,5 @@
-"""An argument a tool does not take is refused by name, not raised as a TypeError traceback.
+"""An argument a tool does not take, or one it needs and did not get, is refused by name, not raised as a
+TypeError traceback.
 
 data_chat_eval (header-matches-raw): the run-page agent passed data_query's `workflow` to
 data_workflow_context and got "TypeError: ... unexpected keyword argument 'workflow'" with
@@ -35,3 +36,24 @@ def test_a_tool_taking_any_keyword_is_not_second_guessed(raw_pat):
     spec = get_tool("data_query")
     assert server._unknown_arguments(spec, {"sql": "select 1", "opportunity_ids": [1], "wait": True}) == []
     assert server._unknown_arguments(spec, {"sql": "select 1", "bogus": 1}) == ["bogus"]
+
+
+@pytest.mark.django_db
+def test_an_argument_the_tool_needs_is_asked_for_by_name(raw_pat):
+    out = call_tool(raw_pat, "list_funds", {})
+    error = out["result"]["structuredContent"]["error"]
+    assert error["code"] == "INVALID_SCHEMA"
+    assert error["details"] == {"reason": "missing_argument", "missing": ["program_id"]}
+    assert "Traceback" not in error["message"]
+
+
+def test_a_required_argument_the_handler_can_do_without_is_not_asked_for():
+    from connect_labs.mcp import server
+    from connect_labs.mcp.tool_registry import Tool
+
+    def handler(user, a, b=None):
+        return {}
+
+    spec = Tool(name="t", description="d", input_schema={"required": ["a", "b"]}, handler=handler, is_write=False)
+    assert server._missing_arguments(spec, {}) == ["a"]
+    assert server._missing_arguments(spec, {"a": None}) == []
