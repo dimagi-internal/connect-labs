@@ -1560,14 +1560,10 @@
   }
 
   // The visit laid out for reading (visit_view.js), over the record it was read from.
-  function visitBody(visit) {
-    const { facts, sections } = window.LabsVisitView;
-    const pairs = (rows) =>
-      el(
-        'dl',
-        { class: 'ex-pairs' },
-        rows.map(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]).flat(),
-      );
+  function visitBody(visit, scopeOf) {
+    const { facts } = window.LabsVisitView;
+    const form = el('div', {}, visitForm(visit));
+    relabel(visit, scopeOf, form);
     return el(
       'div',
       { class: 'ex-visit' },
@@ -1578,13 +1574,7 @@
           el('div', {}, el('dt', {}, k), el('dd', {}, v)),
         ),
       ),
-      el(
-        'div',
-        { class: 'ex-sections' },
-        sections(visit).map((s) =>
-          el('section', {}, el('h3', {}, s.title), pairs(s.rows)),
-        ),
-      ),
+      form,
       el(
         'details',
         {},
@@ -1592,6 +1582,78 @@
         el('pre', { class: 'ex-json' }, JSON.stringify(visit, null, 2)),
       ),
     );
+  }
+
+  // The submitted form's sections; `labels` is the form's own words, once they are read.
+  function visitForm(visit, labels) {
+    const { sections } = window.LabsVisitView;
+    const pairs = (rows) =>
+      el(
+        'dl',
+        { class: 'ex-pairs' },
+        rows
+          .map((r) => [
+            // Where the answer sits in form_json (and a cut label in full) stays on hover.
+            el('dt', { title: r.hint }, r.label),
+            el(
+              'dd',
+              {},
+              Array.isArray(r.value)
+                ? el(
+                    'ul',
+                    {},
+                    r.value.map((v) => el('li', {}, v)),
+                  )
+                : r.value,
+            ),
+          ])
+          .flat(),
+      );
+    const all = sections(visit, labels);
+    return [
+      el(
+        'div',
+        { class: 'ex-sections' },
+        all
+          .filter((s) => !s.folded)
+          .map((s) =>
+            el(
+              'section',
+              {},
+              el('h3', { title: s.hint || '' }, s.title),
+              pairs(s.rows),
+            ),
+          ),
+      ),
+      ...all
+        .filter((s) => s.folded)
+        .map((s) =>
+          el(
+            'details',
+            { class: 'ex-folded' },
+            el('summary', {}, `${s.title} (${s.rows.length})`),
+            pairs(s.rows),
+          ),
+        ),
+    ];
+  }
+
+  // The visit is drawn at once; the form's own words replace its question ids when they
+  // arrive. They can take a few seconds the first time (the app is read from CommCare HQ).
+  async function relabel(visit, scopeOf, into) {
+    const form = (visit.form_json || {}).form;
+    if (!form || !cfg.questionLabelsUrl) return;
+    try {
+      const labels = await post(cfg.questionLabelsUrl, {
+        ...scopeOf,
+        opportunity_id: visit.opportunity_id,
+        xmlns: form['@xmlns'] || '',
+      });
+      if (labels.available)
+        into.replaceChildren(...visitForm(visit, labels.questions));
+    } catch (e) {
+      // The names already shown stay.
+    }
   }
 
   // Row level: the whole visit -- every column and the full submitted form -- in a tab,
@@ -1623,7 +1685,7 @@
           { class: 'ex-card' },
           el('div', { class: 'ex-bar' }, el('b', {}, `Visit ${visitId}`)),
           visit
-            ? visitBody(visit)
+            ? visitBody(visit, scopeOf)
             : el(
                 'div',
                 { class: 'ex-error' },

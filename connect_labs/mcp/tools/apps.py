@@ -97,7 +97,7 @@ def get_opportunity_apps(user, opportunity_id: int, app_type: str = "both") -> d
     except (TypeError, ValueError):
         raise MCPToolError("INVALID_SCHEMA", f"opportunity_id must be an integer; got {opportunity_id!r}.")
 
-    return _app_structure(user, opportunity_id, app_type)
+    return app_structure(user, opportunity_id, app_type)
 
 
 def _wanted(apps: dict, app_type: str) -> dict:
@@ -105,7 +105,9 @@ def _wanted(apps: dict, app_type: str) -> dict:
     return {f"{side}_app": apps.get(f"{side}_app") for side in sides}
 
 
-def _synthetic_apps(user, opportunity_id: int, app_type: str) -> dict | None:
+def _synthetic_apps(
+    user, opportunity_id: int, app_type: str, *, timeout: float = APP_STRUCTURE_TIMEOUT_SECONDS
+) -> dict | None:
     """A synthetic opportunity's apps: from its fixtures, else from the real opportunity it
     was cloned from. None when ``opportunity_id`` is not synthetic."""
     from connect_labs.labs.synthetic.registry import get_synthetic_opp
@@ -128,19 +130,21 @@ def _synthetic_apps(user, opportunity_id: int, app_type: str) -> dict | None:
         return _wanted(apps, app_type)
     source = getattr(synthetic, "cloned_from_opportunity_id", None)
     if source:
-        out = _connect_apps(user, int(source), app_type)
+        out = _connect_apps(user, int(source), app_type, timeout=timeout)
         return {**out, "source_opportunity_id": int(source)}
     return _wanted({}, app_type)
 
 
-def _app_structure(user, opportunity_id: int, app_type: str) -> dict:
-    synthetic = _synthetic_apps(user, opportunity_id, app_type)
+def app_structure(user, opportunity_id: int, app_type: str, *, timeout: float = APP_STRUCTURE_TIMEOUT_SECONDS) -> dict:
+    """An opportunity's apps, real or synthetic, read as ``user``. Also the Data page's
+    question labels (``labsdata/question_labels.py``), which waits less long."""
+    synthetic = _synthetic_apps(user, opportunity_id, app_type, timeout=timeout)
     if synthetic is not None:
         return synthetic
-    return _connect_apps(user, opportunity_id, app_type)
+    return _connect_apps(user, opportunity_id, app_type, timeout=timeout)
 
 
-def _connect_apps(user, opportunity_id: int, app_type: str) -> dict:
+def _connect_apps(user, opportunity_id: int, app_type: str, *, timeout: float = APP_STRUCTURE_TIMEOUT_SECONDS) -> dict:
     token = require_connect_token(user)
     client = LabsRecordAPIClient(access_token=token)
     try:
@@ -149,7 +153,7 @@ def _connect_apps(user, opportunity_id: int, app_type: str) -> dict:
             resp = client.http_client.get(
                 url,
                 params={"app_type": app_type},
-                timeout=APP_STRUCTURE_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
         except httpx.RequestError as e:
             raise MCPToolError(
@@ -187,7 +191,7 @@ FORM_TEXT_LIMIT = 4000
 TOTAL_TEXT_LIMIT = 40000
 
 
-def _words(value) -> str:
+def label_words(value) -> str:
     """An HQ label (a string, or a ``{lang: text}`` map) as plain text, first language."""
     if isinstance(value, dict):
         value = next((v for v in value.values() if isinstance(v, str) and v.strip()), "")
@@ -196,7 +200,7 @@ def _words(value) -> str:
     import re
 
     text = re.sub(r"<output[^>]*/>", "…", value)
-    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"</?[A-Za-z][^>]*>", " ", text)
     text = re.sub(r"[*_#`]+", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -208,10 +212,10 @@ def _form_lines(questions: list) -> list[str]:
     for q in questions or []:
         if not isinstance(q, dict):
             continue
-        label = _words(q.get("label"))
+        label = label_words(q.get("label"))
         if label:
             lines.append(label)
-        opts = [_words(o.get("label")) for o in q.get("options") or [] if isinstance(o, dict)]
+        opts = [label_words(o.get("label")) for o in q.get("options") or [] if isinstance(o, dict)]
         opts = [o for o in opts if o]
         if opts:
             lines.append("  choices: " + " | ".join(opts))
@@ -228,12 +232,12 @@ def learn_digest(learn_app: dict | None, search: str | None = None) -> list[dict
     for module in (learn_app or {}).get("modules") or []:
         if not isinstance(module, dict):
             continue
-        mname = _words(module.get("name"))
+        mname = label_words(module.get("name"))
         forms = []
         for form in module.get("forms") or []:
             if not isinstance(form, dict):
                 continue
-            fname = _words(form.get("name"))
+            fname = label_words(form.get("name"))
             text = "\n".join(_form_lines(form.get("questions")))
             if needle and needle not in (mname + " " + fname + " " + text).lower():
                 continue
@@ -273,12 +277,12 @@ def learn_content(user, opportunity_id: int, search: str | None = None) -> dict:
         opportunity_id = int(opportunity_id)
     except (TypeError, ValueError):
         raise MCPToolError("INVALID_SCHEMA", f"opportunity_id must be an integer; got {opportunity_id!r}.")
-    apps = _app_structure(user, opportunity_id, "learn")
+    apps = app_structure(user, opportunity_id, "learn")
     learn = apps.get("learn_app")
     if not isinstance(learn, dict):
         raise MCPToolError("NOT_FOUND", f"Opportunity {opportunity_id} has no Learn app to read.")
     modules = learn_digest(learn, search)
-    out = {"app": _words(learn.get("name")), "modules": modules}
+    out = {"app": label_words(learn.get("name")), "modules": modules}
     if apps.get("source_opportunity_id"):
         out["source_opportunity_id"] = apps["source_opportunity_id"]
     if search and not modules:
