@@ -29,6 +29,8 @@ error: warming is an optimisation, and the worker's own first open installs the 
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
+from urllib.parse import urlsplit
 
 from config import celery_app
 
@@ -40,9 +42,13 @@ MAX_BEAT_APPS = 40
 
 @celery_app.task(name="connect_labs.connect_web.tasks.warm_app_task", ignore_result=True, soft_time_limit=300)
 def warm_app_task(hq_base: str, domain: str, build_id: str) -> str:
-    from . import formplayer
+    from . import cache as lcache
+    from . import engine_power, formplayer
     from .errors import FormplayerError
 
+    if not engine_power.is_awake():  # not worth starting it for: the hourly beat or the first open installs it
+        lcache.unclaim_warm(urlsplit(hq_base).netloc, domain, build_id)
+        return "asleep"
     try:
         return formplayer.warm_app(hq_base, domain, build_id).status
     except FormplayerError as exc:
@@ -88,9 +94,11 @@ def warm_seen_apps() -> int:
     from django.conf import settings
 
     from . import cache as lcache
-    from . import formplayer
+    from . import engine_power, formplayer
 
     if not getattr(settings, "CONNECT_WEB_WARM_APPS", True) or not formplayer.is_configured():
+        return 0
+    if not engine_power.is_awake():
         return 0
     rows = warm_apps(lcache.seen_apps())
     built = sum(1 for r in rows if r.get("template") == "built")
@@ -104,10 +112,16 @@ def journey_check() -> str:
 
     A failure is an ERROR log line (`journey.alert`), which Sentry reports. A run skipped because
     someone holds the worker is a warning: it is not a regression.
-    """
-    from . import journey
 
-    result = journey.run()
+    A sleeping Formplayer is woken for this once a day, which also proves that it wakes; the other
+    runs leave it asleep (``asleep``, not recorded).
+    """
+    from . import engine_power, journey
+
+    if journey.checked_within(timedelta(hours=23)) and not engine_power.is_awake():
+        return "asleep"
+    with engine_power.held("journey-check", minutes=20):
+        result = journey.run()
     journey.record(result, trigger="schedule")
     journey.alert(result)
     return result.status
@@ -155,15 +169,23 @@ def sync_messages_task(session_id: int) -> bool:
     return synced
 
 
-@celery_app.task(name="connect_labs.connect_web.tasks.warm_player_task", ignore_result=True, soft_time_limit=180)
-def warm_player_task(session_id: int, opportunity_id: str | None = None) -> int:
+@celery_app.task(
+    bind=True,
+    name="connect_labs.connect_web.tasks.warm_player_task",
+    ignore_result=True,
+    soft_time_limit=180,
+    max_retries=12,
+    default_retry_delay=15,
+)
+def warm_player_task(self, session_id: int, opportunity_id: str | None = None) -> int:
     """Warm the player for a checked-out worker (`formplayer.warm_player`). Returns how many apps are ready.
 
     A session released or ended before the task runs is skipped; a Connect, HQ or engine failure
-    is logged and ends the run (the worker's own tap does the work then).
+    is logged and ends the run (the worker's own tap does the work then). A sleeping Formplayer has
+    been woken by the attempt, while the worker is still choosing; this tries again until it is up.
     """
     from . import formplayer
-    from .errors import ConnectWebError
+    from .errors import ENGINE_STARTING, ConnectWebError
     from .models import WorkerSession
 
     session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
@@ -173,6 +195,8 @@ def warm_player_task(session_id: int, opportunity_id: str | None = None) -> int:
         ready = formplayer.warm_player(session, opportunity_id)
     except ConnectWebError as exc:
         logger.info("connect_web warm_player_task: worker %s: %s", session.pool_worker_id, exc.error_code or exc)
+        if exc.error_code == ENGINE_STARTING and self.request.retries < self.max_retries:
+            raise self.retry()
         return 0
     logger.info("connect_web warm_player_task: worker %s, %d app(s) ready", session.pool_worker_id, ready)
     return ready

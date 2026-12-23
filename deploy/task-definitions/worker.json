@@ -109,6 +109,10 @@
           "value": "http://formplayer.labs-jj.internal:8080"
         },
         {
+          "name": "CONNECT_WEB_FORMPLAYER_WAKER",
+          "value": "labs-formplayer-waker"
+        },
+        {
           "name": "DB_SSLMODE",
           "value": "verify-full"
         },

@@ -30,7 +30,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -433,6 +433,13 @@ def alert(result: JourneyResult) -> None:
         logger.warning("[connect_web] journey check skipped: %s", result.summary)
     else:
         logger.info("[connect_web] journey check ok for %s: %s", result.worker, result.summary)
+
+
+def checked_within(age: timedelta) -> bool:
+    """Whether a run recorded in the last `age` really used the worker (one that was skipped did not)."""
+    return (
+        JourneyCheck.objects.filter(started_at__gte=timezone.now() - age).exclude(status=JourneyCheck.SKIPPED).exists()
+    )
 
 
 def latest() -> JourneyCheck | None:

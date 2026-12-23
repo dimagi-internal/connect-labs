@@ -665,6 +665,8 @@ CONNECT_WEB_HQ_CLIENT_ID = env("CONNECT_WEB_HQ_CLIENT_ID", default="")
 # Empty means no form engine. `manage.py connect_web_formplayer_check` checks the pair end to end.
 CONNECT_WEB_FORMPLAYER_URL = env("CONNECT_WEB_FORMPLAYER_URL", default="")
 CONNECT_WEB_FORMPLAYER_KEY = env("CONNECT_WEB_FORMPLAYER_KEY", default="")
+# The function that wakes Formplayer when it sleeps (connect_web/engine_power.py). Empty: it is always on.
+CONNECT_WEB_FORMPLAYER_WAKER = env("CONNECT_WEB_FORMPLAYER_WAKER", default="")
 # The HQ server for an app with no install_url, and the only hosts a worker's PersonalID token
 # may be sent to for an HQ token (an app's server is its install_url's host).
 CONNECT_WEB_DEFAULT_HQ_URL = env("CONNECT_WEB_DEFAULT_HQ_URL", default="https://www.commcarehq.org")
