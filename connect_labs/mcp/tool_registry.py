@@ -42,6 +42,10 @@ class Tool:
     #: caller is told at once and the audit row says so. The handler still checks for itself
     #: when it runs (a permission can change while a job waits).
     precheck: Callable[[Any, dict], None] | None = None
+    #: Exception types this tool's handler raises to refuse a call on purpose (a missing field,
+    #: a rule of the domain). The caller gets the sentence, without a traceback, and nothing is
+    #: logged as an error. Anything else a handler raises is still a failure of the tool.
+    refusals: tuple[type[Exception], ...] = ()
 
 
 JOB_RUNNERS = ("worker", "standalone")
@@ -74,6 +78,7 @@ def register(
     job_runner: str = "worker",
     scope_gated_in_handler: tuple[str, ...] = (),
     precheck: Callable[[Any, dict], None] | None = None,
+    refusals: tuple[type[Exception], ...] = (),
 ) -> Callable[[Callable], Callable]:
     """Decorator that registers a tool handler.
 
@@ -127,6 +132,7 @@ def register(
             job_runner=job_runner,
             scope_gated_in_handler=tuple(scope_gated_in_handler),
             precheck=precheck,
+            refusals=tuple(refusals),
         )
         return fn
 

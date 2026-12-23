@@ -78,6 +78,10 @@ SERVER_INSTRUCTIONS = (
 # ---------------------------------------------------------------------------
 
 
+#: ValueErrors nobody raises to refuse a call: unreadable data, so a fault wherever they surface.
+NOT_REFUSALS = (UnicodeError, json.JSONDecodeError)
+
+
 def _tool_error(e: MCPToolError) -> ToolError:
     """The error a client receives: the message, and -- when the tool gave them -- its
     details (a query's ``category`` / ``retryable`` / ``recovery_action``) as a JSON line
@@ -927,6 +931,10 @@ def _run_registry_tool_inner(
         audit(user, spec.name, arguments, success=False, error_code=e.code, is_write=spec.is_write)
         raise _tool_error(e) from e
     except Exception as e:  # noqa: BLE001
+        if isinstance(e, getattr(spec, "refusals", ())) and not isinstance(e, NOT_REFUSALS):
+            # The tool's own answer to what it was asked, not a fault in it.
+            audit(user, spec.name, arguments, success=False, error_code="INVALID_ARGUMENT", is_write=spec.is_write)
+            raise _tool_error(MCPToolError("INVALID_ARGUMENT", getattr(e, "message", "") or str(e))) from e
         if isinstance(e, LabsAPIError) and e.status_code == 404:
             # Connect's answer, not a fault: it does not have this, or this person may not see it.
             audit(user, spec.name, arguments, success=False, error_code="NOT_FOUND", is_write=spec.is_write)
