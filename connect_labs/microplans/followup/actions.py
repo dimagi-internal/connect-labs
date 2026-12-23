@@ -421,7 +421,10 @@ def _preview_confirm(plan, block, args, *, at) -> dict:
         + _first_problem(made["problems"])
         + f" It takes {made['enumerators_needed']} enumerators."
     )
+    if made["overlap"]:
+        summary += f" Careful: {made['overlap']}"
     keep = (
+        "overlap",
         "households",
         "enumerators",
         "enumerator_days",

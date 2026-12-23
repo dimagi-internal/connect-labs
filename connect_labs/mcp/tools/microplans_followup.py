@@ -771,7 +771,7 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
             "batch": {"type": ["integer", "null"], "description": "Only this study-wide batch number."},
             "share": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
             "include_csv": {"type": "boolean", "default": True},
-            "refresh": {"type": "boolean", "default": False},
+            "refresh": {"type": "boolean", "default": True},
             "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
         },
         "required": ["program_id", "plan_id"],
@@ -780,7 +780,7 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
     is_write=True,
 )
 def microplans_followup_draw_backchecks(
-    user, *, program_id, plan_id, batch=None, share=None, include_csv=True, refresh=False, at=None
+    user, *, program_id, plan_id, batch=None, share=None, include_csv=True, refresh=True, at=None
 ):
     from connect_labs.microplans.followup import service
 
@@ -999,7 +999,8 @@ def microplans_followup_action(
         "access_ids": access_ids,
         "start": start,
     }
-    loader = _visits_loader(user, program_id)
+    # A draw samples the interviews completed SO FAR, so it never reads the kept copy of the visits.
+    loader = _visits_loader(user, program_id, refresh=action == "draw_backchecks")
     when = _simulated_at(program_id, at)
     connect = actions.ConnectAccess(token=lambda: require_connect_token(user))
     try:
@@ -1048,7 +1049,7 @@ def microplans_followup_dataset(user, *, program_id, plan_id, include_csv=False)
     from connect_labs.microplans.followup import analysis, service
 
     plan, block = _recurring_plan(user, program_id, plan_id)
-    loader = _visits_loader(user, program_id)
+    loader = _visits_loader(user, program_id, refresh=True)
     try:
         result = service.recurring_monitor(plan, loader)
         visits = service.study_visits(plan, loader)

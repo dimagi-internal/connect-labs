@@ -142,6 +142,44 @@ def test_confirming_again_replans_only_what_is_still_locked(monkeypatch):
     assert entries["2"]["enumerators"] == ["cy", *TEAM] and entries["2"]["starts_at"].startswith("2026-11-16")
 
 
+def test_planning_again_while_a_week_is_out_does_not_double_book_its_enumerators(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    actions.run(da, plan, "unlock_batch")
+    entry = service.planned_entries(_block(da, plan))["1"]
+    last = max(recurring._field_date(entry["starts_at"], d["day"]).date() for d in entry["plan"]["days"])
+    assert last.isoformat() > "2026-11-10"
+    live = da.plans[plan.id]
+    monday = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+    # Left to itself, the rest starts once week 1 is walked; asked to start sooner, it says so.
+    after = service.make_full_plan(live, enumerators=TEAM, at=monday)
+    assert after["overlap"] is None and after["first_day"] > last.isoformat()
+    early = actions.preview(live, "confirm_plan", {"enumerators": TEAM, "start": MONDAY})
+    assert "Week 1 is already out" in early["summary"] and last.isoformat() in early["overlap"]
+    # Other people are free that week.
+    assert service.make_full_plan(live, enumerators=["cy", "di"], start=MONDAY)["overlap"] is None
+
+
+@pytest.mark.django_db
+def test_a_draw_and_the_dataset_read_the_visits_afresh(recurring_tools, monkeypatch):  # noqa: F811
+    """A kept copy a few minutes old once hid 54 of a week's 60 interviews from the back-check draw."""
+    from connect_labs.mcp.tools import microplans_followup as tools
+
+    asked = []
+    real = tools._visits_loader
+
+    def loader(user, program_id, refresh=False):
+        asked.append(refresh)
+        return real(user, program_id, refresh)
+
+    monkeypatch.setattr(tools, "_visits_loader", loader)
+    user, plan = recurring_tools["user"], recurring_tools["plan"]
+    args = {"program_id": 10242, "plan_id": plan.id}
+    _call(user, "microplans_followup_action", {**args, "action": "draw_backchecks", "run": False})
+    _call(user, "microplans_followup_draw_backchecks", args)
+    _call(user, "microplans_followup_dataset", args)
+    assert asked == [True, True, True]
+
+
 def test_connect_gets_every_household_on_confirming_and_an_enumerator_only_the_unlocked_week(
     monkeypatch, connect  # noqa: F811
 ):
