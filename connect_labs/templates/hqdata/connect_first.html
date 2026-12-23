@@ -1,0 +1,14 @@
+{% extends "hqdata/base.html" %}
+{% block hq_content %}
+  <div class="mx-auto max-w-lg rounded-xl border border-gray-200 bg-white p-8 shadow-sm" data-testid="hq-connect-first">
+    <h1 class="mb-2 text-xl font-semibold">Connect CommCare to open this page</h1>
+    <p class="mb-3 text-sm text-gray-700">
+      Labs holds no working CommCare sign-in for you. It needs one to check which CommCare projects you may see.
+    </p>
+    <p class="mb-5 text-sm text-gray-700">
+      Connecting takes you to CommCare to approve it, then brings you back here. It does not start any sync, and you
+      can disconnect again under CommCare sign-in.
+    </p>
+    <a href="{% url 'labs:commcare_initiate' %}?next={{ next|urlencode:'' }}" class="inline-block rounded-lg bg-brand-indigo px-4 py-2 text-sm font-semibold text-white">Connect CommCare</a>
+  </div>
+{% endblock %}

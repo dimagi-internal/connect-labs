@@ -40,12 +40,18 @@ def test_anonymous_goes_to_the_login_page_and_comes_back(client):
     assert client.get("/commcare/login/").status_code == 200
 
 
-def test_a_connect_person_without_commcare_is_sent_to_connect_theirs_first(client):
+def test_a_connect_person_without_commcare_is_asked_not_sent_to_commcare(client, settings):
+    settings.COMMCARE_OAUTH_CLIENT_ID = "client"
     connect_user = UserFactory()
     client.force_login(connect_user)
     resp = client.get("/commcare/")
-    assert resp.status_code == 302 and resp["Location"] == "/labs/commcare/initiate/"
-    assert client.session["commcare_oauth_next"] == "/commcare/"
+    assert resp.status_code == 403
+    assert 'href="/labs/commcare/initiate/?next=%2Fcommcare%2F"' in resp.content.decode()
+    # A form post cannot be come back to, so that goes to the list of projects.
+    assert '?next=%2Fcommcare%2F"' in client.post("/commcare/projects/7/act/").content.decode()
+    # Connecting brings them back to the page they asked for.
+    client.get("/labs/commcare/initiate/", {"next": "/commcare/projects/7/"})
+    assert client.session["commcare_oauth_next"] == "/commcare/projects/7/"
 
 
 def test_a_commcare_session_whose_token_is_gone_is_signed_out(client):
