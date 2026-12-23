@@ -147,6 +147,19 @@ def test_a_child_who_needs_nothing_is_not_visited_by_a_worker_who_is_out():
     assert [v["id"] for v in fixtures["user_visits"]] == [1]
 
 
+def test_workers_go_back_for_the_children_a_stock_out_cost():
+    visits = [_visit(n, day=f"2026-12-{4 + n:02d}") for n in range(1, 4)]
+    supply = _supply({"w1": [("2026-12-04", "1"), ("2026-12-10", "1")]})
+    fixtures = _fixtures(visits)
+    steps = parse_steps({"second_pass": SECOND, "stock_outs": {}})
+    report = apply_steps(fixtures, steps, seed=1, areas=_areas([3]), supplies=[supply]).report
+    # All three planned children were reached before stock ran out on the 6th; two are missing again.
+    assert report["second_pass"]["children_missing_before"] == report["second_pass"]["visits"] == 2
+    # One on hand for the two found: the second stop is counted with the first.
+    assert [v["visit_date"][-2:] for v in fixtures["user_visits"]] == ["05", "10"]
+    assert (report["stock_outs"]["workers_ran_out"], report["stock_outs"]["visits_lost"]) == (1, 3)
+
+
 def test_a_worker_never_handed_an_item_does_not_run_out_of_it():
     fixtures = _fixtures([_visit(1), _visit(2, worker="w2")])
     apply_steps(fixtures, parse_steps({"stock_outs": {}}), seed=1, supplies=[_supply({"w1": [("2026-12-04", "5")]})])

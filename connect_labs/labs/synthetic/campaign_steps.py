@@ -185,6 +185,11 @@ def apply_steps(
     added: list[dict] = []
     removed: list[dict] = []
 
+    if steps.stock_outs:
+        # Before the second pass, so workers also go back for the children a stock-out cost.
+        visits, removed, out.report["stock_outs"] = _stock_outs(visits, steps.stock_outs, supplies or [])
+        if not visits:
+            raise ValueError("no visit is left once stock runs out: check the handouts and the dispensing rules")
     if steps.second_pass:
         if steps.second_pass.start_date <= last:
             raise ValueError(f"second_pass starts {steps.second_pass.start_date}, but the visits run to {last}")
@@ -192,8 +197,11 @@ def apply_steps(
         if names:
             apply_person_names(added, names)
         visits = _in_order(visits + added)
-    if steps.stock_outs:
-        visits, removed, out.report["stock_outs"] = _stock_outs(visits, steps.stock_outs, supplies or [])
+        if steps.stock_outs and added:
+            # The return visits use stock too. Every visit kept above is kept again: it saw the same stock.
+            visits, more, again = _stock_outs(visits, steps.stock_outs, supplies or [])
+            removed += more
+            out.report["stock_outs"] = _both_rounds(out.report["stock_outs"], again)
 
     fixtures["user_visits"] = visits
     _rebuild_workers(fixtures, visits)
@@ -438,6 +446,16 @@ def _stock_outs(visits, step: StockOutStep, supplies: list[ItemSupply]) -> tuple
             "stock_outs": [{**o, "from": o["from"].isoformat()} for o in outs],
         },
     )
+
+
+def _both_rounds(first: dict, second: dict) -> dict:
+    outs = first["stock_outs"] + second["stock_outs"]
+    return {
+        "items": first["items"],
+        "workers_ran_out": len({o["worker"] for o in outs}),
+        "visits_lost": first["visits_lost"] + second["visits_lost"],
+        "stock_outs": sorted(outs, key=lambda o: (o["worker"], o["from"])),
+    }
 
 
 # --- training and pay ---------------------------------------------------------------
