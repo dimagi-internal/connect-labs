@@ -8,13 +8,6 @@ from django.utils.translation import gettext_lazy as _
 
 from connect_labs.commcarehq.models import HQServer
 from connect_labs.users.managers import UserManager
-from connect_labs.utils.permission_const import (
-    ALL_ORG_ACCESS,
-    DEMO_USER_ACCESS,
-    KPI_REPORT_ACCESS,
-    OTP_ACCESS,
-    PRODUCT_FEATURES_ACCESS,
-)
 
 
 class User(AbstractUser):
@@ -88,11 +81,6 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email or self.username
-
-    @property
-    def show_internal_features(self):
-        internal_features = [OTP_ACCESS, DEMO_USER_ACCESS, KPI_REPORT_ACCESS, ALL_ORG_ACCESS, PRODUCT_FEATURES_ACCESS]
-        return any([self.has_perm(perm) for perm in internal_features])
 
 
 class ConnectIDUserLink(models.Model):

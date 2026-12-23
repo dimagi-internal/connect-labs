@@ -213,37 +213,6 @@ retry three times with exponential backoff, then fail the task loudly.
 - **Turning it back off** is one env var. The identity, DNS records and IAM
   policy can all stay in place.
 
-### The inherited monthly reminder — the one unattended send path
-
-Turning delivery on means auditing what can send *without* anyone asking. In labs
-there was exactly one such path, inherited from prod Connect:
-`connect_labs.program.tasks.send_monthly_delivery_reminder_email`, registered as a
-django-celery-beat `PeriodicTask` by `program/migrations/0009_…`, firing on the
-25th of each month at 09:00 UTC. The worker runs `celery … worker --beat` with the
-DatabaseScheduler, so it really does fire — it last ran 2026-07-25.
-
-It reached nobody, because it walks `Organization → UserOrganizationMembership`
-and both tables are empty in labs (`organizations: 0`, `memberships: 0`,
-`completedwork: 0`). But `users` is **not** empty — OAuth login writes a real
-Django `User`, and there were 70 real addresses in it. So the task was a landmine
-that simply wasn't armed: populate those org tables for any experiment and labs
-would start mailing real people unprompted, from a prototyping environment.
-
-`organization/` and `program/` have no routed URLs at all (see `config/urls.py`),
-so the task is dead code here. It is now **disabled**:
-
-```bash
-PeriodicTask.objects.filter(name="send_monthly_delivery_reminder").update(enabled=False)
-```
-
-That is runtime config, not schema — django-celery-beat is designed for it, and
-migration `0009` uses `update_or_create` without touching `enabled`, so a
-re-migration will not silently re-arm it. Verify with:
-
-```python
-PeriodicTask.objects.filter(name="send_monthly_delivery_reminder").values("enabled")
-```
-
 ### Supply alerts — an unattended send path, on purpose
 
 `connect_labs.supply_chain.tasks.send_supply_alerts` runs every five minutes from

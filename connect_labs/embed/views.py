@@ -244,7 +244,6 @@ class EmbedWorkflowView(WorkflowRunView):
         if isinstance(workflow_data, dict):
             workflow_data["actions"] = []
         context["present_mode"] = True
-        context["chat_widget_enabled"] = False
         context["embed_config"] = embed_config(self.request.labs_embed)
         return context
 
@@ -265,7 +264,7 @@ def render_hq_workflow(request, session):
 
     kind = get_kind(session.kind)
     project = kind.project_for(session.entry)
-    context = {"present_mode": True, "chat_widget_enabled": False, "embed_config": embed_config(session)}
+    context = {"present_mode": True, "embed_config": embed_config(session)}
     try:
         loaded = load_page(request.user, project, session.resource_id) if project else None
     except ProjectWorkflowsUnavailable as exc:

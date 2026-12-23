@@ -64,16 +64,11 @@ def _make_request(path="/funder/", method="GET", data=None, user=None):
     return request
 
 
-# Patch context processors that need real settings (analytics, chat widget) to
+# Patch context processors that need real settings (analytics) to
 # return plain dicts so base.html renders without errors.
 _CONTEXT_PATCH = patch.multiple(
     "connect_labs.web.context_processors",
     analytics_context=lambda request: {"ANALYTICS_VARS_JSON": {}},
-    chat_widget_context=lambda request: {
-        "chat_widget_enabled": False,
-        "chatbot_id": "",
-        "chatbot_embed_key": "",
-    },
 )
 
 

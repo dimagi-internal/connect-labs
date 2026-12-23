@@ -350,7 +350,6 @@ if __name__ == "__main__":
 ## Reference Examples
 
 - **Audit App**: `connect_labs/audit/` - Complete implementation
-- **Integration Test**: `connect_labs/audit/run_audit_integration.py` - CLI usage example
 - **API Client**: `connect_labs/labs/integrations/connect/api_client.py` - Full API reference
 
 ## Getting Help
