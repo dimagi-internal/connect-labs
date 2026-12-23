@@ -6,7 +6,6 @@
  * Features:
  * - Schema editor for field mappings, aggregations, grouping
  * - Data preview table showing extracted data
- * - AI chat integration for schema modifications
  * - Works standalone or embedded in workflow UI
  */
 
