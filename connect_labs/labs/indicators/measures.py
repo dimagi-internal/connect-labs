@@ -406,6 +406,51 @@ register(
     )
 )
 
+for _code, _label, _unit, _description in (
+    (
+        "acute_malnutrition_cases",
+        "Acute malnutrition cases",
+        "cases/year",
+        "Cases of acute malnutrition, severe and moderate, expected among children under five in a year (FSNAU, "
+        "Somalia). Cases, not children: one child can be a case more than once.",
+    ),
+    (
+        "acute_malnutrition_severe_cases",
+        "Severe acute malnutrition cases",
+        "cases/year",
+        "The severe part of acute_malnutrition_cases (FSNAU, Somalia).",
+    ),
+    (
+        "acute_malnutrition_pop_u5",
+        "Children under 5 (FSNAU)",
+        "people",
+        "The under-five population FSNAU based its malnutrition cases on: 20% of its own population estimate. The "
+        "denominator of acute_malnutrition_rate only; pop_u5 is the figure every other indicator uses, and the two "
+        "differ.",
+    ),
+):
+    register(Measure(code=_code, label=_label, kind=Kind.COUNT, unit=_unit, agg=Agg.SUM, description=_description))
+
+register(
+    Measure(
+        code="acute_malnutrition_rate",
+        threshold_min=10,
+        threshold_max=100,
+        threshold_default=50,
+        label="Acute malnutrition caseload",
+        kind=Kind.RATE,
+        unit="cases a year per 100 children under 5",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="acute_malnutrition_pop_u5",
+        downscale=False,
+        description=(
+            "Cases of acute malnutrition expected in a year per 100 children under five (FSNAU, Somalia only). A "
+            "yearly caseload, not a prevalence: a child can be a case more than once, so it is far higher than the "
+            "share of children malnourished on any one day (wasting) and the two must not be compared."
+        ),
+    )
+)
+
 register(
     Measure(
         code="expected_deaths",
@@ -1774,6 +1819,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "stunting",
         "wasting",
         "severe_wasting",
+        "acute_malnutrition_rate",
         "underweight",
         "child_anaemia",
         "women_anaemia",

@@ -682,6 +682,8 @@ def carried_for(indicator: str, extra: tuple[str, ...] = ()) -> tuple[str, ...]:
         wanted.append(annual)
     if indicator in ("diarrhoea_prevalence", "ors_coverage"):
         wanted.append("ors_gap_children")
+    if indicator == "acute_malnutrition_rate":
+        wanted += ["acute_malnutrition_cases", "acute_malnutrition_severe_cases"]
     # Newborn questions carry the low-birthweight count, because the births
     # beside them overstate the babies a newborn programme like KMC is for by
     # roughly sevenfold.

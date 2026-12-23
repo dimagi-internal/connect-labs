@@ -33,6 +33,7 @@ from connect_labs.labs.indicators.sources import (
     derive,
     dhs,
     espen,
+    fsnau,
     gsap,
     hapi,
     igme,
@@ -687,6 +688,20 @@ class IndicatorLoad:
             doomed = ihme_lbd.stale(rows, sorted({r.boundary.iso_code for r in rows}))
             IndicatorValue.objects.filter(pk__in=doomed).delete()
             ctx["removed"] = len(doomed)
+
+    def _stage_acute_malnutrition(self, codes, opts):
+        """FSNAU's expected acute malnutrition cases in Somalia, from the vendored table, on the OCHA districts and
+        regions and the geoBoundaries regions. Additive and independent of every other stage. See sources/fsnau.py."""
+        if fsnau.ISO not in codes:
+            return
+        with self._run(Source.FSNAU, "") as ctx:
+            rows, misses = fsnau.load()
+            ctx["rows"] = base.upsert(rows)
+            ctx["swept"] = base.retract_unmatched(rows)
+            ctx["countries"] = len({r.boundary.iso_code for r in rows})
+            ctx["detail"] = "; ".join(f"no {kind} boundary: {', '.join(m)}" for kind, m in sorted(misses.items()))
+            if misses:
+                self.log(f"  {ctx['detail']}")
 
     def _stage_malaria(self, codes, opts):
         """MAP's modelled surfaces, aggregated onto our own boundaries.

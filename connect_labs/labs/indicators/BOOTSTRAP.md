@@ -380,7 +380,8 @@ read, so this table cannot disagree with what a rebuild runs):
 | 17  | `cea_sources`               | -                                | UNICEF's national DHS, MICS and survey figures, vitamin A (admin), WUENIC rotavirus and IGME / CA CODE diarrhoea deaths: every source behind a CEA model's country inputs                              |
 | 18  | `deworming`                 | -                                | WHO ESPEN worm surveys placed by coordinates and school-age treatment by state; WHO's national pre-school deworming as reported: the CHC model's worm burden and deworming below and beside the survey |
 | 19  | `ihme_lbd`                  | -                                | IHME Local Burden of Disease mortality, ORS, diarrhoea deaths and breastfeeding, aggregated on our boundaries from the vendored file (internal testing only)                                           |
-| 20  | `rainfall` (heavy)          | -                                | CHIRPS rainfall seasonality (120 files to one climatology)                                                                                                                                             |
+| 20  | `acute_malnutrition`        | -                                | FSNAU's expected acute malnutrition cases in Somalia by district and region, from the vendored table                                                                                                   |
+| 21  | `rainfall` (heavy)          | -                                | CHIRPS rainfall seasonality (120 files to one climatology)                                                                                                                                             |
 
 <!-- stages:end -->
 

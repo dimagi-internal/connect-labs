@@ -62,8 +62,8 @@ for the load sequence.
 
 ## Sources
 
-None require credentials. All permit commercial use except WHO GHO, which is
-not wired in — see "Licences" below.
+None require credentials. In this table all permit commercial use except FSNAU, whose
+terms are not stated (its rows count as non-commercial) — see "Licences" below.
 
 | indicator                                      | source                                      | resolution                      |
 | ---------------------------------------------- | ------------------------------------------- | ------------------------------- |
@@ -72,6 +72,7 @@ not wired in — see "Licences" below.
 | `tfr` (fallback)                               | World Bank WDI                              | national, inherited             |
 | `pop_total`, `pop_u5`, `pop_f_15_49`           | HDX HAPI — the fast path                    | ADM1, ~46 African countries     |
 | `pop_total`, `pop_u1`, `pop_u5`, `pop_f_15_49` | WorldPop hosted zonal stats                 | any polygon, universal          |
+| `acute_malnutrition_*`                         | FSNAU burden table, vendored (`fsnau.py`)   | Somalia, districts and ADM1     |
 | boundaries                                     | geoBoundaries (via `labs.admin_boundaries`) | ADM0 + ADM1                     |
 
 Only WorldPop supplies `pop_u1`, so only WorldPop can feed the cohort births

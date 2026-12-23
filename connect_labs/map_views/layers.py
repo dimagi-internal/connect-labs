@@ -6,7 +6,9 @@ picker (`static/labs/area_picker.js`). Every layer says whether it is **real** o
 
 * ``areas`` -- admin areas given inline, each with a ``category`` (``style: categorical``,
   coloured by ``categories``) or a numeric ``value`` (``style: choropleth``, coloured by
-  ``scale``), plus a ``label``, ``tip`` and per-value citation ``cite``.
+  ``scale``), plus a ``label``, ``tip`` and per-value citation ``cite``. A choropleth may name
+  a stored ``indicator`` instead of giving values, and so may its columns: those figures and
+  their citation are read from labs' indicator store at render (``stored.py``).
 * ``targeting`` -- the current targeting submissions of named organisations for one
   programme (``solicitations/targeting.py``), each area painted its grade's colour. Each
   organisation may carry a display ``label`` ("Baidoa partner"), used everywhere the
@@ -35,6 +37,8 @@ from datetime import date
 
 from django.core.exceptions import ValidationError
 
+from . import stored
+
 logger = logging.getLogger(__name__)
 
 KINDS = ("areas", "targeting", "respondent_area_counts", "microplan_work_areas")
@@ -56,6 +60,8 @@ SEQUENTIAL = {
     "purple": ["#f2f0f7", "#cbc9e2", "#9e9ac8", "#756bb1", "#54278f"],
     "green": ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"],
 }
+#: An area whose layer has no figure for it.
+NO_DATA_COLOUR = "#d1d5db"
 #: Coverage of a microplan work area, best first.
 COVERAGE = [
     {"key": "covered", "label": "Covered", "colour": "#16a34a"},
@@ -143,7 +149,8 @@ def _clean_areas(layer: dict, raw_areas, what: str, *, needs: str) -> list[dict]
                 raise _bad(f"{here}: category must be one of {sorted(layer['_category_keys'])}")
             extra["category"] = cat
         elif needs == "value":
-            extra["value"] = _number(raw.get("value"), f"{here} value")
+            if not layer.get("indicator"):  # else the store's, at render; a value given here is not kept
+                extra["value"] = _number(raw.get("value"), f"{here} value")
             facts = _clean_facts(raw.get("facts"), layer.get("columns") or [], here)
             if facts:
                 extra["facts"] = facts
@@ -157,14 +164,15 @@ def _clean_areas(layer: dict, raw_areas, what: str, *, needs: str) -> list[dict]
 
 
 def _clean_columns(raw, what: str) -> list[dict]:
-    """The further figures a ranked list shows beside the one it ranks by: [{key, label, format}]."""
+    """The further figures a ranked list shows beside the one it ranks by: [{key, label, format, indicator?}]."""
     if raw in (None, []):
         return []
     if not isinstance(raw, list) or len(raw) > MAX_COLUMNS:
         raise _bad(f"{what}: columns is a list of at most {MAX_COLUMNS} {{key, label, format}}")
     out, seen = [], set()
     for j, col in enumerate(raw):
-        key = col.get("key") if isinstance(col, dict) else None
+        code = _clean_indicator(col.get("indicator"), what) if isinstance(col, dict) else ""
+        key = (col.get("key") or code) if isinstance(col, dict) else None
         if not isinstance(key, str) or not LAYER_ID.match(key) or key in seen:
             raise _bad(f"{what}: column {j + 1} needs its own key (lower-case letters, digits, - or _)")
         seen.add(key)
@@ -172,11 +180,22 @@ def _clean_columns(raw, what: str) -> list[dict]:
         out.append(
             {
                 "key": key,
-                "label": _text(col.get("label"), f"{what} column label", 80) or key,
+                "label": _text(col.get("label"), f"{what} column label", 80)
+                or (stored.label_for(code) if code else key),
                 "format": fmt if fmt in ("percent", "number", "integer") else "number",
+                **({"indicator": code} if code else {}),
             }
         )
     return out
+
+
+def _clean_indicator(code, what: str) -> str:
+    if code in (None, ""):
+        return ""
+    problem = stored.problem_with(code)
+    if problem:
+        raise _bad(f"{what}: {problem}")
+    return code
 
 
 def _clean_reasons(raw, what: str) -> list[str]:
@@ -194,7 +213,8 @@ def _clean_facts(raw, columns: list[dict], what: str) -> dict:
     known = {c["key"] for c in columns}
     if not isinstance(raw, dict) or not set(raw) <= known:
         raise _bad(f"{what}: facts gives numbers for the layer's columns ({', '.join(sorted(known)) or 'none set'})")
-    return {k: _number(v, f"{what} {k}") for k, v in raw.items() if v is not None}
+    read = {c["key"] for c in columns if c.get("indicator")}  # the store's, at render
+    return {k: _number(v, f"{what} {k}") for k, v in raw.items() if v is not None and k not in read}
 
 
 def _clean_one(raw, i: int) -> dict:
@@ -233,11 +253,15 @@ def _clean_one(raw, i: int) -> dict:
 
     if kind == "areas":
         style = raw.get("style") or (
-            "choropleth" if any("value" in (a or {}) for a in raw.get("areas") or []) else "categorical"
+            "choropleth"
+            if raw.get("indicator") or any("value" in (a or {}) for a in raw.get("areas") or [])
+            else "categorical"
         )
         if style not in STYLES:
             raise _bad(f"{what}: style must be categorical or choropleth")
         layer["style"] = style
+        if raw.get("indicator") and style != "choropleth":
+            raise _bad(f"{what}: an indicator shades a choropleth layer")
         if style == "categorical":
             cats = raw.get("categories")
             if not isinstance(cats, list) or not cats:
@@ -261,6 +285,10 @@ def _clean_one(raw, i: int) -> dict:
             layer.pop("_category_keys")
         else:
             layer["scale"] = _clean_scale(raw.get("scale") or {}, what)
+            code = _clean_indicator(raw.get("indicator"), what)
+            if code:
+                layer["indicator"] = code
+                layer["scale"]["label"] = layer["scale"]["label"] or stored.label_for(code, unit=True)
             layer["ranked"] = bool(raw.get("ranked"))
             layer["columns"] = _clean_columns(raw.get("columns"), what)
             layer["reasons"] = _clean_reasons(raw.get("reasons"), what)
@@ -471,6 +499,8 @@ def _band_of(value: float, breaks: list[float]) -> int:
 
 def _choropleth(rows: list[dict], scale: dict) -> tuple[list[dict], list[dict]]:
     """rows [{area, value, name, tip}] -> painted areas and the legend (with counts)."""
+    if not rows:
+        return [], []
     values = [r["value"] for r in rows]
     breaks, colours = _bands(values, scale)
     fmt = scale.get("format") or "number"
@@ -505,11 +535,22 @@ def _tip(*parts) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _stored_facts(layer: dict, area: dict) -> list[str]:
+    """An area's figures for the columns read from the store, as tooltip lines (typed ones are the caller's `tip`)."""
+    facts = area.get("facts") or {}
+    return [
+        f"{c['label']}: {_fmt(facts[c['key']], c['format']) if c['key'] in facts else 'no data'}"
+        for c in layer.get("columns") or []
+        if c.get("indicator")
+    ]
+
+
 def ranking(layer: dict) -> dict:
     """A choropleth layer as a list, highest value first: rank, colour band, value and the layer's other columns.
 
-    Areas with the same value share a rank.
+    Areas with the same value share a rank. An area with no figure is not ranked.
     """
+    layer = stored.with_stored(layer)
     scale = layer.get("scale") or {}
     fmt = scale.get("format") or "number"
     columns = layer.get("columns") or []
@@ -537,6 +578,7 @@ def ranking(layer: dict) -> dict:
 
 
 def _render_areas(layer: dict) -> dict:
+    layer = stored.with_stored(layer)
     if layer.get("style") == "categorical":
         cats = {c["key"]: c for c in layer.get("categories") or []}
         counts = {k: 0 for k in cats}
@@ -569,6 +611,7 @@ def _render_areas(layer: dict) -> dict:
             "tip": _tip(
                 f"{scale.get('label') or 'Value'}: {_fmt(a['value'], fmt)}",
                 a.get("label"),
+                *_stored_facts(layer, a),
                 a.get("tip"),
                 a.get("cite"),
             ),
@@ -577,7 +620,24 @@ def _render_areas(layer: dict) -> dict:
         if isinstance(a.get("value"), (int, float))
     ]
     areas, legend = _choropleth(rows, scale)
+    problems = []
+    without = [a for a in layer.get("areas") or [] if not isinstance(a.get("value"), (int, float))]
+    if without:
+        areas += [
+            {
+                "geometry": a.get("geometry"),
+                "colour": NO_DATA_COLOUR,
+                "name": a.get("name", ""),
+                "tip": _tip(f"{scale.get('label') or 'Value'}: no data", a.get("label"), *_stored_facts(layer, a)),
+            }
+            for a in without
+        ]
+        legend.append({"label": "No data", "colour": NO_DATA_COLOUR, "count": len(without)})
+        names = ", ".join(a.get("name", "") for a in without[:10])
+        problems.append(f"No figure for {names}{f' and {len(without) - 10} more' if len(without) > 10 else ''}.")
     return {
+        "problems": problems,
+        "source": layer.get("source_line", layer.get("source", "")),
         "areas": areas,
         "legend": legend,
         "ranking": ranking(layer) if layer.get("ranked") else None,
@@ -839,7 +899,8 @@ def render(view, caller, user, *, shown_ids=None, day=None) -> dict:
 
 
 def summary(layer: dict) -> dict:
-    """A stored layer without its outlines (what map_view_get returns by default)."""
+    """A stored layer without its outlines (what map_view_get returns by default), stored indicators' figures read."""
+    layer = stored.with_stored(layer)
     out = {k: v for k, v in layer.items() if k not in ("areas", "coverage_by_day")}
     if layer.get("coverage_by_day"):
         out["coverage_days"] = sorted(layer["coverage_by_day"])

@@ -328,6 +328,21 @@ POLICY: dict[str, tuple[Eligible, ...]] = {
             "lbd_exclusive_breastfeeding",
         )
     },
+    **{
+        code: (
+            Eligible(
+                Source.FSNAU,
+                "FSNAU's yearly burden estimates are the only source of acute malnutrition cases by district in "
+                "Somalia, which DHS has never surveyed.",
+            ),
+        )
+        for code in (
+            "acute_malnutrition_rate",
+            "acute_malnutrition_cases",
+            "acute_malnutrition_severe_cases",
+            "acute_malnutrition_pop_u5",
+        )
+    },
     "sth_prevalence": (
         Eligible(
             Source.ESPEN,

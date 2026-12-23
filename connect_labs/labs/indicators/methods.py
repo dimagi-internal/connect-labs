@@ -340,3 +340,21 @@ register(
         caveat="Reported, not all, deaths; a territory with no reporters looks quiet whether or not it is.",
     )
 )
+
+
+register(
+    Method(
+        code="subnational_caseload",
+        label="Expected yearly caseload (FSNAU)",
+        resolution=Resolution.SUBNATIONAL,
+        source_order=("fsnau",),
+        description=(
+            "The acute malnutrition cases FSNAU expects in each district of Somalia over twelve months: its survey "
+            "prevalence turned into new cases with an incidence correction, summed to regions."
+        ),
+        caveat=(
+            "Somalia only. A projection of cases, not a count of children and not a prevalence: one child can be a "
+            "case more than once in the year."
+        ),
+    )
+)

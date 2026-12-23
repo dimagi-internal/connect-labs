@@ -78,6 +78,10 @@ STAGES: tuple[Stage, ...] = (
         "IHME Local Burden of Disease mortality, ORS, diarrhoea deaths and breastfeeding, aggregated on our "
         "boundaries from the vendored file (internal testing only)",
     ),
+    Stage(
+        "acute_malnutrition",
+        "FSNAU's expected acute malnutrition cases in Somalia by district and region, from the vendored table",
+    ),
     Stage("rainfall", "CHIRPS rainfall seasonality (120 files to one climatology)", heavy=True),
 )
 
