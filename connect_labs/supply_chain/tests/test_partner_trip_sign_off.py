@@ -15,10 +15,11 @@ from PIL import Image
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain import deliveries
 from connect_labs.supply_chain.data_access import SupplyDataAccess
-from connect_labs.supply_chain.models import Consignment
+from connect_labs.supply_chain.models import Consignment, SupplyPoint
 from connect_labs.supply_chain.operations import call_operation
 from connect_labs.supply_chain.stock.services import ledger
 from connect_labs.supply_chain.update_links.models import UpdateLinkSubmission
+from connect_labs.supply_chain.values import Quantity
 
 pytestmark = pytest.mark.django_db
 
@@ -120,7 +121,9 @@ def test_the_partner_signs_and_the_stock_is_theirs(client, da, world):
     assert "100 sachets of RUTF received at Partner office from Central, signed for by Test Receiver" in body
     consignment = held(world)
     assert (consignment.status, consignment.received_by) == ("received", "Test Receiver")
-    assert ledger.derived_balances(world["office"]["id"], commodity_slug="rutf")["sachet"] == Decimal("100")
+    assert ledger.balance(PROGRAM, SupplyPoint.objects.get(pk=world["office"]["id"])) == Quantity(
+        Decimal("100"), "sachet"
+    )
     # Offered once: it has been signed for.
     assert TITLE not in client.get(url(world)).content.decode()
 
