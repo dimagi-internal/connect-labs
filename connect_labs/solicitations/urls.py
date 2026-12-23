@@ -54,6 +54,8 @@ urlpatterns = [
     path("who-works-where/", geography_views.WhoWorksWhereView.as_view(), name="who_works_where"),
     path("targeting/map/", geography_views.TargetingMapView.as_view(), name="targeting_map"),
     path("<int:pk>/area-links/", geography_views.CallAreaLinksView.as_view(), name="call_area_links"),
+    path("<int:pk>/area-answers/", geography_views.AreaAnswersView.as_view(), name="area_answers"),
+    path("<int:pk>/area-answers/form/", geography_views.AreaAnswerFormView.as_view(), name="area_answer_form"),
     # The page behind a geography link, and the boundary endpoints its map reads (token, no login).
     path("g/<str:token>/", geography_views.GeographyLinkPage.as_view(), name="geography_link"),
     path(

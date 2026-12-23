@@ -22,16 +22,16 @@ represented: a second answer erased the first, and "unsafe" could not be said at
 
 **`TargetingSubmission`**: one statement by one organisation about one programme.
 
-| field | |
-|---|---|
-| `org` | the `LabsOrg` |
-| `programme` | a key from the vocabulary (`chc`, `mbw`, `kc`, ...); `""` = no programme in particular |
-| `source` | `eoi_response`, `followup_form`, `call_response`, `conversation`, `geography_link`, `service_areas` |
-| `solicitation`, `response`, `link` | what it answers / came through (optional) |
-| `submitted_by_name`, `entered_by` | who said it; who typed it in when that is someone else (Dimagi staff after a call) |
-| `submitted_at`, `created_at` | when it was said; when labs recorded it |
-| `supersedes` | the submission this one replaced as current (one-to-one) |
-| `note`, `synthetic` | free text; invented for a simulation |
+| field                              |                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `org`                              | the `LabsOrg`                                                                                       |
+| `programme`                        | a key from the vocabulary (`chc`, `mbw`, `kc`, ...); `""` = no programme in particular              |
+| `source`                           | `eoi_response`, `followup_form`, `call_response`, `conversation`, `geography_link`, `service_areas` |
+| `solicitation`, `response`, `link` | what it answers / came through (optional)                                                           |
+| `submitted_by_name`, `entered_by`  | who said it; who typed it in when that is someone else (Dimagi staff after a call)                  |
+| `submitted_at`, `created_at`       | when it was said; when labs recorded it                                                             |
+| `supersedes`                       | the submission this one replaced as current (one-to-one)                                            |
+| `note`, `synthetic`                | free text; invented for a simulation                                                                |
 
 **`TargetingArea`**: one area of a submission: the stored area (descriptor + simplified outline,
 as `service_areas.normalise` stores any area, any level), `grade`, `note`, `evidence` (a small
@@ -51,7 +51,7 @@ dict: population, access, workforce...), `carried` (copied forward, not said aga
    organisation running calls may replace it in labs Settings (`targeting.vocabulary`,
    organisation layer); `working` always stays. Programmes default to CHC, MBW, Kangaroo Care.
 6. **Who:** an organisation's members, platform support and Dimagi staff read and write; anyone
-   holding a usable *targeting* geography link writes through it. Grades can be sensitive
+   holding a usable _targeting_ geography link writes through it. Grades can be sensitive
    ("unsafe"), so reads are not public.
 
 ## Service areas become a derived view
@@ -100,6 +100,23 @@ grade's colour. Below the map are each organisation's areas, notes and what chan
 submission. `targeting_current` returns its `map_url`.
 
 A targeting layer on a saved map view (`docs/map-views.md`) draws the same current submissions beside other layers, with a display label per organisation.
+
+## Asking for a call
+
+Where an organisation can work is an input to choosing it, so a call can ask before it decides:
+
+1. `targeting_call_need_map_set` gives the call a need map: a ranked layer of a saved map view
+   (`docs/map-views.md`), never an internal one or one on a private map.
+2. `geography_link_issue(targeting, answers_solicitation_id, synthetic?)` issues each invited
+   organisation its link. The page shades the map by need, lists the highest places and gives each
+   picked place's rank. It says the shade is there to inform: need does not have to change an answer.
+   What is saved is a submission for that call (`TargetingSubmission.solicitation`).
+3. `/solicitations/<id>/area-answers/` shows every answer together: places in order of need, a column
+   per organisation, a grade in each cell, how many could work there now (working or confident), and a
+   map shaded by that count or by need. For the call's managers and Dimagi staff. `?synthetic=1` reads
+   simulated answers (also shown when there are no real ones). `targeting_call_answers` returns the table.
+4. `/solicitations/<id>/area-answers/form/` (`?org=<slug>`) opens the page an organisation fills in,
+   signed in and without its private link; nothing there can be saved.
 
 ## Next
 

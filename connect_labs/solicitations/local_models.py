@@ -170,6 +170,9 @@ class Solicitation(models.Model):
     # boundaries (`service_areas.normalise`). Empty with no `plans` means a
     # respondent may offer to work anywhere. Never set together with `plans`.
     service_area_limits = models.JSONField(default=list, blank=True)
+    # The map of need shown to whoever says where they could work for this call, and to whoever reads
+    # the answers: "<map view slug>:<layer id>" (`map_views.service.need_layer`). Blank: no need shown.
+    need_map = models.CharField(max_length=130, blank=True, default="", db_default="")
     source_program_id = models.IntegerField(null=True, blank=True)
     source_group_id = models.IntegerField(null=True, blank=True)
     source_plan_ids = models.JSONField(default=list, blank=True)

@@ -153,6 +153,18 @@ def org_service_areas_set(user, org: str, areas: list, reach: dict | None = None
                 "type": "string",
                 "description": "With targeting: fix the programme (targeting_vocabulary); omit to let them choose.",
             },
+            "answers_solicitation_id": {
+                "type": ["string", "integer"],
+                "description": (
+                    "With targeting: the call this asks for. What is saved is the organisation's answer to that "
+                    "call (its page: /solicitations/<id>/area-answers/), and the page shows the call's need map."
+                ),
+            },
+            "synthetic": {
+                "type": "boolean",
+                "default": False,
+                "description": "With targeting: for a simulation; what is saved stays on the simulated chain.",
+            },
         },
         "additionalProperties": False,
     },
@@ -165,8 +177,11 @@ def geography_link_issue(
     days: int | None = None,
     targeting: bool = False,
     programme: str = "",
+    answers_solicitation_id=None,
+    synthetic: bool = False,
 ) -> dict:
     target_org, solicitation = _target(user, org, solicitation_id)
+    answers = _call(user, answers_solicitation_id) if answers_solicitation_id not in (None, "") else None
     try:
         link, raw = geography.issue_link(
             _da(user).caller,
@@ -177,6 +192,8 @@ def geography_link_issue(
             user=user,
             targeting_mode=targeting,
             programme=programme,
+            answers=answers,
+            synthetic=synthetic,
         )
     except (ValidationError, PermissionDenied) as exc:
         raise _mcp_error(exc) from exc

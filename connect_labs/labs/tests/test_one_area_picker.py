@@ -41,6 +41,8 @@ SHOWING_PAGES = [
     "templates/solicitations/targeting_map.html",
     # A saved map view: its layers drawn on the picker's read-only map (AreaPicker layers).
     "templates/map_views/map_view.html",
+    # Every organisation's answer to a call, shaded by who could work there or by need.
+    "templates/solicitations/area_answers.html",
 ]
 
 

@@ -592,6 +592,99 @@ def current_views(*, orgs=None, programme: str | None = None, solicitation=None,
     return qs.prefetch_related("areas").order_by("org__name", "programme")
 
 
+def for_call(
+    solicitation, *, programme: str | None = None, synthetic: bool | None = None
+) -> list[TargetingSubmission]:
+    """What each organisation answered THIS call: its newest submission made for it, per programme.
+
+    Not the organisation's current view: an answer given to a later call does not change this one's.
+    """
+    qs = TargetingSubmission.objects.filter(solicitation=solicitation).select_related("org", "supersedes")
+    if programme is not None:
+        qs = qs.filter(programme=programme)
+    if synthetic is not None:
+        qs = qs.filter(synthetic=synthetic)
+    newest = {}
+    for sub in qs.prefetch_related("areas").order_by("-submitted_at", "-id"):
+        newest.setdefault((sub.org_id, sub.programme, sub.synthetic), sub)
+    return sorted(newest.values(), key=lambda s: (s.org.name, s.programme))
+
+
+def set_need_map(caller, solicitation, ref: str) -> None:
+    """The map of need a call's area pages show (``"<map slug>:<layer id>"``; blank for none)."""
+    from connect_labs.map_views.service import need_layer
+
+    if not access.can_manage(caller, solicitation):
+        raise PermissionDenied("Only whoever manages this call can set its map of need.")
+    ref = (ref or "").strip()
+    if ref and need_layer(ref) is None:
+        raise ValidationError(
+            {
+                "need_map": f"{ref!r} is not a shaded layer of admin areas on a shared map "
+                "('<map slug>:<layer id>'; not internal, and not on a private map)"
+            }
+        )
+    solicitation.need_map = ref
+    solicitation.save(update_fields=["need_map"])
+
+
+def call_answers_url(solicitation) -> str:
+    """The signed-in page of a call's area answers (geography_views.AreaAnswersView)."""
+    from django.urls import reverse
+
+    base = (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/")
+    return f"{base}{reverse('solicitations:area_answers', args=[solicitation.public_id])}"
+
+
+def need_for(by_key: dict, key: str) -> dict | None:
+    """A place's row on a need map: its own, else that of the area it lies in (`hdx-SOM.012.010` in `hdx-SOM.012`).
+
+    A source often gives one figure for a whole city or region, and the places inside it are still picked.
+    """
+    while key:
+        if key in by_key:
+            return by_key[key]
+        key = key.rpartition(".")[0]
+    return None
+
+
+#: Grades that say an organisation could run the programme there now.
+READY = ("working", "confident")
+
+
+def answers_table(subs, need: dict | None = None, vocab=None) -> dict:
+    """A call's answers as one table: a row per place, a column per organisation, a grade in each cell.
+
+    Rows are in order of need when the call has a need map (places it does not rank come last),
+    and each says how many organisations could work there now (`READY`).
+    """
+    grades = _grades(vocab or vocabulary())
+    by_key = (need or {}).get("by_key") or {}
+    places: dict[str, dict] = {}
+    for i, sub in enumerate(subs):
+        for row in sub.areas.all():
+            place = places.setdefault(
+                row.key,
+                {
+                    "key": row.key,
+                    "name": row.name,
+                    "parent_name": row.area.get("parent_name", ""),
+                    "level": row.level,
+                    "geometry": row.area.get("geometry"),
+                    "need": need_for(by_key, row.key),
+                    "cells": [None] * len(subs),
+                    "ready": 0,
+                },
+            )
+            place["cells"][i] = {"grade": grades.get(row.grade, {"label": row.grade}), "note": row.note}
+            place["ready"] += row.grade in READY
+    rows = sorted(
+        places.values(),
+        key=lambda p: (p["need"]["rank"] if p["need"] else 10**6, -p["ready"], p["parent_name"], p["name"]),
+    )
+    return {"orgs": [s.org for s in subs], "rows": rows, "ready_places": sum(1 for r in rows if r["ready"])}
+
+
 def map_url(orgs, programme: str | None = None, *, synthetic: bool = False, solicitation=None) -> str:
     """The signed-in map of these organisations' current graded areas (geography_views.TargetingMapView)."""
     from urllib.parse import urlencode

@@ -72,7 +72,8 @@
  *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
  *     onPicked: (areas) => {},      // every pick as a descriptor + geometry (null until fetched)
  *     map, panel,                   // a host's own mapboxgl.Map and MicroplansMapPanel (no mapEl/token)
- *     layers: [{id, visible, opacity, line,  // a read-only map of named layers (map_views), each drawn on
+ *     layers: [{id, visible, opacity, line,  // named layers: the whole of a read-only map (map_views), or a
+ *                                   // backdrop under a picker's picks (a call's need map). Each is drawn on
  *               areas: [{geometry, colour, name, tip}], points: [{lon, lat, colour, name, tip}]}],
  *                                   // its own source, toggled with setLayerVisible(id, on); hover shows `tip`
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
@@ -322,11 +323,13 @@
           (c) => '&#' + c.charCodeAt(0) + ';',
         ));
 
-    // A read-only map of named layers (a saved map view): id -> {layer, visible}.
-    const layerDefs =
-      readOnly && Array.isArray(opts.layers) ? opts.layers : null;
+    // Named layers: id -> {layer, visible}. On a read-only map (a saved map view) they
+    // ARE the map (`layerDefs`: it frames them, and has no list). Under a picker they are a
+    // backdrop, such as a call's map of need: drawn below the picks, which stay the map's subject.
+    const drawnLayers = Array.isArray(opts.layers) ? opts.layers : null;
+    const layerDefs = readOnly ? drawnLayers : null;
     const layerState = new Map();
-    (layerDefs || []).forEach((l) => {
+    (drawnLayers || []).forEach((l) => {
       if (l && l.id)
         layerState.set(String(l.id), {
           layer: l,
@@ -1381,7 +1384,13 @@
         },
       });
       drawPicked();
-      if (layerDefs) drawLayers();
+      if (drawnLayers) drawLayers();
+      if (!readOnly && drawnLayers) {
+        // A backdrop goes under what the person picks.
+        ['sap-picked-fill', 'sap-picked-line'].forEach((id) =>
+          map.moveLayer(id),
+        );
+      }
       fit();
 
       if (

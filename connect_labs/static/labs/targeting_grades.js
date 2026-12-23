@@ -21,7 +21,9 @@
     const ref =
       desc && typeof desc.ref === 'object' && desc.ref ? desc.ref : {};
     if (ref.boundary_id) return String(ref.boundary_id);
-    return `${desc.source || ''}:${desc.region || ref.region || ''}:${desc.name || ''}`;
+    return `${desc.source || ''}:${desc.region || ref.region || ''}:${
+      desc.name || ''
+    }`;
   }
 
   // Rows for the picked areas, in the picker's order, each with the grade it has (or had).
@@ -48,6 +50,26 @@
       grade: r.grade,
       ...(r.note ? { note: r.note } : {}),
     }));
+  }
+
+  // A place's row on the need map: its own, else that of the area it lies in
+  // (hdx-SOM.012.010 in hdx-SOM.012), as targeting.need_for on the server.
+  function needOf(cfg, key) {
+    const need = (cfg && cfg.need) || {};
+    let k = String(key || '');
+    while (k) {
+      if (need[k]) return { ...need[k], key: k };
+      k = k.slice(0, Math.max(0, k.lastIndexOf('.')));
+    }
+    return null;
+  }
+
+  // How a place ranks on the call's map of need ("Need 82%: rank 3 of 74"), or '' when it is not ranked.
+  function needText(cfg, key) {
+    const n = needOf(cfg, key);
+    if (!n) return '';
+    const whole = n.key === key ? '' : ` (${n.name} as a whole)`;
+    return `Need ${n.value}: rank ${n.rank} of ${cfg.need_of}${whole}`;
   }
 
   function el(tag, attrs, text) {
@@ -82,7 +104,9 @@
         hint.textContent = !list.length
           ? 'Pick areas on the map or in the list, then grade each one here.'
           : missing
-            ? `${missing} area${missing === 1 ? '' : 's'} still need${missing === 1 ? 's' : ''} a grade.`
+            ? `${missing} area${missing === 1 ? '' : 's'} still need${
+                missing === 1 ? 's' : ''
+              } a grade.`
             : 'Every area has a grade.';
     }
 
@@ -153,6 +177,20 @@
             ),
           );
         top.appendChild(name);
+        const need = needText(cfg, r.key);
+        if (need) {
+          const chip = el('span', {
+            class:
+              'inline-flex items-center gap-1.5 rounded border border-gray-200 px-2 py-1 text-xs text-gray-700',
+            'data-testid': 'tg-need',
+            title: cfg.need_label || '',
+          });
+          const dot = el('span', { class: 'inline-block w-3 h-3 rounded-sm' });
+          dot.style.background = needOf(cfg, r.key).colour;
+          chip.appendChild(dot);
+          chip.appendChild(el('span', {}, need));
+          top.appendChild(chip);
+        }
         const select = el('select', {
           class:
             'border border-gray-300 rounded-lg px-2 py-2 text-sm min-w-[12rem]',
@@ -179,12 +217,18 @@
             el(
               'p',
               {
-                class: `text-xs ${changed ? 'text-amber-700' : 'text-gray-500'}`,
+                class: `text-xs ${
+                  changed ? 'text-amber-700' : 'text-gray-500'
+                }`,
                 'data-testid': 'tg-was',
               },
               changed
-                ? `Changed: was “${r.was.grade_label || r.was.grade}”${cfg.submitted_at ? ` on ${cfg.submitted_at}` : ''}`
-                : `Same as last time${cfg.submitted_at ? ` (${cfg.submitted_at})` : ''}`,
+                ? `Changed: was “${r.was.grade_label || r.was.grade}”${
+                    cfg.submitted_at ? ` on ${cfg.submitted_at}` : ''
+                  }`
+                : `Same as last time${
+                    cfg.submitted_at ? ` (${cfg.submitted_at})` : ''
+                  }`,
             ),
           );
         } else if (
@@ -231,7 +275,9 @@
               class: 'mt-2 text-xs text-gray-500',
               'data-testid': 'tg-dropped',
             },
-            `Not in this answer, graded last time: ${dropped.map((k) => cfg.previous[k].name || k).join(', ')}.`,
+            `Not in this answer, graded last time: ${dropped
+              .map((k) => cfg.previous[k].name || k)
+              .join(', ')}.`,
           ),
         );
       }
@@ -282,5 +328,5 @@
     else boot();
   }
 
-  global.TargetingGrades = { areaKey, rows, payload, create, boot };
+  global.TargetingGrades = { areaKey, rows, payload, needText, create, boot };
 })(typeof window !== 'undefined' ? window : globalThis);
