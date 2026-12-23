@@ -275,7 +275,9 @@ jobs:
   # their own names and the `pytest` job below gathers them into that check.
   pytest-shard:
     name: pytest (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    # GitHub's runner unless CI_HEAVY_RUNNER is set: single-use machines of our own for a busy few hours.
+    # Never for a fork's pull request.
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.CI_HEAVY_RUNNER) || 'ubuntu-latest' }}
     # A slice takes about 5 minutes. One that hangs used to hold its check for hours, until
     # GitHub's 6-hour cap (connect-labs#3403); a hang now fails it within the half hour, and
     # faulthandler (below) names the stuck test in the log first.
