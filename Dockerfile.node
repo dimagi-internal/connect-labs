@@ -22,7 +22,6 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY webpack/ /app/webpack/
 COPY tsconfig.json /app/tsconfig.json
 COPY components/ /app/components/
-COPY lib/ /app/lib/
 COPY tailwind/ /app/tailwind/
 # Full connect_labs/ dir so Tailwind can scan templates AND Python files
 # for class names (views, forms, templatetags all contain Tailwind classes)

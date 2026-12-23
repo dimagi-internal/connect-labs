@@ -8,7 +8,6 @@ on:
       - 'package-lock.json'
       - 'webpack/**'
       - 'components/**'
-      - 'lib/**'
       - 'tailwind/**'
       - 'tsconfig.json'
       # Every static dir, not just js/ and css/: the entries in static/js import modules from
@@ -57,7 +56,7 @@ jobs:
       - name: Compute frontend files hash
         id: fe-hash
         run: |
-          HASH=$(find package.json package-lock.json webpack/ components/ lib/ tailwind/ tsconfig.json \
+          HASH=$(find package.json package-lock.json webpack/ components/ tailwind/ tsconfig.json \
             connect_labs/static/js/ connect_labs/static/css/ connect_labs/templates/ \
             -type f 2>/dev/null | sort | xargs cat | sha256sum | cut -c1-12)
           echo "hash=$HASH" >> "$GITHUB_OUTPUT"
