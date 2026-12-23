@@ -710,8 +710,7 @@ class _CallAnswersPage(SignedInPage):
             return [s for s in subs if s.synthetic], True
         return real, False
 
-
-class AreaAnswersView(_CallAnswersPage):
+    """Every organisation's answer to a call: places by need, organisations across, a grade in each cell."""
     """Every organisation's answer to a call on one page: places by need, organisations across, a grade in each cell."""
 
     template_name = "solicitations/area_answers.html"
