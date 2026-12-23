@@ -485,6 +485,9 @@ class TestTheRewindIsBounded:
         assert BUSY in response.content.decode()
         assert type(emit.call_args.args[1]).__name__ == reason
         assert f"reason={reason} program={PROGRAM} as_of={BETWEEN_T0_T1}" in caplog.text
+        # Waiting on another request's lock is not an error; being too slow is.
+        levels = [r.levelname for r in caplog.records if r.name == "django.request"]
+        assert levels == (["WARNING"] if reason == "PastViewLocked" else ["ERROR"])
         assert Contract.objects.get(pk=world["order"]["id"]).reference == "PO-NEW"
 
     def test_a_rewind_that_runs_too_long_in_all_stops_and_leaves_the_live_rows(

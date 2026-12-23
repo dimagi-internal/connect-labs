@@ -46,6 +46,11 @@ def test_websocket_rejection_is_dropped():
     assert before_send(event, {}) is None
 
 
+@pytest.mark.parametrize("name", ["ClientDisconnect", "OpportunityNotServedError"])
+def test_an_expected_answer_is_dropped_whoever_logged_it(name):
+    assert before_send(_exception_event(name, "x"), {}) is None
+
+
 def test_unrelated_value_error_is_kept():
     event = _exception_event("ValueError", "invalid literal for int()")
     assert before_send(event, {}) is not None

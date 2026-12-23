@@ -180,6 +180,15 @@ def test_one_failing_opportunity_does_not_stop_the_scheduled_run(da, rule):
     assert results[str(OPP)] == {"error": "export unavailable"}
 
 
+def test_an_opportunity_turned_off_is_skipped_by_the_scheduled_run_without_an_error(da, rule, caplog):
+    SyntheticOpportunity.objects.filter(opportunity_id=OPP).update(enabled=False)
+    registry.invalidate_cache()
+    results = visit_reader.run_scheduled()
+    assert "turned off" in results[str(OPP)]["skipped"]
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []
+    assert not OperationCall.objects.filter(operation="visit_consumption_ingest").exists()
+
+
 def test_the_beat_task_runs_the_scheduled_reader():
     from connect_labs.supply_chain.tasks import ingest_visit_consumption
 

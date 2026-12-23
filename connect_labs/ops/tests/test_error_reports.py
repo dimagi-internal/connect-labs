@@ -11,6 +11,7 @@ from canopy_sdk.keys import generate_private_key, private_pem
 from fastmcp.exceptions import ToolError
 
 from connect_labs.audit_trail.context import audit_context
+from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 from connect_labs.ops import area_usage, error_reports
 
 CANOPY = "https://canopy.example"
@@ -91,6 +92,16 @@ def test_a_refusal_a_tool_makes_on_purpose_is_not_a_problem(canopy):
         raise ToolError("Provide exactly one of the two ids")
     except ToolError:
         logger.exception("Error calling tool")
+    sdk._installed.send()
+    assert [p for _, body in canopy.sent for p in body["problems"]] == []
+
+
+def test_labs_refusing_an_opportunity_that_is_turned_off_is_not_a_problem(canopy):
+    error_reports.install()
+    try:
+        raise OpportunityNotServedError("turned off")
+    except OpportunityNotServedError:
+        logger.exception("a catch-all handler")
     sdk._installed.send()
     assert [p for _, body in canopy.sent for p in body["problems"]] == []
 
