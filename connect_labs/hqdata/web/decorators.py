@@ -8,7 +8,7 @@ domains are proven to labs as they pass (``sync_identity``).
 
 from __future__ import annotations
 
-from functools import wraps
+from functools import partial, wraps
 from urllib.parse import quote
 
 from django.contrib.auth import logout
@@ -23,7 +23,23 @@ class ProjectNotYours(Http404):
     """The project is not one this person may use. Says the same whether or not it exists."""
 
 
-def hq_login_required(view):
+class ConnectFirst(Exception):
+    """The person has no CommCare connection, and what they asked for needs one."""
+
+
+def _connect_first(request):
+    # Say so and let them choose: being sent straight to CommCare looks like a fault, most of all to
+    # someone who has just disconnected.
+    back_to = request.get_full_path() if request.method in ("GET", "HEAD") else "/commcare/"
+    return render(request, "hqdata/connect_first.html", {"present_mode": False, "next": back_to}, status=403)
+
+
+def hq_login_required(view=None, *, connected=True):
+    """``connected=False`` also lets in a Connect person with no CommCare connection: ``request.hq_token`` is
+    then None, and the view raises ``ConnectFirst`` for whatever does need one."""
+    if view is None:
+        return partial(hq_login_required, connected=connected)
+
     @wraps(view)
     def wrapper(request, *args, **kwargs):
         user = request.user
@@ -36,14 +52,15 @@ def hq_login_required(view):
                 # Signed in with CommCare, and the token is gone and cannot be refreshed.
                 logout(request)
                 return redirect(f"/commcare/login/?next={here}")
-            # A Connect person with no CommCare connection. Say so and let them choose: being sent straight to
-            # CommCare looks like a fault, most of all to someone who has just disconnected.
-            back_to = request.get_full_path() if request.method in ("GET", "HEAD") else "/commcare/"
-            return render(request, "hqdata/connect_first.html", {"present_mode": False, "next": back_to}, status=403)
+            if connected:
+                return _connect_first(request)
         request.hq_token = token
-        sync_identity(user, token)
+        if token is not None:
+            sync_identity(user, token)
         try:
             return view(request, *args, **kwargs)
+        except ConnectFirst:
+            return _connect_first(request)
         except ProjectNotYours:
             # A bare "page not found" tells someone who simply has not joined a project nothing about what to do.
             # This says the same thing whether the project exists or not, so it reveals nothing about it.
