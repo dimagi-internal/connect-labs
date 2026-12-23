@@ -298,6 +298,11 @@ function PlayerScreens({
   );
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string>('');
+  // Shown like a toast, but for as long as the player waits for Formplayer to start.
+  const [starting, setStarting] = useState<string>('');
+  useEffect(() => {
+    client.onStarting = setStarting;
+  }, [client]);
   const [lastSync, setLastSync] = useState<number | null>(() =>
     readSynced(config),
   );
@@ -573,7 +578,7 @@ function PlayerScreens({
         screen={screen}
         busy={busy}
         online={online}
-        toast={toast}
+        toast={toast || starting}
         setToast={setToast}
         canGoBack={history.current.length > 1}
         go={go}
@@ -807,7 +812,7 @@ function PlayerScreens({
         <Submitted message={screen.message} config={config} />
       )}
 
-      <Toast message={toast} />
+      <Toast message={toast || starting} />
     </div>
   );
 }

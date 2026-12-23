@@ -190,7 +190,7 @@ offering there: every one that lands is one fewer to carry.
 | `REDIS_HOSTNAME`, `REDIS_DATABASE`, `REDIS_SSL`         | the labs TLS Redis, database 9 (never 0), TLS on                   |
 | `REDIS_PASSWORD`                                        | secret `labs-jj-redis-auth-token`                                  |
 | `SERVER_PORT=8080`, `MANAGEMENT_SERVER_PORT=8081`       | literal                                                            |
-| `JAVA_TOOL_OPTIONS`                                     | heap 70% of the task's 4 GB, G1, upstream's other flags            |
+| `JAVA_TOOL_OPTIONS`                                     | heap 70% of the task's memory, G1, upstream's other flags          |
 | `LABS_ALLOW_V1`                                         | parameter `LabsAllowV1` (default `true`; see the v2 rollout)       |
 | `HQ_READ_TIMEOUT_MS=60000`                              | literal (upstream: 15 minutes)                                     |
 | `DB_POOL_SIZE=20`, `DB_CONNECTION_TIMEOUT_MS=10000`     | literal                                                            |
@@ -229,6 +229,21 @@ could see the old task's slightly stale cases once; the next sync corrects it.
 The container health check is `/health/liveness` (the JVM's own state) on the private
 management port. `/health` also checks Postgres and Redis, which are shared labs services: a blip
 on either must not make ECS kill the only task. Readiness for DNS is the same check.
+
+### Sleeping
+
+Formplayer is in use for a small part of the day, so its service can run no task when nobody is filling in forms.
+The stack `labs-formplayer-waker` (the SDK's wake-on-visit template, `docs/ON_DEMAND_COMPUTE.md`) sets the service to
+1 task when labs asks for it and to 0 after an idle time. It counts the metric `Labs/Formplayer Requests`, which
+leaves out labs' own cache warming.
+
+- **Who wakes it:** a player request or an agent's tool call that finds it asleep, and a checkout or an opportunity
+  page (`warm_player_task`), so it is often up before the first tap. The person sees "Forms are starting"; the
+  player sends the same request again until it is answered (`connect_web/engine_power.py`, `api.ts`).
+- **Who does not:** the hourly cache warming, and three of the day's four journey checks. The fourth wakes it.
+- **A form somebody has open** continues: its session is in Postgres. A new task has an empty disk, so the first
+  request also restores the worker and installs the app.
+- **Always on again:** update the waker's stack with `SleepEnabled=false`, or delete it.
 
 ### Scaling
 

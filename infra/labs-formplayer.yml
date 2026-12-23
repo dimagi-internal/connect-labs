@@ -53,7 +53,22 @@ Parameters:
     AllowedValues: [0, 1]
     Description: >-
       0 before the first image exists (DEPLOY.md step 2) or to stop the service; 1 to run. Never
-      more than 1 (see the header).
+      more than 1 (see the header). Leave it at 1 once the waker runs the service (README.md
+      § Sleeping): an update then starts the task, and the waker stops it again when it is idle.
+  TaskCpu:
+    Type: String
+    Default: '1024'
+    AllowedValues: ['512', '1024', '2048']
+    Description: >-
+      CPU units. Starting is almost all CPU. Measured on 23 Dec 2026, from new task to healthy: 512
+      units 102 s, 1024 units 61 s, 2048 units 51 s.
+  TaskMemory:
+    Type: String
+    Default: '2048'
+    AllowedValues: ['2048', '3072', '4096']
+    Description: >-
+      MiB. The heap is 70% of it; the service had never used more than 1.5 GB. Fargate allows 2048
+      to 4096 with 512 or 1024 CPU units, 4096 with 2048.
   LabsAuthKeySecretArn:
     Type: String
     AllowedPattern: '^arn:aws:secretsmanager:.+:secret:labs-jj-app-formplayer-labs-auth-key-.{6}$'
@@ -324,17 +339,17 @@ Resources:
       RetentionInDays: 30
 
   # ── Service ───────────────────────────────────────────────────────────
-  # 2 vCPU / 4 GB. Upstream's sizing is a heap knob (commcare-cloud formplayer_memory: 1g on a
-  # monolith, 8g on India production); one JVM for labs' handful of pool workers sits well inside
-  # a 2.8 GB heap, with the rest for metaspace, threads and SQLite page cache.
+  # Upstream's sizing is a heap knob (commcare-cloud formplayer_memory: 1g on a monolith, 8g on
+  # India production); one JVM for labs' handful of pool workers sits well inside a 1.4 GB heap,
+  # with the rest for metaspace, threads and SQLite page cache.
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
       Family: labs-jj-formplayer
       NetworkMode: awsvpc
       RequiresCompatibilities: [FARGATE]
-      Cpu: '2048'
-      Memory: '4096'
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
       ExecutionRoleArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}'
       TaskRoleArn: !GetAtt TaskRole.Arn
       # sqlite.dataDir (/application/dbs) and tmp_dbs live on the container's own disk: Fargate
@@ -407,9 +422,10 @@ Resources:
                 exec 3<>/dev/tcp/127.0.0.1/8081
                 && printf 'GET /health/liveness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
                 && grep -q '^{"status":"UP"' <&3
-            Interval: 30
+            # Often, because people wait for the first success when the service starts.
+            Interval: 10
             Timeout: 5
-            Retries: 3
+            Retries: 6
             StartPeriod: 180
           LogConfiguration:
             LogDriver: awslogs
@@ -448,6 +464,18 @@ Resources:
           AssignPublicIp: ENABLED
       ServiceRegistries:
         - RegistryArn: !GetAtt DiscoveryService.Arn
+
+  # What the waker counts (README.md § Sleeping): requests somebody's work caused. Labs' own hourly
+  # cache warming (tasks.warm_seen_apps) is left out, or the service would never look idle.
+  Requests:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '"\"event\":\"labs_request\"" -"/labs/warm_app"'
+      MetricTransformations:
+        - MetricNamespace: Labs/Formplayer
+          MetricName: Requests
+          MetricValue: '1'
 
   # ── One-off: create the formplayer role + database (DEPLOY.md step 3) ──
   # Idempotent; rerunning it resets the role's password to the secret's current value, which is

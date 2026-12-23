@@ -152,6 +152,8 @@ class FormplayerError(ServiceError):
     def user_message(self) -> str:
         if self.error_code == ENGINE_ERROR and self.detail:
             return f"The form engine reported a problem: {self.detail}"
+        if self.error_code == ENGINE_STARTING:
+            return str(self)
         if self.error_code in PLAIN_LANGUAGE:
             return PLAIN_LANGUAGE[self.error_code]
         if self.status is None:
@@ -195,6 +197,8 @@ ENGINE_NOT_CONFIGURED = "ENGINE_NOT_CONFIGURED"
 ENGINE_AUTH_FAILED = "ENGINE_AUTH_FAILED"
 ENGINE_BUSY = "ENGINE_BUSY"
 ENGINE_ERROR = "ENGINE_ERROR"
+#: It was asleep and has been woken (engine_power.py). The request never reached it: send it again.
+ENGINE_STARTING = "ENGINE_STARTING"
 SESSION_EXPIRED = "SESSION_EXPIRED"
 SESSION_UNKNOWN = "SESSION_UNKNOWN"
 NO_RELEASED_BUILD = "NO_RELEASED_BUILD"

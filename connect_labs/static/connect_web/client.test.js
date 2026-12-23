@@ -2,7 +2,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import fixtures from '../../connect_web/tests/fixtures/formplayer_responses.json';
-import { ApiError, EngineClient } from './api';
+import {
+  ApiError,
+  EngineClient,
+  STARTING_LIMIT_MS,
+  STARTING_RETRY_MS,
+} from './api';
 import { POLL_DELAYS, pollProgress, progressed } from './progress';
 import { escapeHtml, markdownToHtml } from './text';
 
@@ -311,6 +316,60 @@ describe('request deadlines', () => {
     });
     const resp = await new EngineClient(config, fetch).navigate(['0']);
     expect(resp.type).toBe('commands');
+  });
+});
+
+describe('a sleeping form engine', () => {
+  const asleep = () =>
+    json(503, {
+      error: {
+        code: 'ENGINE_STARTING',
+        message: 'Forms are starting. This usually takes about a minute.',
+        retryable: true,
+      },
+    });
+
+  it('sends the same answer again until it is up, before anything typed after it', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent = [];
+      const fetch = vi.fn(async (url, init) => {
+        sent.push(JSON.parse(init.body).answer);
+        return sent.length < 4 ? asleep() : json(200, fixtures.answer_accepted);
+      });
+      const client = new EngineClient(config, fetch);
+      const said = [];
+      client.onStarting = (m) => said.push(m);
+      const both = Promise.all([
+        client.answer('s', '1', 'a'),
+        client.answer('s', '2', 'b'),
+      ]);
+      await vi.advanceTimersByTimeAsync(3 * STARTING_RETRY_MS);
+      await both;
+      expect(sent).toEqual(['a', 'a', 'a', 'a', 'b']);
+      expect(said[0]).toContain('about a minute');
+      expect(said.at(-1)).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up after the limit, with an error that can be tried again', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new EngineClient(
+        config,
+        vi.fn(async () => asleep()),
+      );
+      const failed = client.navigate([]).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(STARTING_LIMIT_MS + STARTING_RETRY_MS);
+      expect(await failed).toMatchObject({
+        code: 'ENGINE_STARTING',
+        retryable: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

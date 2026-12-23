@@ -52,12 +52,13 @@ from django.views.decorators.debug import sensitive_variables
 from connect_labs.workspace_core import direct as direct_core
 
 from . import cache as lcache
-from . import http, service
+from . import engine_power, http, service
 from .errors import (
     ENGINE_AUTH_FAILED,
     ENGINE_BUSY,
     ENGINE_ERROR,
     ENGINE_NOT_CONFIGURED,
+    ENGINE_STARTING,
     NO_RELEASED_BUILD,
     ConnectWebError,
     FormplayerError,
@@ -471,6 +472,13 @@ class Formplayer:
             response = http.shared_client("formplayer").post(
                 url, timeout=httpx.Timeout(budget, connect=CONNECT_TIMEOUT), **kwargs
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # Nothing was sent, so a sleeping engine can be woken and the same request made again.
+            logger.info("connect_web formplayer.%s: %s", endpoint, type(exc).__name__)
+            raise (
+                engine_power.starting()
+                or FormplayerError(f"The form engine could not be reached ({type(exc).__name__})")
+            ) from None
         except httpx.TimeoutException:
             logger.info("connect_web formplayer.%s: timeout", endpoint)
             raise FormplayerError("The form engine took too long to answer") from None
@@ -737,7 +745,7 @@ def ensure_fresh(fp: Formplayer, worker) -> bool:
     Formplayer keeps the worker's restored cases between requests and only re-reads HQ when asked,
     so cases created elsewhere (a phone, another tool) would otherwise stay stale until a new app
     build. "Unknown" (a cold cache, or never) counts as stale. Best effort: a failed sync is logged
-    and the player carries on. True when a sync ran and succeeded.
+    and the player carries on, unless the engine is only starting. True when a sync ran and succeeded.
     """
     last = lcache.last_synced(worker, fp.target.domain)
     if last is not None and time.time() - last < SYNC_EVERY_SECONDS:
@@ -745,6 +753,8 @@ def ensure_fresh(fp: Formplayer, worker) -> bool:
     try:
         sync(fp, worker)
     except FormplayerError as exc:
+        if exc.error_code == ENGINE_STARTING:
+            raise
         logger.info("connect_web formplayer: sync before start failed (%s); continuing", exc.error_code or exc)
         return False
     return True
@@ -760,7 +770,8 @@ def warm_player(session, opportunity_id: str | None = None) -> int:
     For `opportunity_id`, or else the worker's first `MAX_WARM_OPPORTUNITIES` opportunities with an
     app to open (`service.player_app_kind`): the opportunity list, the app target (`target_for`)
     and the pre-start restore (`ensure_fresh`), all into the caches the player reads. An app that
-    fails is logged and skipped; the list's own failure propagates. Returns how many apps are ready.
+    fails is logged and skipped; the list's own failure and ``ENGINE_STARTING`` propagate. Returns
+    how many apps are ready.
     """
     if not is_configured():
         return 0
@@ -776,6 +787,8 @@ def warm_player(session, opportunity_id: str | None = None) -> int:
         except WorkerUnavailable:
             raise
         except ConnectWebError as exc:
+            if exc.error_code == ENGINE_STARTING:
+                raise
             logger.info("connect_web warm_player: %s %s: %s", opp.get("opportunity_id"), kind, exc.error_code or exc)
             continue
         ready += 1

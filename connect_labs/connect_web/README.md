@@ -159,31 +159,32 @@ guard reads learn progress fresh. Learn and delivery progress are read concurren
 
 ## Settings
 
-| Setting                             | Default                                           | Notes                                                         |
-| ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| `CONNECT_WEB_PERSONALID_CLIENT_ID`  | empty                                             | The PersonalID public client the Android app uses. Required   |
-| `CONNECT_WEB_HQ_CLIENT_ID`          | empty                                             | The HQ OAuth client for mobile tokens. Required for HQ        |
-| `CONNECT_WEB_FORMPLAYER_URL`        | empty                                             | The labs formplayer (`formplayer/`); empty = no form engine   |
-| `CONNECT_WEB_FORMPLAYER_KEY`        | empty                                             | Signs every formplayer request (formplayer's `LABS_AUTH_KEY`) |
-| `CONNECT_WEB_DEFAULT_HQ_URL`        | `https://www.commcarehq.org`                      | HQ for an app with no `install_url`                           |
-| `CONNECT_WEB_HQ_HOSTS`              | `www.`, `india.`, `eu.`, `staging.commcarehq.org` | The only hosts a worker's token is sent to                    |
-| `CONNECT_WEB_ALLOWED_EMAILS`        | empty                                             | Non-staff labs sign-ins that may use Connect Web              |
-| `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` | `60`                                              | When someone else's checked-out worker may be taken over      |
-| `PERSONALID_SERVER_URL`             | `https://connectid.dimagi.com`                    | Shared with Labs Messaging                                    |
-| `CONNECT_PRODUCTION_URL`            | `https://connect.dimagi.com`                      | Shared with the rest of labs                                  |
-| `LABS_FIELD_ENCRYPTION_KEYS`        | —                                                 | Encrypts the pool's secrets and every token at rest           |
-| `CONNECT_WEB_MEDIA_MAX_BYTES`       | 4 MB − 1 KB                                       | Largest photo; never above Formplayer's own limit             |
-| `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` | 16 MB                                             | Largest app media file (image, audio, video) labs relays      |
-| `CONNECT_WEB_WARM_APPS`             | `True`                                            | Pre-install builds in Formplayer's shared build cache         |
-| `CONNECT_WEB_CANOPY_POOL`           | `ace/test-worker`                                 | canopy-web pool whose lease each checkout takes; empty = off  |
+| Setting                             | Default                                           | Notes                                                            |
+| ----------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `CONNECT_WEB_PERSONALID_CLIENT_ID`  | empty                                             | The PersonalID public client the Android app uses. Required      |
+| `CONNECT_WEB_HQ_CLIENT_ID`          | empty                                             | The HQ OAuth client for mobile tokens. Required for HQ           |
+| `CONNECT_WEB_FORMPLAYER_URL`        | empty                                             | The labs formplayer (`formplayer/`); empty = no form engine      |
+| `CONNECT_WEB_FORMPLAYER_KEY`        | empty                                             | Signs every formplayer request (formplayer's `LABS_AUTH_KEY`)    |
+| `CONNECT_WEB_DEFAULT_HQ_URL`        | `https://www.commcarehq.org`                      | HQ for an app with no `install_url`                              |
+| `CONNECT_WEB_HQ_HOSTS`              | `www.`, `india.`, `eu.`, `staging.commcarehq.org` | The only hosts a worker's token is sent to                       |
+| `CONNECT_WEB_ALLOWED_EMAILS`        | empty                                             | Non-staff labs sign-ins that may use Connect Web                 |
+| `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` | `60`                                              | When someone else's checked-out worker may be taken over         |
+| `PERSONALID_SERVER_URL`             | `https://connectid.dimagi.com`                    | Shared with Labs Messaging                                       |
+| `CONNECT_PRODUCTION_URL`            | `https://connect.dimagi.com`                      | Shared with the rest of labs                                     |
+| `LABS_FIELD_ENCRYPTION_KEYS`        | —                                                 | Encrypts the pool's secrets and every token at rest              |
+| `CONNECT_WEB_MEDIA_MAX_BYTES`       | 4 MB − 1 KB                                       | Largest photo; never above Formplayer's own limit                |
+| `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` | 16 MB                                             | Largest app media file (image, audio, video) labs relays         |
+| `CONNECT_WEB_WARM_APPS`             | `True`                                            | Pre-install builds in Formplayer's shared build cache            |
+| `CONNECT_WEB_FORMPLAYER_WAKER`      | empty                                             | The function that wakes a sleeping Formplayer; empty = always on |
+| `CONNECT_WEB_CANOPY_POOL`           | `ace/test-worker`                                 | canopy-web pool whose lease each checkout takes; empty = off     |
 
 **Pre-warming builds** (`tasks.py`, formplayer patches `0010`–`0011`): the first time labs resolves
 a newly released build it queues `formplayer.warm_app` on Celery (once per build per day), and the
 hourly beat `connect-web-warm-apps` warms the apps workers' lists showed in the last two weeks (at
 most 40). `manage.py connect_web_warm_apps [--domain D --app-id A | --build-id B] [--hq URL]` does
 it by hand. A Formplayer without the endpoint answers 401 or 404 and is treated as "unsupported",
-so labs runs on either. The Celery worker carries `CONNECT_WEB_FORMPLAYER_URL` / `_KEY` for this
-(`deploy/task-definitions/worker.json`).
+so labs runs on either. A sleeping Formplayer is left asleep (`engine_power.py`). The Celery worker
+carries `CONNECT_WEB_FORMPLAYER_URL` / `_KEY` for this (`deploy/task-definitions/worker.json`).
 
 An empty client id fails loudly (`NotConfigured`) before anything is sent — in particular before
 a recovery that would rotate the worker's password.
@@ -791,7 +792,9 @@ manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or
 
 - **Scheduled:** Celery beat `connect-web-journey-check` (`tasks.journey_check`, minute 29 every six
   hours, on the worker service — `deploy/task-definitions/worker.json` carries the Formplayer URL and
-  the three Connect Web secrets for it). Never submits. Each run is a `JourneyCheck` row.
+  the three Connect Web secrets for it). Never submits. Each run is a `JourneyCheck` row. While
+  Formplayer sleeps, a run is left out if one ran in the last 23 hours; the daily one wakes it, so
+  a problem that starts while nobody uses it is found within a day rather than six hours.
 - **Alerting:** a failed run is an `ERROR` log line (`[connect_web] journey check FAILED for <worker>
 at <step>: …`), which labs' Sentry logging integration reports — the repo's alert path (as
   `effectiveness.check_model_sheets` does). A skipped run is a warning.

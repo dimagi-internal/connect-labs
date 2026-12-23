@@ -18,6 +18,11 @@ export const TIMEOUTS_MS: Record<string, number> = {
 };
 export const DEFAULT_TIMEOUT_MS = 35_000;
 
+/** Formplayer sleeps when nobody uses it (connect_web/engine_power.py). A request that finds it
+ * asleep wakes it and was not acted on, so it is sent again until it is up, or this long has passed. */
+export const STARTING_RETRY_MS = 4_000;
+export const STARTING_LIMIT_MS = 5 * 60_000;
+
 export interface PlayerConfig {
   opportunityId: string;
   opportunityName: string;
@@ -151,6 +156,8 @@ export async function readResponse(response: Response): Promise<any> {
 
 export class EngineClient {
   private queue: Promise<unknown> = Promise.resolve();
+  /** Told what to say while Formplayer starts, then '' once it answers. */
+  onStarting: (message: string) => void = () => undefined;
   constructor(
     private config: PlayerConfig,
     private fetchImpl: Fetch = (input, init) => fetch(input, init),
@@ -168,47 +175,72 @@ export class EngineClient {
     timeoutMs = DEFAULT_TIMEOUT_MS,
   ): Promise<any> {
     return this.enqueue(async () => {
-      const controller =
-        typeof AbortController === 'undefined' ? null : new AbortController();
-      let timedOut = false;
-      const timer = controller
-        ? setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-          }, timeoutMs)
-        : null;
+      const giveUp = Date.now() + STARTING_LIMIT_MS;
+      let waited = false;
       try {
-        let response: Response;
-        try {
-          response = await this.fetchImpl(url, {
-            credentials: 'same-origin',
-            ...init,
-            ...(controller ? { signal: controller.signal } : {}),
-            headers: {
-              'X-CSRFToken': this.config.csrfToken,
-              Accept: 'application/json',
-              ...(init.headers || {}),
-            },
-          });
-        } catch {
-          if (timedOut) throw timeoutError();
-          throw new ApiError(
-            "Couldn't reach labs. Check your connection and try again.",
-            'NETWORK',
-            0,
-            true,
-          );
-        }
-        try {
-          return await readResponse(response);
-        } catch (e) {
-          if (timedOut) throw timeoutError();
-          throw e;
+        for (;;) {
+          try {
+            return await this.sendOnce(url, init, timeoutMs);
+          } catch (e) {
+            if (!(e instanceof ApiError) || e.code !== 'ENGINE_STARTING')
+              throw e;
+            if (Date.now() >= giveUp) throw e;
+            waited = true;
+            this.onStarting(e.message);
+            await new Promise((r) => setTimeout(r, STARTING_RETRY_MS));
+          }
         }
       } finally {
-        if (timer) clearTimeout(timer);
+        if (waited) this.onStarting('');
       }
     });
+  }
+
+  private async sendOnce(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+  ): Promise<any> {
+    const controller =
+      typeof AbortController === 'undefined' ? null : new AbortController();
+    let timedOut = false;
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+    try {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url, {
+          credentials: 'same-origin',
+          ...init,
+          ...(controller ? { signal: controller.signal } : {}),
+          headers: {
+            'X-CSRFToken': this.config.csrfToken,
+            Accept: 'application/json',
+            ...(init.headers || {}),
+          },
+        });
+      } catch {
+        if (timedOut) throw timeoutError();
+        throw new ApiError(
+          "Couldn't reach labs. Check your connection and try again.",
+          'NETWORK',
+          0,
+          true,
+        );
+      }
+      try {
+        return await readResponse(response);
+      } catch (e) {
+        if (timedOut) throw timeoutError();
+        throw e;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   post(name: string, body: Record<string, unknown> = {}): Promise<any> {

@@ -34,6 +34,7 @@ from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
     ENGINE_BUSY,
+    ENGINE_STARTING,
     FAILED_USER_CREATE,
     SESSION_EXPIRED,
     SESSION_UNKNOWN,
@@ -77,7 +78,7 @@ def _status_for(exc: ConnectWebError) -> tuple[int, bool]:
     if exc.error_code == FAILED_USER_CREATE:
         return 502, False  # fails the same way until HQ is fixed
     if isinstance(exc, FormplayerError):
-        if exc.error_code == ENGINE_BUSY:
+        if exc.error_code in (ENGINE_BUSY, ENGINE_STARTING):
             return 503, True
         if exc.error_code == ENGINE_AUTH_FAILED:
             return 502, False
