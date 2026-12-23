@@ -15,11 +15,16 @@ Checked against ``dimagi/commcare-connect`` (``data_export/urls.py``,
   201 = the importer's result; 400 = ``{"errors": [...]}`` (or ``{"error"}``); 404 = not an
   admin, or Microplanning is not turned on for the opportunity.
 * ``PATCH work_areas/bulk_update/`` (scope ``write``): a JSON list of at most 100
-  ``{"id": <work area id>, "opportunity_access": <OpportunityAccess id or null>}``; assigns and
-  syncs the HQ work-area cases. Assigning answers 404 unless the caller is an ADMIN of a managing
-  organisation OTHER than the holding one (the program's organisation, a supervising one or the
-  funder; ``user_is_opportunity_pm``). 400 = work areas that cannot be assigned (excluded or
-  inaccessible); 502 = CommCare HQ sync failed and nothing was kept.
+  ``{"id": <work area id>, "opportunity_access": <OpportunityAccess id or null>,
+  "work_area_group": <group id>}``; assigns and syncs the HQ work-area cases. A group change alone
+  needs no program-manager organisation, and reaches the app of an area already assigned. Assigning
+  answers 404 unless the caller is an ADMIN of a managing organisation OTHER than the holding one
+  (the program's organisation, a supervising one or the funder; ``user_is_opportunity_pm``). 400 =
+  work areas that cannot be assigned (excluded or inaccessible); 502 = CommCare HQ sync failed and
+  nothing was kept.
+* ``GET work_area_groups/`` (``{id, name, ward, ...}``) and ``POST work_area_groups/write/`` (scope
+  ``write``, an admin): one ``{name, ward}`` makes a group. Its answer has no id, so ids are read back.
+  There is no delete: a day nobody is planned on any more stays as an empty group.
 * ``GET audit_report_entries/`` carries ``username`` + ``opportunity_access``, but only for
   workers with an audit entry. The full username -> access id list is only on Connect's
   session-authenticated microplanning page, which a token cannot read: ACE reads it there
@@ -46,6 +51,12 @@ PM_ORG_404 = (
     "the program-manager organisation (the program's organisation, a supervising organisation or the "
     "funder), not only of the organisation holding the opportunity. Sign in to Labs as such an admin, or "
     "assign in Connect."
+)
+
+
+ADMIN_404 = (
+    "Connect answered 404 to the upload to opportunity {opp}: the signed-in person "
+    "must be an admin of an organisation that manages it (or it does not exist)."
 )
 
 
@@ -139,7 +150,7 @@ def _refusal(response: httpx.Response) -> str:
     return str(body)[:300]
 
 
-def _write(access_token: str, method: str, opportunity_id, tail: str, body: list[dict]) -> httpx.Response:
+def _write(access_token: str, method: str, opportunity_id, tail: str, body: list[dict] | dict) -> httpx.Response:
     with _client(access_token) as client:
         try:
             return client.http_client.request(
@@ -181,10 +192,7 @@ def bulk_create(access_token: str, opportunity_id, items: list[dict]) -> list[di
                 f"{FLAG_HINT}"
             )
         elif status == 404:
-            message = (
-                f"Connect answered 404 to the upload to opportunity {opportunity_id}: the signed-in person "
-                "must be an admin of an organisation that manages it (or it does not exist)."
-            )
+            message = ADMIN_404.format(opp=opportunity_id)
         else:
             message = f"Connect refused the work areas (HTTP {status})" + (f": {reason}" if reason else ".")
         if done:
@@ -194,8 +202,10 @@ def bulk_create(access_token: str, opportunity_id, items: list[dict]) -> list[di
     return results
 
 
-def bulk_update(access_token: str, opportunity_id, items: list[dict]) -> list:
-    """Assign (``{"id", "opportunity_access"}``) work areas in Connect, in chunks of at most 100."""
+def bulk_update(access_token: str, opportunity_id, items: list[dict], *, moving: bool = False) -> list:
+    """Assign (``{"id", "opportunity_access"}``) work areas in Connect, or, ``moving``, change their
+    group (``{"id", "work_area_group"}``), in chunks of at most 100."""
+    what, did = ("change of visit day", "moved") if moving else ("assignment", "assigned")
     results, done = [], 0
     for chunk in _chunks(list(items), UPDATE_MAX):
         response = _write(access_token, "PATCH", opportunity_id, "work_areas/bulk_update/", chunk)
@@ -216,13 +226,13 @@ def bulk_update(access_token: str, opportunity_id, items: list[dict]) -> list:
                 f"{FLAG_HINT}"
             )
         elif status == 404:
-            message = PM_ORG_404.format(opp=opportunity_id)
+            message = ADMIN_404.format(opp=opportunity_id) if moving else PM_ORG_404.format(opp=opportunity_id)
         elif status == 502:
-            message = f"Connect could not sync the assignment to CommCare HQ, so it kept none of this chunk: {reason}"
+            message = f"Connect could not sync the {what} to CommCare HQ, so it kept none of this chunk: {reason}"
         else:
-            message = f"Connect refused the assignment (HTTP {status})" + (f": {reason}" if reason else ".")
+            message = f"Connect refused the {what} (HTTP {status})" + (f": {reason}" if reason else ".")
         if done:
-            message += f" The first {done} work area(s) were assigned before this."
+            message += f" The first {done} work area(s) were {did} before this."
         logger.warning("Connect work-area assign %s for opp %s: %s", status, opportunity_id, reason[:300])
         raise ConnectWorkAreaError(message, status)
     return results
@@ -286,11 +296,66 @@ def collision_message(opportunity_id, slugs: list[str]) -> str:
     )
 
 
+#: A work area in one of these is finished with: its visit day is history and is left alone.
+DONE_STATUSES = {"VISITED", "EXPECTED_VISIT_REACHED", "EXCLUDED", "INACCESSIBLE"}
+
+
+def day_changes(items: list[dict], connect_rows) -> dict[int, dict]:
+    """Work areas Connect holds under another group (visit day) than ``items`` give them:
+    ``{work area id: item}``."""
+    by_slug = {str(w.get("slug")): w for w in connect_rows}
+    out = {}
+    for item in items:
+        row = by_slug.get(str(item["slug"]))
+        group = item.get("work_area_group_name") or ""
+        if row is None or not group or group == item.get("ward"):
+            continue  # no planned day: the group is only the ward, and Connect's own grouping stands
+        if str(row.get("status") or "").upper() in DONE_STATUSES:
+            continue
+        if (row.get("work_area_group_name") or "") != group:
+            out[row["id"]] = item
+    return out
+
+
+def move_days(access_token: str, opportunity_id, changes: dict[int, dict]) -> int:
+    """Put each work area (``day_changes``) in its item's group, making the groups Connect lacks.
+    An area already assigned shows its new day in the enumerator's app at the next sync."""
+    if not changes:
+        return 0
+
+    def groups() -> dict[str, int]:
+        rows = _read(access_token, opportunity_id, "work_area_groups/", "work area groups")
+        return {str(g.get("name")): g["id"] for g in rows}
+
+    wanted = {i["work_area_group_name"]: i["ward"] for i in changes.values()}
+    have = groups()
+    missing = [n for n in wanted if n not in have]
+    for name in missing:
+        response = _write(
+            access_token,
+            "POST",
+            opportunity_id,
+            "work_area_groups/write/",
+            {"name": name, "ward": wanted[name]},
+        )
+        if response.status_code not in (200, 201):
+            status, reason = response.status_code, _refusal(response)
+            message = _scope_refusal(status) if status in (401, 403) else f"HTTP {status}: {reason}"
+            raise ConnectWorkAreaError(f"Connect would not make the visit day {name!r}: {message}", status)
+    if missing:
+        have = groups()
+    items = [{"id": wa, "work_area_group": have[i["work_area_group_name"]]} for wa, i in changes.items()]
+    bulk_update(access_token, opportunity_id, items, moving=True)
+    return len(items)
+
+
 def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
-    """Send the work areas Connect does not have yet, then read back what it holds for them.
+    """Send the work areas Connect does not have yet, move the ones it holds under another visit day
+    (their group) to the day ``items`` give, then read back what it holds for them.
 
     Reads ``work_areas/`` first and sends only the slugs that are missing, so a repeat never
-    double-uploads. Returns ``{opportunity_id, sent, already_in_connect, result, work_areas}``;
+    double-uploads. Returns ``{opportunity_id, sent, already_in_connect, days_moved, result,
+    work_areas}``, with ``days_error`` when the upload worked and moving the days did not;
     raises ``ConnectWorkAreaError``."""
     wanted = [str(i["slug"]) for i in items]
     existing = list_work_areas(access_token, opportunity_id)
@@ -300,11 +365,18 @@ def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
     have = {str(w.get("slug")) for w in existing}
     to_send = [i for i in items if str(i["slug"]) not in have]
     result = bulk_create(access_token, opportunity_id, to_send) if to_send else []
+    moved, days_error = 0, None
+    try:
+        moved = move_days(access_token, opportunity_id, day_changes(items, existing))
+    except ConnectWorkAreaError as e:
+        days_error = str(e)
     after = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
     return {
         "opportunity_id": int(opportunity_id),
         "sent": len(to_send),
         "already_in_connect": len(items) - len(to_send),
+        "days_moved": moved,
+        **({"days_error": days_error} if days_error else {}),
         "result": result,
         "work_areas": [_area_summary(after[s]) for s in wanted if s in after],
         "not_in_connect": [s for s in wanted if s not in after],

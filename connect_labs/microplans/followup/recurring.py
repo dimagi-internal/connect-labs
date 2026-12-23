@@ -186,7 +186,7 @@ def work_area_for(row: dict, ward: str) -> dict:
     only, so nothing in the key can reach it."""
     from connect_labs.microplans.core import plan as plan_lib
 
-    # Under a confirmed full plan the work area's group says WHEN to go ("Week 1, Tue 10 Nov, Dalori"):
+    # Under a confirmed full plan the work area's group says WHEN to go ("2026-11-10 Tue, week 1, Dalori"):
     # Connect carries it to the enumerator's app. The ward then travels in the properties.
     when = str(row.get("visit_label") or "")
     work_area = plan_lib._make_work_area(

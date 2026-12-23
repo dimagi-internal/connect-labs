@@ -45,9 +45,14 @@ class FakeConnect:
         self.calls: list[tuple[str, str, object]] = []
         self.fail: dict[tuple[str, str], tuple[int, object]] = {}
         self.workers = dict(workers or {101: "ada", 102: "bo"})
+        self.groups: dict[str, dict] = {}
         self._next = 1
 
-    def add_area(self, slug, username=None, centroid=None):
+    def _group(self, name, ward):
+        """A group by name, made when it is new (as Connect's importer does)."""
+        return self.groups.setdefault(name, {"id": 900 + len(self.groups), "name": name, "ward": ward})
+
+    def add_area(self, slug, username=None, centroid=None, group=None):
         """``centroid`` is "lon lat" (as sent); Connect reads it back as GeoJSON."""
         point = None
         if centroid:
@@ -59,6 +64,7 @@ class FakeConnect:
             "status": "NOT_STARTED",
             "username": username,
             "centroid": point,
+            "work_area_group_name": group,
         }
         self._next += 1
 
@@ -80,14 +86,27 @@ class FakeConnect:
             assert len(body) <= cwa.CREATE_MAX
             for item in body:
                 assert item["slug"] not in self.areas, "a slug Connect already has was sent again"
-                self.add_area(item["slug"], centroid=item.get("centroid"))
+                name = item.get("work_area_group_name") or None
+                if name:
+                    assert self._group(name, item["ward"])["ward"] == item["ward"]
+                self.add_area(item["slug"], centroid=item.get("centroid"), group=name)
             return httpx.Response(201, json={"created": len(body)})
+        if request.method == "GET" and tail == "work_area_groups/":
+            return httpx.Response(200, json={"next": None, "results": list(self.groups.values())})
+        if request.method == "POST" and tail == "work_area_groups/write/":
+            assert body["name"] not in self.groups, "Connect refuses a second group of the same name"
+            made = self._group(body["name"], body["ward"])
+            return httpx.Response(201, json={"name": made["name"], "ward": made["ward"], "centroid": None})
         if request.method == "PATCH" and tail == "work_areas/bulk_update/":
             assert len(body) <= cwa.UPDATE_MAX
             by_id = {a["id"]: a for a in self.areas.values()}
             for item in body:
-                by_id[item["id"]]["username"] = self.workers.get(item["opportunity_access"])
-                by_id[item["id"]]["status"] = "NOT_VISITED"
+                if "opportunity_access" in item:
+                    by_id[item["id"]]["username"] = self.workers.get(item["opportunity_access"])
+                    by_id[item["id"]]["status"] = "NOT_VISITED"
+                if "work_area_group" in item:
+                    group = next(g for g in self.groups.values() if g["id"] == item["work_area_group"])
+                    by_id[item["id"]]["work_area_group_name"] = group["name"]
             return httpx.Response(200, json=[{"id": i["id"]} for i in body])
         return httpx.Response(404, json={"detail": "Not found."})
 
@@ -346,12 +365,21 @@ def test_back_checks_are_assigned_on_the_back_check_opportunity(monkeypatch, con
     da, plan = _study(monkeypatch)
     block = plan.data["followup"]
     rows = [
-        {"id": "BC-0001", "household_id": _batch_slugs(plan, 1)[0], "lat": 12.0, "lon": 7.0, "draw": 1, "batch": 1},
+        {
+            "id": "BC-0001",
+            "household_id": _batch_slugs(plan, 1)[0],
+            "lat": 12.0,
+            "lon": 7.0,
+            "cell": [70000, 120000],
+            "draw": 1,
+            "batch": 1,
+        },
         {
             "id": "BC-0002",
             "household_id": _batch_slugs(plan, 1)[1],
             "lat": 12.001,
             "lon": 7.001,
+            "cell": [70010, 120010],
             "draw": 1,
             "batch": 1,
         },
@@ -368,6 +396,8 @@ def test_back_checks_are_assigned_on_the_back_check_opportunity(monkeypatch, con
     )
     assert done["connect_assignment"]["assigned_in_connect"] is True
     assert {w["slug"] for w in done["connect_assignment"]["work_areas"]} == {"BC-0001", "BC-0002"}
+    # The back-checker's app says when to go, as the enumerators' does.
+    assert all(", back check" in a["work_area_group_name"] for a in connect.areas.values())
 
 
 # --- preview --------------------------------------------------------------------------------------
@@ -492,6 +522,7 @@ def test_an_issued_batch_is_re_sent_without_issuing_anything(monkeypatch, connec
         "opportunity_id": OPP,
         "would_send": len(slugs) - 1,
         "already_in_connect": 1,
+        "would_move": 0,
         "detail": f"run uploads {len(slugs) - 1} work area(s) to opportunity {OPP} in Connect, as you.",
     }
 

@@ -893,7 +893,7 @@ def microplans_followup_set_connect(
         "`enumerators`, give every one a day, the first batch unlocking on `start` and the others a week or month "
         "apart; the preview says whether it fits the field days (fits, problems, enumerators_needed) and run "
         "refuses one that does not; run then sends every household to Connect as a work area assigned to nobody, "
-        "its group naming the planned day, e.g. 'Week 1, Tue 10 Nov, Dalori'; run again to re-plan what is not "
+        "its group naming the planned day, e.g. '2026-11-10 Tue, week 1, Dalori'; run again to re-plan what is not "
         "unlocked yet), unlock_batch (the next week or month of the confirmed plan: assigns that batch's work "
         "areas to the enumerators the plan names, which is what shows them in the app; re-plans nothing; with "
         "`batch` = an unlocked one it sends the assignment again), and the older one-batch-at-a-time pair for "

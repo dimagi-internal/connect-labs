@@ -92,6 +92,15 @@ def test_back_checks_never_go_to_the_original_enumerator():
     made = workplan.assign_backchecks(rows, ["backchecker-1", "backchecker-2"])
     assert made["conflicts"] == []
     # Named so that one back-checker is also an enumerator whose work is checked: reported, not hidden.
+    # With somebody else on the team it is dealt to them instead, and the loads stay even.
+    mixed = [dict(r, enumerator=("ada", "bo")[i % 2]) for i, r in enumerate(_grid(6))]
+    made = workplan.assign_backchecks(mixed, ["ada", "bo"])
+    who = {r["id"]: r["enumerator"] for r in mixed}
+    assert made["conflicts"] == [] and all(a["enumerator"] != who[a["household_id"]] for a in made["assignments"])
+    assert len(made["assignments"]) == len(rows)
+    assert len({e["households"] for e in made["enumerators"]}) == 1
+    lone = workplan.assign_backchecks(rows, ["enumerator-1", "cy"])
+    assert lone["conflicts"] == [] and {a["enumerator"] for a in lone["assignments"]} == {"cy"}
     clash = workplan.assign_backchecks(rows, ["enumerator-1"])
     assert sorted(clash["conflicts"]) == sorted(r["id"] for r in rows)
 

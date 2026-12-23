@@ -158,19 +158,93 @@ def test_connect_gets_every_household_on_confirming_and_an_enumerator_only_the_u
     assert {i["ward"] for i in sent} == set(wards.values())  # the day goes in the group, not the ward
     groups = {}
     for item in sent:
-        assert item["work_area_group_name"].startswith("Week ")
         groups.setdefault(item["work_area_group_name"], set()).add(wards[item["slug"]])
     assert all(len(w) == 1 for w in groups.values())  # Connect refuses a group that spans wards
-    assert any(name.startswith("Week 1, Tue 10 Nov, ") for name in groups)
+    assert any(name.startswith("2026-11-10 Tue, week 1, ") for name in groups)
 
     args = {"access_ids": {"ada": 101, "bo": 102}}
     again = actions.preview(da.plans[plan.id], "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, connect=as_me)
-    assert f"{len(key)} are already in Connect and keep the visit day" in again["summary"]
+    assert again["connect_path"]["would_move"] == 0 and "move to their new" not in again["summary"]
     out = actions.run(da, da.plans[plan.id], "unlock_batch", args, connect=as_me)
     assert out["connect_assignment"]["assigned_in_connect"] and "connect_upload" not in out
     block = _block(da, plan)
     held = {slug for slug, a in connect.areas.items() if a["username"]}
     assert held == {r["id"] for r in service.issued_key_rows(block)} and len(held) < len(key)
+
+
+def _in_connect(monkeypatch, connect):  # noqa: F811
+    da, plan = _held(monkeypatch)
+    service.set_connect(da, plan, survey_opportunity_id=OPP)
+    as_me = actions.ConnectAccess(token=lambda: TOKEN)
+    actions.run(da, da.plans[plan.id], "confirm_plan", {"enumerators": TEAM, "start": MONDAY}, connect=as_me)
+    return da, plan, as_me
+
+
+def test_a_changed_plan_moves_the_days_connect_already_holds(monkeypatch, connect):  # noqa: F811
+    da, plan, as_me = _in_connect(monkeypatch, connect)
+    ids = {"access_ids": {"ada": 101, "bo": 102}}
+    actions.run(da, da.plans[plan.id], "unlock_batch", ids, connect=as_me)
+    week_1 = {r["id"] for r in service.issued_key_rows(_block(da, plan))}
+    before = {slug: a["work_area_group_name"] for slug, a in connect.areas.items()}
+    args = {"enumerators": TEAM, "start": "2026-11-23"}
+    shown = actions.preview(da.plans[plan.id], "confirm_plan", args, connect=as_me)
+    locked = len(before) - len(week_1)
+    assert f"{locked} already there move to their new visit day" in shown["summary"]
+    assert {s: a["work_area_group_name"] for s, a in connect.areas.items()} == before  # a preview writes nothing
+    writes = len(connect.writes())
+    out = actions.run(da, da.plans[plan.id], "confirm_plan", args, connect=as_me)
+    assert out["connect_upload"]["days_moved"] == locked
+    after = {slug: a["work_area_group_name"] for slug, a in connect.areas.items()}
+    assert {s for s in after if after[s] == before[s]} == week_1  # what is out keeps its day
+    assert all(after[s] >= "2026-11-24" for s in after if s not in week_1)
+    # Every household once, and nobody's assignment is touched by a change of day.
+    moved = [i for m, tail, body in connect.calls if m == "PATCH" for i in body if "work_area_group" in i]
+    assert len(moved) == locked and all("opportunity_access" not in i for i in moved)
+    writes = len(connect.writes())
+    actions.run(da, da.plans[plan.id], "confirm_plan", args, connect=as_me)
+    assert len(connect.writes()) == writes  # nothing changed, nothing sent
+
+
+def test_the_labels_sort_into_the_order_the_days_are_walked(monkeypatch):
+    da, plan = _confirmed(monkeypatch, cadence="month")  # days past the 9th, months past the year's end
+    block = _block(da, plan)
+    rows = service.visit_labels(block, block["key"])
+    dates = {}
+    for entry in service.planned_entries(block).values():
+        for a in entry["plan"]["assignments"]:
+            dates[a["household_id"]] = recurring._field_date(entry["starts_at"], a["day"])
+    by_label = sorted(rows, key=lambda r: r["visit_label"])
+    assert [dates[r["id"]] for r in by_label] == sorted(dates.values())
+
+
+def test_dealing_an_unlocked_week_again_rewrites_its_days(monkeypatch, connect):  # noqa: F811
+    da, plan, as_me = _in_connect(monkeypatch, connect)
+    connect.workers[103] = "cy"
+    ids = {"access_ids": {"ada": 101, "bo": 102, "cy": 103}}
+    actions.run(da, da.plans[plan.id], "unlock_batch", ids, connect=as_me)
+    monkeypatch.setitem(workplan.THRESHOLDS, "interviews_per_day", 1)
+    args = {**ids, "batch": 1, "enumerators": ["ada", "bo", "cy"]}
+    actions.run(da, da.plans[plan.id], "assign", args, connect=as_me)
+    block = _block(da, plan)
+    labels = {r["id"]: r for r in service.visit_labels(block, service.issued_key_rows(block))}
+    for slug, row in labels.items():
+        assert connect.areas[slug]["work_area_group_name"] == f"{row['visit_label']}, {row['ward']}"
+    assert len({r["visit_label"] for r in labels.values()}) > 1
+
+
+def test_a_finished_household_keeps_its_day_and_a_refused_move_is_said(monkeypatch, connect):  # noqa: F811
+    da, plan, as_me = _in_connect(monkeypatch, connect)
+    done = sorted(connect.areas)[0]
+    connect.areas[done]["status"] = "EXPECTED_VISIT_REACHED"
+    was = connect.areas[done]["work_area_group_name"]
+    args = {"enumerators": TEAM, "start": "2026-11-23"}
+    connect.fail[("POST", "work_area_groups/write/")] = (400, {"name": ["no"]})
+    out = actions.run(da, da.plans[plan.id], "confirm_plan", args, connect=as_me)
+    assert out["done"] and "visit days could not be changed in Connect" in out["summary"]
+    connect.fail.clear()
+    out = actions.run(da, da.plans[plan.id], "confirm_plan", args, connect=as_me)
+    assert out["connect_upload"]["days_moved"] == len(connect.areas) - 1
+    assert connect.areas[done]["work_area_group_name"] == was
 
 
 def test_an_unlock_connect_refused_can_be_sent_again(monkeypatch, connect):  # noqa: F811
