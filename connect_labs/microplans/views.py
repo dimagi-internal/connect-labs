@@ -2204,7 +2204,8 @@ class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
             raise Http404("No such plan here.")
         try:
             block = service.recurring_block(plan)
-            visits = service.study_visits(plan, monitor_page.visits_loader_for(request=request, refresh=True))
+            loader = monitor_page.visits_loader_for(request=request, refresh=True)
+            visits = service.require_read(service.study_visits(plan, loader))
             result = service.recurring_monitor(plan, monitor_page.visits_loader_for(request=request))
             data = service.final_dataset(block, visits, result.get("fieldwork"))
         except service.FollowupFieldworkError as e:
@@ -2239,7 +2240,8 @@ class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
             if plan is None:
                 raise Http404("No such plan here.")
             action = str(payload.get("action") or "")
-            # A draw samples the interviews completed SO FAR, so it never reads the kept copy.
+            # A draw samples the interviews completed SO FAR, not the kept copy
+            # of the visits (a forced read is at most five minutes old).
             loader = monitor_page.visits_loader_for(request=request, refresh=action == "draw_backchecks")
             connect = monitor_page.connect_access_for(request, int(program_id))
             try:
