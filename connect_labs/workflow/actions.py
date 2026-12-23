@@ -407,11 +407,16 @@ OPPORTUNITY_UUIDS = "opportunity_uuids"
 #: What a push preview says when every worker is on synthetic data.
 SYNTHETIC_PUSH_NOTE = "Synthetic data: no notification is sent."
 
+#: How long one worker's send in one execution stays claimed: well past any redelivery.
+PUSH_CLAIM_SECONDS = 7 * 24 * 60 * 60
+
 
 def _execute_push_notification(ctx: WorkerContext) -> None:
     """Send one Connect push notification to the worker, as the person
     (``connect_messages.send_push_notification``). A retry sends nothing to a worker whose
     earlier attempt was sent, or may have been: a second copy cannot be taken back."""
+    from django.core.cache import cache
+
     from connect_labs.labs.connect_tokens import get_valid_access_token
     from connect_labs.labs.synthetic.registry import get_synthetic_opp
     from connect_labs.workflow import connect_messages
@@ -428,6 +433,15 @@ def _execute_push_notification(ctx: WorkerContext) -> None:
         ctx.record["synthetic"] = True
         return
     token = get_valid_access_token(ctx.execution.user)
+    # Two deliveries of one execution can overlap, each with its own copy of the results, so
+    # the right to send is claimed atomically. ``is False``: None means the cache is down.
+    claim = f"workflow-push:{ctx.execution.pk}:{ctx.item['key']}"
+    if cache.add(claim, "sending", PUSH_CLAIM_SECONDS) is False:
+        if cache.get(claim) == "sent":
+            ctx.record["sent"] = True
+            return
+        ctx.record["maybe_sent"] = True
+        raise connect_messages.ConnectMessageError(connect_messages.MAYBE_SENT, maybe_sent=True)
     # Saved BEFORE the request: if this process dies before the result is saved, a redelivered
     # task finds the marker and does not send a second copy. The real result replaces it.
     execution = ctx.execution
@@ -447,7 +461,10 @@ def _execute_push_notification(ctx: WorkerContext) -> None:
     except connect_messages.ConnectMessageError as e:
         if e.maybe_sent:
             ctx.record["maybe_sent"] = True
+        else:
+            cache.delete(claim)  # nothing was sent, so a retry may send
         raise
+    cache.set(claim, "sent", PUSH_CLAIM_SECONDS)
     ctx.record["sent"] = True
 
 
@@ -1848,7 +1865,11 @@ def preview(
             row["prompt"] = f"{name}, assigned in Connect, due {args['due_date']}."
         if action["type"] == "send_push_notification":
             # The exact text the phone shows, for the person confirming to read.
-            row["prompt"] = f"{args['message_title'] or 'Notification from Connect'}\n{args['message']}"
+            row["prompt"] = (
+                SYNTHETIC_PUSH_NOTE
+                if _all_synthetic({"workers": [item]})
+                else f"{args['message_title'] or 'Notification from Connect'}\n{args['message']}"
+            )
         if action["type"] == "start_ocs_outreach":
             row["prompt"] = item.get("prompt") or args.get("prompt")
             if coach_briefing.is_briefing(row["prompt"]):

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from django.core.cache import cache
 
 from connect_labs.workflow import actions, connect_messages
 from connect_labs.workflow.actions import ActionError, commit, preview
@@ -116,6 +117,11 @@ def test_the_declaration_is_checked():
     assert actions.declaration_problems([{**PUSH, "defaults": {"opportunity_uuids": {"opp": OPP10}}}])
 
 
+@pytest.fixture(autouse=True)
+def _no_claims_left_over():
+    cache.clear()
+
+
 def _execution(user, *names):  # noqa: F811
     return WorkflowActionExecution.objects.create(
         user=user,
@@ -214,6 +220,29 @@ def test_a_crash_after_the_send_never_sends_a_second_copy(user):  # noqa: F811
     assert execution.status == "completed_with_errors"
     assert "may have been sent" in execution.results["10::a10"]["error"]
     assert execution.results["10::b10"]["sent"] is True and "maybe_sent" not in execution.results["10::b10"]
+
+
+def test_two_overlapping_deliveries_send_once(user):  # noqa: F811
+    execution = _execution(user)
+    inner = []
+
+    def overlap(**kw):
+        # The second delivery starts while the first is still sending, with results read before its marker.
+        WorkflowActionExecution.objects.filter(pk=execution.pk).update(results={})
+        inner.extend(_run(WorkflowActionExecution.objects.get(pk=execution.pk)))
+
+    assert len(_run(execution, overlap)) == 1 and inner == []
+    # A third, whose copy of the results lost the outcome, still learns that it was sent.
+    WorkflowActionExecution.objects.filter(pk=execution.pk).update(status="running", results={})
+    assert _run(execution) == []
+    assert execution.status == "completed" and execution.results["10::a10"]["sent"] is True
+
+
+def test_a_preview_says_which_workers_are_on_synthetic_data(user, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(actions, "_all_synthetic", lambda args: args["workers"] == [{"key": "10::b10"}])
+    out = _preview(user, workers=[{"key": "10::a10"}, {"key": "10::b10"}], **TEXT)
+    assert out["workers"][0]["prompt"] == "Photo check\nPlease retake the photo."
+    assert out["workers"][1]["prompt"] == actions.SYNTHETIC_PUSH_NOTE
 
 
 def test_a_404_keeps_its_own_reason(user):  # noqa: F811
