@@ -205,18 +205,53 @@ def cut_days(ordered: list[dict], thresholds: dict | None = None, max_days: int 
     return out[::-1]
 
 
+def _keep_apart(groups: list[list[dict]], names: list[str]):
+    """Take each row out of the hands of the person named on it (``enumerator``), in place: swapped
+    with the nearest household of someone else's that they may visit, so nobody's load changes; when
+    there is none to swap, it goes to whoever has the fewest."""
+    if len(set(names)) < 2:
+        return
+    groups.extend([] for _ in range(len(names) - len(groups)))
+    for i, name in enumerate(names):
+        for row in [r for r in groups[i] if r.get("enumerator") == name]:
+            others = [j for j in range(len(names)) if names[j] != name]
+            swaps = [
+                (haversine_km(_pt(row), _pt(r)), r["id"], j)
+                for j in others
+                for r in groups[j]
+                if r.get("enumerator") != name
+            ]
+            groups[i].remove(row)
+            if swaps:
+                _km, other_id, j = min(swaps)
+                other = next(r for r in groups[j] if r["id"] == other_id)
+                groups[j].remove(other)
+                groups[i].append(other)
+            else:
+                j = min(others, key=lambda j: (len(groups[j]), j))
+            groups[j].append(row)
+
+
 def plan_batch(
-    rows: list[dict], enumerators: list[str], *, thresholds: dict | None = None, max_days: int | None = None
+    rows: list[dict],
+    enumerators: list[str],
+    *,
+    thresholds: dict | None = None,
+    max_days: int | None = None,
+    keep_apart: bool = False,
 ) -> dict:
     """Assign ``rows`` (``id, lat, lon``) to ``enumerators`` and cut each one's route into days.
 
     Returns ``{assignments: [{household_id, enumerator, day, order}], days: [{enumerator, day,
     households, route_km, max_hop_km, hours, flags, status, path}], enumerators: [{enumerator,
     households, days, route_km}], thresholds}``. ``day`` is 1-based within the batch. ``max_days`` is
-    the field days each enumerator has for it (``cut_days``)."""
+    the field days each enumerator has for it (``cut_days``). ``keep_apart`` never gives a row to the
+    person named on it (``enumerator``), as long as there is someone else."""
     t = {**THRESHOLDS, **(thresholds or {})}
     names = [str(e) for e in enumerators if str(e)] or ["enumerator-1"]
     groups = territories(rows, len(names))
+    if keep_apart:
+        _keep_apart(groups, names)
     assignments, days, summary = [], [], []
     for name, members in zip(names, groups):
         ordered = tour(members)
@@ -253,9 +288,10 @@ def plan_batch(
 
 def assign_backchecks(bc_rows: list[dict], backcheckers: list[str], *, thresholds: dict | None = None) -> dict:
     """Back checks (``id, lat, lon, enumerator``) to the back-check team, by proximity, never to the
-    enumerator who made the interview. Same shape as ``plan_batch``, plus ``conflicts``."""
+    enumerator who made the interview. Same shape as ``plan_batch``, plus ``conflicts``: the ones where
+    that could not be avoided, because the team has nobody else."""
     names = [str(b) for b in backcheckers if str(b)] or ["backchecker-1"]
-    plan = plan_batch(bc_rows, names, thresholds=thresholds)
+    plan = plan_batch(bc_rows, names, thresholds=thresholds, keep_apart=True)
     by_id = {r["id"]: r for r in bc_rows}
     plan["conflicts"] = [
         a["household_id"] for a in plan["assignments"] if by_id[a["household_id"]].get("enumerator") == a["enumerator"]

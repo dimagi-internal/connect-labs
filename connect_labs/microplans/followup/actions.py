@@ -209,12 +209,15 @@ def _upload_preview(plan, block, which, rows, *, at, connect) -> dict:
         return {"path": "handoff", "opportunity_id": opp, "reason": cwa.collision_message(opp, clash)}
     have = {str(w.get("slug")) for w in existing}
     new = [i for i in items if str(i["slug"]) not in have]
+    moves = len(cwa.day_changes(items, existing))
     return {
         "path": "connect",
         "opportunity_id": opp,
         "would_send": len(new),
         "already_in_connect": len(items) - len(new),
-        "detail": f"run uploads {len(new)} work area(s) to opportunity {opp} in Connect, as you.",
+        "would_move": moves,
+        "detail": f"run uploads {len(new)} work area(s) to opportunity {opp} in Connect, as you."
+        + (f" {moves} already there move to their new visit day." if moves else ""),
     }
 
 
@@ -333,11 +336,6 @@ def _made_plan(plan, args, at):
 def _first_problem(problems: list[str]) -> str:
     more = len(problems) - 1
     return problems[0] + (f" {more} more like it: see the table." if more else "")
-
-
-def _old_labels(n: int) -> str:
-    """Connect's API cannot rename a work area's group, so a changed plan leaves the first one's days."""
-    return f" {n} are already in Connect and keep the visit day written on them." if n else ""
 
 
 def _full_plan_rows(block, made) -> list[dict]:
@@ -469,7 +467,7 @@ def _run_unlock(da, plan, block, args, shown, supplied, *, at, connect):
         opportunity_id=_opportunity(block, "survey"),
         access_ids=supplied,
     )
-    if upload.get("sent") or upload.get("error"):
+    if any(upload.get(k) for k in ("sent", "error", "days_moved", "days_error")):
         shown["connect_upload"] = upload
         _after_upload(shown)
     shown["connect_assignment"] = result
@@ -502,12 +500,13 @@ def preview(
         if action == "confirm_plan":
             out.update(_preview_confirm(plan, block, args, at=at))
             if check_connect and out["fits"]:
-                rows = _full_plan_rows(block, _made_plan(plan, args, at))
+                made = _made_plan(plan, args, at)
+                # With the days this plan would give, so the preview counts what would move.
+                rows = service.visit_labels(service.with_full_plan(block, made, at), _full_plan_rows(block, made))
                 out["connect_path"] = _upload_preview(plan, block, "survey", rows, at=at, connect=connect)
                 if out["connect_path"]["path"] == "connect":
                     out["handoff"] = None
                     out["summary"] += " " + out["connect_path"]["detail"]
-                    out["summary"] += _old_labels(out["connect_path"]["already_in_connect"])
         elif action == "unlock_batch":
             out.update(_preview_unlock(plan, block, args))
             rows = out.pop("connect_rows")
@@ -741,6 +740,15 @@ def run(
             )
             shown["connect_assignment"] = result
             _after_assignment(shown)
+            _write_days(
+                da,
+                plan,
+                "survey",
+                lambda b: service.batch_key_rows(b, service.find_batch(b, made["batch"])),
+                shown,
+                at=at,
+                connect=connect,
+            )
             shown["done"] = True
         elif action == "draw_backchecks":
             drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, at=at)
@@ -775,6 +783,15 @@ def run(
             )
             shown["connect_assignment"] = result
             _after_assignment(shown)
+            _write_days(
+                da,
+                plan,
+                "backcheck",
+                lambda b: service.backcheck_work_rows(b, service.backcheck_rows(b, made["draw"])),
+                shown,
+                at=at,
+                connect=connect,
+            )
             shown["done"] = True
         elif action == "close_fieldwork":
             shown.update(service.close_fieldwork(da, plan, at=at))
@@ -782,6 +799,19 @@ def run(
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e
     return shown
+
+
+def _write_days(da, plan, which: str, rows_of, shown: dict, *, at, connect):
+    """After an assignment is saved, put its days on the work areas in Connect (their group)."""
+    if not shown["connect_assignment"].get("assigned_in_connect"):
+        return
+    plan = da.get_plan(int(plan.id))
+    block = service.recurring_block(plan)
+    up = _upload(plan, block, which, rows_of(block), at=at, connect=connect)
+    shown["days_moved"] = up.get("days_moved", 0)
+    problem = up.get("days_error") or up.get("error")
+    if problem:
+        shown["summary"] += f" The visit days could not be written in Connect: {problem}"
 
 
 def _after_upload(shown: dict):
@@ -796,6 +826,10 @@ def _after_upload(shown: dict):
             f" Uploaded to opportunity {up['opportunity_id']} in Connect: {up['sent']} sent, "
             f"{up['already_in_connect']} already there."
         )
+        if up.get("days_moved"):
+            shown["summary"] += f" {up['days_moved']} moved to their new visit day."
+        if up.get("days_error"):
+            shown["summary"] += f" The visit days could not be changed in Connect: {up['days_error']}"
         if up.get("not_in_connect"):
             shown["summary"] += f" Not found in Connect afterwards: {_listed(up['not_in_connect'])}."
 

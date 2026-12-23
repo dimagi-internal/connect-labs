@@ -304,17 +304,22 @@ def is_planned(block: dict, batch: dict) -> bool:
 
 
 def visit_labels(block: dict, rows: list[dict]) -> list[dict]:
-    """``rows`` with the day the confirmed plan gives each (``visit_label``: "Week 1, Tue 10 Nov").
-    Rows of batches outside a confirmed plan come back as they are."""
+    """``rows`` with the day the confirmed plan gives each (``visit_label``: "2026-11-10 Tue, week 1").
+    The date leads so that the enumerator's list, which the app sorts by this text, runs in day order.
+    A batch dealt again after its unlock carries its newer days; rows of batches outside a confirmed
+    plan, and rows that carry a day already, come back as they are."""
     from connect_labs.microplans.followup import recurring as rec
 
     labels = {}
-    word = period_word(block).capitalize()
+    word, dealt = period_word(block), assignments(block)
     for number, entry in planned_entries(block).items():
-        for a in entry["plan"]["assignments"]:
+        made = dealt.get(number) or entry
+        for a in made["plan"]["assignments"]:
             day = rec._field_date(entry["starts_at"], int(a["day"]))
-            labels[a["household_id"]] = f"{word} {number}, {day:%a} {day.day} {day:%b}"
-    return [{**r, "visit_label": labels[r["id"]]} if r["id"] in labels else r for r in rows]
+            labels[a["household_id"]] = f"{day:%Y-%m-%d %a}, {word} {number}"
+    return [
+        {**r, "visit_label": labels[r["id"]]} if r["id"] in labels and not r.get("visit_label") else r for r in rows
+    ]
 
 
 def _labelled(plan, rows: list[dict]) -> list[dict]:
@@ -393,9 +398,24 @@ def backcheck_rows(block: dict, draw: int | None = None) -> list[dict]:
 
 
 def backcheck_work_rows(block: dict, rows: list[dict]) -> list[dict]:
-    """Back-check rows with the ward of the household they re-visit (for the work-area CSV)."""
+    """Back-check rows with the ward of the household they re-visit and, once assigned, the day to
+    go (``visit_label``, as on the survey's work areas)."""
+    from connect_labs.microplans.followup import recurring as rec
+
     wards = {r["id"]: r.get("ward") for r in block.get("key") or []}
-    return [{**r, "ward": wards.get(r["household_id"]) or ""} for r in rows]
+    labels = {}
+    for made in backcheck_assignments(block).values():
+        for a in made["plan"]["assignments"]:
+            day = rec._field_date(made["assigned_at"], int(a["day"]))
+            labels[a["household_id"]] = f"{day:%Y-%m-%d %a}, back check"
+    return [
+        {
+            **r,
+            "ward": wards.get(r["household_id"]) or "",
+            **({"visit_label": labels[r["id"]]} if r["id"] in labels else {}),
+        }
+        for r in rows
+    ]
 
 
 def connect_config(block: dict) -> dict:
@@ -817,6 +837,14 @@ def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at
     }
 
 
+def with_full_plan(block: dict, made: dict, at: datetime | None = None) -> dict:
+    """``block`` as it stands once ``made`` is the plan: the batches already out keep theirs."""
+    entries = planned_entries(block)
+    entries.update({str(e["batch"]): e for e in made["batches"]})
+    full = {"confirmed_at": stamp_iso(at), "enumerators": made["enumerators"], "batches": entries}
+    return {**block, "recurring": {**block["recurring"], "full_plan": full}}
+
+
 def confirm_full_plan(da, plan, made: dict, at: datetime | None = None) -> dict:
     """Keep a plan made by ``make_full_plan`` as THE plan. Refused when it does not fit. Confirming
     again re-plans only the batches not yet unlocked; what is out stays as it was."""
@@ -825,15 +853,7 @@ def confirm_full_plan(da, plan, made: dict, at: datetime | None = None) -> dict:
             "The plan does not fit, so it cannot be confirmed. " + " ".join(made["problems"]) + " "
             f"It takes {made['enumerators_needed']} enumerators."
         )
-    block = dict(recurring_block(plan))
-    block["recurring"] = dict(block["recurring"])
-    entries = planned_entries(block)
-    entries.update({str(e["batch"]): e for e in made["batches"]})
-    block["recurring"]["full_plan"] = {
-        "confirmed_at": stamp_iso(at),
-        "enumerators": made["enumerators"],
-        "batches": entries,
-    }
+    block = with_full_plan(recurring_block(plan), made, at)
     _save_followup(da, plan, block)
     return block["recurring"]["full_plan"]
 
