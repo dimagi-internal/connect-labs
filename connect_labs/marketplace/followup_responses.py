@@ -25,8 +25,9 @@ Where the forms are is the round's `followup_forms`, a list of:
 
 The daily directory import (`importer._import_rounds`) reads every round's forms
 after the round's own submissions, so a follow-up links to the submission it
-belongs to: by a person's decision (`links`), then by an email on the applicant's
-own submission, then by a directory contact of the applicant's organisation, then by organisation name. It links to
+belongs to: by a person's decision (`links`), then by the email the applicant's
+own submission was sent from, then by any other email it gave, then by a directory
+contact of the applicant's organisation, then by organisation name. It links to
 the applicant's LATEST submission, the one the round page shows, so the page and
 the goals read the same follow-ups. Reviews read them too: the AI review's prompt
 and `marketplace_round_responses` carry them beside the application (`answers_for`).
@@ -38,6 +39,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models.fields.json import KeyTextTransform
 from django.utils.text import slugify
 
 from connect_labs.marketplace import responses as sheet_responses
@@ -144,9 +146,16 @@ class _Applicants:
     def __init__(self, round_):
         from connect_labs.marketplace.models import OrgContact
 
-        # Matching reads names, emails and rows, never the answers: by far the largest column.
+        # Matching reads names, emails and rows, never the answers whole: by far the largest column.
+        # Every answer to an email question is read, as a follow-up's are: a form asks for the
+        # account's address and the contact person's, and a follow-up may give either.
+        asked = [q["id"] for q in round_.questions or [] if _EMAIL_HEADER.search(q.get("text") or "")]
+        given = {f"_email_{i}": KeyTextTransform(qid, "responses") for i, qid in enumerate(asked)}
         rows = list(
-            round_.responses.select_related("llo_entity").defer("responses").order_by("-submission_date", "source_row")
+            round_.responses.select_related("llo_entity")
+            .defer("responses")
+            .annotate(**given)
+            .order_by("-submission_date", "source_row")
         )
         # The round page's ordering: an organisation's first row here is the one it shows.
         self.lead: dict = {}
@@ -155,11 +164,14 @@ class _Applicants:
                 self.lead[r.llo_entity_id] = r
         self.by_row = {f"{r.source_form}:{r.source_row}": self.representative(r) for r in rows}
         self.by_email: dict = {}
+        self.by_other_email: dict = {}
         self.by_name: dict = {}
         for r in rows:
             rep = self.representative(r)
             for email in _emails(r.submitted_by_email):
                 self._put(self.by_email, email, rep)
+            for email in {e for name in given for e in _emails(getattr(r, name))}:
+                self._put(self.by_other_email, email, rep)
             for name in (r.org_name, r.llo_entity.name if r.llo_entity_id else ""):
                 key = normalise(name or "")
                 if key:
@@ -194,6 +206,9 @@ class _Applicants:
         for email in emails:
             if self.by_email.get(email):
                 return self.by_email[email], F.MATCH_EMAIL, "the same email as their application"
+        for email in emails:
+            if self.by_other_email.get(email):
+                return self.by_other_email[email], F.MATCH_EMAIL, "an email given in their application"
         for email in emails:
             org_id = self.contacts.get(email)
             if org_id in self.lead:

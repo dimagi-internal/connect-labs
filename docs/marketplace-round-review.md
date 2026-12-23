@@ -531,7 +531,7 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_round_followups_set`: name where the round's follow-up forms are (forms
   sent only to those who already applied: sheet, tab, the program each is about or the
   column that says so, and the questions about where and why). The daily import reads
-  them after the round's submissions and links each response to an applicant by email,
+  them after the round's submissions and links each response to an applicant by any email its application gave,
   then directory contact, then organisation name, unless a person linked the row to its
   application in the form's `links` (for a misspelt name) (`SolicitationFollowup`,
   `marketplace/followup_responses.py`). They show on the applicant's submission page and
