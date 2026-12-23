@@ -20,15 +20,11 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
-  MessageSquare,
   AlertCircle,
   Check,
   Code,
   Copy,
 } from 'lucide-react';
-
-// Import AIChat component
-import AIChat from '../../../components/AIChat';
 
 // Types
 interface PipelineField {
@@ -79,7 +75,6 @@ interface PreviewData {
 }
 
 interface PipelineEditorProps {
-  definitionId: number;
   opportunityId: number;
   initialDefinition: PipelineDefinition;
   initialPreviewData?: PreviewData;
@@ -91,8 +86,6 @@ interface PipelineEditorProps {
     updateSchema: string;
     preview: string;
     sqlPreview?: string;
-    chatHistory: string;
-    chatClear: string;
   };
 }
 
@@ -626,7 +619,6 @@ function SqlPreviewPanel({
 
 // Main Pipeline Editor Component
 export function PipelineEditor({
-  definitionId,
   opportunityId,
   initialDefinition,
   initialPreviewData,
@@ -649,7 +641,6 @@ export function PipelineEditor({
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
 
   // Tab and SQL Preview state
@@ -865,38 +856,6 @@ export function PipelineEditor({
     onSave,
     refreshPreview,
   ]);
-
-  // Handle AI updates
-  const handleDefinitionUpdate = useCallback(
-    (newDef: Record<string, unknown>) => {
-      console.log('Pipeline definition updated by AI:', newDef);
-
-      // The AI sends the schema directly (not wrapped), so check if this looks like a schema
-      // A schema has fields array and typically grouping_key
-      if (newDef.fields && Array.isArray(newDef.fields)) {
-        // This is the schema itself
-        setSchema(newDef as unknown as PipelineSchema);
-        // Trigger a save to persist the AI changes
-        setHasChanges(true);
-      } else if (newDef.schema) {
-        // Legacy: wrapped schema format
-        setSchema(newDef.schema as PipelineSchema);
-        setHasChanges(true);
-      }
-
-      // Handle name/description updates
-      if (newDef.name && typeof newDef.name === 'string') {
-        setDefinition((prev) => ({ ...prev, name: newDef.name as string }));
-      }
-      if (newDef.description && typeof newDef.description === 'string') {
-        setDefinition((prev) => ({
-          ...prev,
-          description: newDef.description as string,
-        }));
-      }
-    },
-    [],
-  );
 
   return (
     <div
@@ -1142,40 +1101,6 @@ export function PipelineEditor({
           />
         </div>
       </div>
-
-      {/* AI Chat Toggle Button - Only show when NOT embedded (embedded uses workflow chat) */}
-      {!isEmbedded && (
-        <button
-          onClick={() => setIsChatOpen(!isChatOpen)}
-          className="fixed bottom-4 right-4 p-3 bg-blue-600 text-white rounded-full shadow-lg hover:bg-blue-700 transition-colors z-40"
-          title="Edit with AI"
-        >
-          <MessageSquare size={24} />
-        </button>
-      )}
-
-      {/* AI Chat Panel - Only show when NOT embedded */}
-      {!isEmbedded && isChatOpen && (
-        <div className="fixed right-0 top-0 h-full w-96 bg-white shadow-xl z-50 flex flex-col">
-          <AIChat
-            agentType="pipeline"
-            definitionId={definitionId}
-            opportunityId={opportunityId}
-            currentDefinition={schema}
-            onDefinitionUpdate={handleDefinitionUpdate}
-            historyEndpoint={apiEndpoints.chatHistory}
-            clearEndpoint={apiEndpoints.chatClear}
-            onClose={() => setIsChatOpen(false)}
-            title="Pipeline AI Editor"
-            placeholder="Describe changes to the pipeline schema..."
-            examplePrompts={[
-              'Add a field for child weight',
-              'Change grouping to by entity',
-              'Add aggregation for visit count',
-            ]}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -1203,7 +1128,6 @@ export function mountPipelineEditor(elementId: string) {
     const root = createRoot(container);
     root.render(
       <PipelineEditor
-        definitionId={data.definition_id}
         opportunityId={data.opportunity_id}
         initialDefinition={{
           id: data.definition_id,

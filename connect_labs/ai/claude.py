@@ -1,15 +1,13 @@
-"""The Claude API key labs calls Anthropic with: the one place it is read.
+"""How labs reaches Claude: on its own API key, or through canopy. `ai.calls` is what makes the calls.
 
-It is the one saved at Labs Admin › Claude API key (`labs.models.ClaudeAPIKey`, one row), on a
+The key is the one saved at Labs Admin › Claude API key (`labs.models.ClaudeAPIKey`, one row), on a
 laptop as on AWS. There is no fallback: with none saved, a Claude call raises `NoClaudeKey`. In
 particular `ANTHROPIC_API_KEY` is ignored, though the SDK and pydantic-ai would both read it.
 
-Every Claude call goes through `client()` (the plain SDK) or `model()` (pydantic-ai), which
-`ai/tests/test_claude.py` enforces. `canopy_client()` needs no key: it calls Claude through canopy,
-and only `canopy_examples` uses it.
+Nothing but this module and `ai.calls` builds a client, which `ai/tests/test_claude.py` enforces.
 
 Read from the database on every use (one primary-key read), never cached: a save at Labs Admin
-is in force at once on the web and worker tiers. That makes both functions synchronous database
+is in force at once on the web and worker tiers. That makes these functions synchronous database
 reads, so call them BEFORE entering an event loop, not inside a coroutine.
 
 The key never goes into a log line, an exception message or a page.
@@ -27,11 +25,8 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     import anthropic
     import httpx2
-    from pydantic_ai.models import Model
 
 logger = logging.getLogger(__name__)
-
-PREFIX = "anthropic:"
 
 #: Logged on every 401 or 403 from Anthropic to a call made with the saved key.
 REFUSED = "claude: Anthropic refused the saved API key"
@@ -67,21 +62,20 @@ def api_key() -> str:
     return row.key
 
 
-def client() -> anthropic.Anthropic:
-    """An Anthropic SDK client on the key in force."""
+def key_client() -> anthropic.AsyncAnthropic:
+    """A client on the saved API key."""
     import anthropic
 
-    sdk = anthropic.Anthropic(api_key=api_key())
-    sdk._client.event_hooks["response"].append(_log_refusal)
-    return sdk
+    client = anthropic.AsyncAnthropic(api_key=api_key())
+    client._client.event_hooks["response"].append(_log_refusal)
+    return client
 
 
-def canopy_client() -> anthropic.Anthropic:
-    """An Anthropic SDK client that calls Claude through canopy, on canopy's Claude subscriptions.
+def canopy_client() -> anthropic.AsyncAnthropic:
+    """A client that calls Claude through canopy, on canopy's Claude subscriptions.
 
     Labs signs with its own site key (``CANOPY_SIGNING_KEY``): no Anthropic key is involved. A
-    canopy superuser turns it on for labs' site first. Only the examples at Labs Admin › Claude
-    API key use it; every other caller is on ``client()`` or ``model()``.
+    canopy superuser turns it on for labs' site first.
 
     Never send personal data or real field photos through it. Nothing stops you: neither canopy nor
     this function checks what is sent, and the calls run under a subscription's data terms, not an
@@ -94,32 +88,17 @@ def canopy_client() -> anthropic.Anthropic:
 
     config = conf.host_config()
     if config is None:
-        raise RuntimeError("Labs' canopy site is not configured (CANOPY_SIGNING_KEY, CANOPY_APP_NAME).")
-    return anthropic.Anthropic(**claude.client_options(config), max_retries=0)
+        raise RuntimeError(
+            "Labs' canopy site is not configured (CANOPY_SIGNING_KEY, CANOPY_APP_NAME). "
+            "Dimagi staff can pick another route at Labs Admin > AI calls."
+        )
+    # canopy answers 529 while its runners are full: worth waiting out, as several calls at once can fill them.
+    return anthropic.AsyncAnthropic(**claude.client_options(config), max_retries=5)
 
 
-def model(name: str) -> Model | str:
-    """`name` (`anthropic:claude-…`, `openai:…`) as pydantic-ai takes it, on the key in force.
-
-    Another provider's name is returned as it came, for pydantic-ai to resolve.
-    """
-    if not name.startswith(PREFIX):
-        return name
-    from pydantic_ai.models.anthropic import AnthropicModel
-    from pydantic_ai.providers.anthropic import AnthropicProvider
-
-    provider = AnthropicProvider(api_key=api_key())
-    provider.client._client.event_hooks["response"].append(_log_refusal_async)
-    return AnthropicModel(name.removeprefix(PREFIX), provider=provider)
-
-
-def _log_refusal(response: httpx2.Response) -> None:
+async def _log_refusal(response: httpx2.Response) -> None:
     if response.status_code in (401, 403):
         logger.error("%s (HTTP %s)", REFUSED, response.status_code)
-
-
-async def _log_refusal_async(response: httpx2.Response) -> None:
-    _log_refusal(response)
 
 
 #: What `check` can say about a key.

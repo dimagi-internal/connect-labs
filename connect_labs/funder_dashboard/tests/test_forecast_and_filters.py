@@ -76,133 +76,50 @@ class TestSolicitationCrossLink:
         assert len(ctx["funds"]) == 1
 
 
-class TestFundReportAgent:
-    """Test the fund report AI agent (Feature #1)."""
+def test_the_coach_is_told_to_coach_and_not_to_write_the_answers():
+    from connect_labs.ai.prompts import APPLICATION_COACH
 
-    def test_agent_deps_has_fund_context(self):
-        """FundReportAgentDeps stores fund name and description."""
-        from connect_labs.ai.agents.fund_report_agent import FundReportAgentDeps
-        from connect_labs.ai.types import UserDependencies
-        from connect_labs.users.models import User
-
-        user = MagicMock(spec=User)
-        deps = FundReportAgentDeps(
-            user_deps=UserDependencies(user=user),
-            fund_name="Bloomberg Neonatal Fund",
-            fund_description="Supporting KMC across West Africa",
-        )
-        assert deps.fund_name == "Bloomberg Neonatal Fund"
-        assert deps.fund_description == "Supporting KMC across West Africa"
+    assert "coach" in APPLICATION_COACH.lower()
+    assert "never write" in APPLICATION_COACH.lower() or "never modify" in APPLICATION_COACH.lower()
 
 
-class TestApplicationCoachAgent:
-    """Test the application coach AI agent (Feature #6)."""
+class TestAIStreamView:
+    """What the application form and the fund page stream their AI answers from."""
 
-    def test_agent_instructions_are_coaching_not_scoring(self):
-        """Coach should help strengthen answers, not score them."""
-        from connect_labs.ai.agents.application_coach_agent import INSTRUCTIONS
-
-        assert "coach" in INSTRUCTIONS.lower()
-        assert "never write" in INSTRUCTIONS.lower() or "never modify" in INSTRUCTIONS.lower()
-
-    def test_coach_has_no_tool_that_could_reach_another_applicant(self):
-        """Security, asserted against the control that actually exists.
-
-        The previous version asserted `"never" in INSTRUCTIONS or "not" in
-        INSTRUCTIONS` — "not" occurs in almost any English text, so it passed
-        no matter what the prompt said.
-
-        Writing a real one turned up something worth knowing: the module's
-        "MUST NOT expose other applicants' responses" line lives in the module
-        DOCSTRING, not in INSTRUCTIONS, so it is never sent to the model. That
-        is fine, because the binding guarantee was never the prompt — the coach
-        is constructed with no tools at all, so there is no code path by which
-        it could fetch another applicant's response. That is what this pins:
-        adding a tool here should have to be a deliberate, reviewed act.
-        """
-        from connect_labs.ai.agents.application_coach_agent import create_application_coach_agent_with_model
-
-        agent = create_application_coach_agent_with_model("anthropic:claude-sonnet-4-5-20250929")
-
-        assert agent._function_toolset.tools == {}, (
-            f"the coach gained tools it could leak other applicants' data through: "
-            f"{sorted(agent._function_toolset.tools)}"
-        )
-
-
-class TestAIStreamViewAgentTypes:
-    """Test that AIStreamView accepts the new agent types."""
-
-    @pytest.mark.parametrize("agent_type", ["fund_report", "application_coach"])
-    def test_post_accepts_the_new_agent_types(self, agent_type, rf):
-        """The previous version asserted `hasattr(view, "post")` — true of every
-        Django view, and it would still pass if the agent type were dropped from
-        the allow-list. Drive the real validation branch instead.
-
-        Two things this had to get right, both learned by getting them wrong:
-        an unauthenticated request 401s before validation runs, and the view
-        hands `_run_streaming_agent` to a generator that nothing consumes until
-        the response is iterated.
-        """
+    def _post(self, rf, **body):
         from connect_labs.ai.views import AIStreamView
 
-        request = rf.post(
-            "/ai/stream/",
-            data=json.dumps({"agent": agent_type, "prompt": "hello"}),
-            content_type="application/json",
-        )
+        request = rf.post("/ai/stream/", data=json.dumps(body), content_type="application/json")
         request.user = MagicMock(is_authenticated=True)
-        request.session = {}
+        return AIStreamView().post(request)
 
-        with patch.object(AIStreamView, "_run_streaming_agent", return_value=iter(())) as run:
-            response = AIStreamView().post(request)
-            assert response.status_code == 200, f"{agent_type} was rejected by the allow-list"
-            # Drained because the generator is lazy — the agent is not called
-            # until something reads the body. It is an ASYNC iterator now
-            # (AIStreamView streams rather than buffering), so it cannot be
-            # joined directly.
-            asyncio.run(_drain(response))
+    @staticmethod
+    def _events(response):
+        body = asyncio.run(_drain(response)).decode()
+        return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
 
-        assert run.call_args.kwargs["agent_type"] == agent_type
+    @pytest.mark.parametrize("use", ["fund_report", "application_coach"])
+    def test_an_answer_arrives_in_pieces_under_its_own_instructions(self, use, rf):
+        from connect_labs.ai import views
 
-    def test_post_rejects_an_unknown_agent_type(self, rf):
-        """The other half of the allow-list — without it, widening the tuple to
-        accept anything would still pass every test above."""
-        from connect_labs.ai.views import AIStreamView
+        with patch.object(views.calls, "stream", return_value=iter(["one ", "two"])) as stream:
+            events = self._events(self._post(rf, agent=use, prompt=" hello "))
+        assert events == [
+            {"event_type": "delta", "message": "one "},
+            {"event_type": "delta", "message": "two"},
+            {"event_type": "complete"},
+        ]
+        stream.assert_called_once_with(use, "hello", instructions=views.STREAMED[use])
 
-        request = rf.post(
-            "/ai/stream/",
-            data=json.dumps({"agent": "not_a_real_agent", "prompt": "hello"}),
-            content_type="application/json",
-        )
-        request.user = MagicMock(is_authenticated=True)
-        request.session = {}
+    def test_a_failure_is_said_without_its_details(self, rf):
+        from connect_labs.ai import views
 
-        response = AIStreamView().post(request)
+        with patch.object(views.calls, "stream", side_effect=RuntimeError("inner detail")):
+            [event] = self._events(self._post(rf, agent="fund_report", prompt="hello"))
+        assert event["event_type"] == "error" and "inner detail" not in event["error"]
 
-        assert response.status_code == 400
-        assert "Invalid agent type" in response.content.decode()
-
-
-@pytest.mark.parametrize(
-    "module,factory",
-    [
-        ("fund_report_agent", "create_fund_report_agent_with_model"),
-        ("application_coach_agent", "create_application_coach_agent_with_model"),
-    ],
-)
-def test_agent_factory_uses_the_model_it_was_given(module, factory):
-    """Replaces three `assert agent is not None` tautologies.
-
-    The thing worth pinning is not that the factory returns an object -- it is
-    that the model string reaches the Agent. A factory that ignored its
-    argument and fell back to a library default would construct fine, pass any
-    `is not None` check, and quietly bill a different model on every call.
-    """
-    import importlib
-
-    mod = importlib.import_module(f"connect_labs.ai.agents.{module}")
-    agent = getattr(mod, factory)("anthropic:claude-sonnet-4-5-20250929")
-
-    assert agent.model.model_name == "claude-sonnet-4-5-20250929"
-    assert agent.model.system == "anthropic"
+    @pytest.mark.parametrize(
+        "body", [{"agent": "criteria", "prompt": "hi"}, {"agent": ["x"], "prompt": "hi"}, {"agent": "fund_report"}]
+    )
+    def test_anything_else_is_refused(self, rf, body):
+        assert self._post(rf, **body).status_code == 400

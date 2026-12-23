@@ -298,7 +298,7 @@
                 // Collect answers with their QUESTION TEXT (not just field names)
                 var form = document.querySelector('form.space-y-8');
                 var questionAnswers = [];
-                var questionDivs = form.querySelectorAll('[data-question]');
+                var questionDivs = form.querySelectorAll('[data-question]:not([data-personal])');
                 questionDivs.forEach(function(div) {
                     var label = div.querySelector('label');
                     var field = div.querySelector('textarea, input[type="text"], select');

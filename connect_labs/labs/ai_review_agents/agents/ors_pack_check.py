@@ -10,15 +10,10 @@ template/color matcher against real-world lighting/angle/occlusion variation;
 an LLM given the same explicit rules a human reviewer would use generalizes
 better from one example.
 
-API Details:
-- Provider: Anthropic Messages API, called directly and synchronously via the
-  `anthropic` SDK (same package already used by automation/update_docs.py and
-  automation/regenerate_confluence.py) -- no pydantic-ai, no streaming.
-- Auth: `connect_labs.ai.claude`, the key every Claude call in labs uses (set at
-  Labs Admin > Claude API key).
+The call goes through `connect_labs.ai.calls` as `ors_pack_check`. It sends real field photos, so it
+stays on labs' Claude API key, not canopy, unless staff move it at Labs Admin > AI calls.
 """
 
-import base64
 import json
 
 from connect_labs.labs.ai_review_agents.base import (
@@ -123,14 +118,6 @@ class ORSPackCheckAgent(BaseAIReviewAgent):
         },
     }
 
-    DEFAULT_MODEL = "claude-sonnet-4-6"
-    DEFAULT_MAX_TOKENS = 200
-
-    @property
-    def model(self) -> str:
-        """Model id -- overridable via Django settings (ORS_PACK_CHECK_CONFIG['ORS_PACK_CHECK_MODEL'])."""
-        return self.get_config("ORS_PACK_CHECK_MODEL", self.DEFAULT_MODEL)
-
     def validate_context(self, context: ReviewContext) -> list[str]:
         """Validate that context has an image to classify."""
         errors = []
@@ -158,33 +145,9 @@ class ORSPackCheckAgent(BaseAIReviewAgent):
             image_bytes = next(iter(context.images.values()))
 
         try:
-            from connect_labs.ai import claude
+            from connect_labs.ai import calls
 
-            client = claude.client()
-            encoded_image = base64.b64encode(image_bytes).decode("utf-8")
-
-            response = client.messages.create(
-                model=self.model,
-                max_tokens=self.DEFAULT_MAX_TOKENS,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image",
-                                "source": {
-                                    "type": "base64",
-                                    "media_type": "image/jpeg",
-                                    "data": encoded_image,
-                                },
-                            },
-                            {"type": "text", "text": ORASURE_IDENTIFICATION_RULES},
-                        ],
-                    }
-                ],
-            )
-
-            raw_text = response.content[0].text.strip()
+            raw_text = calls.run("ors_pack_check", ORASURE_IDENTIFICATION_RULES, image=image_bytes).strip()
             parsed = self._parse_response(raw_text)
 
             match = bool(parsed.get("match"))

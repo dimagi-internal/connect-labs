@@ -1,6 +1,4 @@
 {
-  "connect_labs/ai/tests/test_agents_build.py": 2.12,
-  "connect_labs/ai/tests/test_solicitation_agents.py": 1.38,
   "connect_labs/audit/tests/test_ai_agents_list_view.py": 0.52,
   "connect_labs/audit/tests/test_ai_flagged_status_filter.py": 0.06,
   "connect_labs/audit/tests/test_ai_review_auto_apply.py": 0.02,

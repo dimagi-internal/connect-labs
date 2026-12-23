@@ -89,6 +89,6 @@ and `payload.call`) on each review with a discussed point, and a held call takes
 Staff paste the link to the call's "Notes by Gemini" Google Doc on the call and share the Doc (Viewer)
 with Labs' Drive service account (`LABS_SYNTHETIC_GDRIVE_SA_KEY`; the address is `drive_reader` in
 `GET calls/`). Labs keeps only the link. Importing reads the Doc with a read-only token, asks the model
-(`claude-sonnet-4-6`, setting `AUDIT_REVIEWS_NOTES_MODEL`) for each point's status and what was said,
+(`call_notes` in `connect_labs/ai/calls.py`) for each point's status and what was said,
 and answers those drafts to the page; staff accept a draft with an ordinary `update_item`. Neither the
 Doc's text nor the drafts are stored, and only drafts for the call's own points are returned.

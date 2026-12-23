@@ -652,18 +652,6 @@ class PipelineRenderCodeRecord(LocalLabsRecord):
         return self.data.get("version", 1)
 
 
-class PipelineChatHistoryRecord(LocalLabsRecord):
-    """Proxy model for pipeline chat history LabsRecords."""
-
-    @property
-    def definition_id(self):
-        return self.data.get("definition_id")
-
-    @property
-    def messages(self):
-        return self.data.get("messages", [])
-
-
 # =============================================================================
 # Base Data Access Class
 # =============================================================================
@@ -2319,7 +2307,8 @@ class WorkflowDataAccess(BaseDataAccess):
         return new_definition
 
     # -------------------------------------------------------------------------
-    # Chat History Methods
+    # Chat history: nothing writes it since the editor's assistant was removed; deleting a
+    # workflow still deletes what it left.
     # -------------------------------------------------------------------------
 
     def get_chat_history(self, definition_id: int) -> WorkflowChatHistoryRecord | None:
@@ -2335,64 +2324,6 @@ class WorkflowDataAccess(BaseDataAccess):
             if record_def_id is not None and int(record_def_id) == definition_id_int:
                 return record
         return None
-
-    def get_chat_messages(self, definition_id: int) -> list[dict]:
-        """Get chat messages for a workflow definition."""
-        record = self.get_chat_history(definition_id)
-        return record.messages if record else []
-
-    def save_chat_history(self, definition_id: int, messages: list[dict]) -> WorkflowChatHistoryRecord:
-        """Save chat history for a workflow definition."""
-        now = datetime.now(timezone.utc).isoformat()
-        definition_id_int = int(definition_id)
-        existing = self.get_chat_history(definition_id_int)
-
-        data = {
-            "definition_id": definition_id_int,
-            "messages": messages,
-            "updated_at": now,
-        }
-
-        if existing:
-            data["created_at"] = existing.data.get("created_at", now)
-            result = self.labs_api.update_record(
-                record_id=existing.id,
-                experiment=self.EXPERIMENT,
-                type="workflow_chat_history",
-                data=data,
-            )
-        else:
-            data["created_at"] = now
-            result = self.labs_api.create_record(
-                experiment=self.EXPERIMENT,
-                type="workflow_chat_history",
-                data=data,
-            )
-
-        return WorkflowChatHistoryRecord(
-            {
-                "id": result.id,
-                "experiment": result.experiment,
-                "type": result.type,
-                "data": result.data,
-                "opportunity_id": result.opportunity_id,
-            }
-        )
-
-    def add_chat_message(self, definition_id: int, role: str, content: str) -> bool:
-        """Add a single message to the chat history."""
-        messages = self.get_chat_messages(definition_id)
-        messages.append({"role": role, "content": content})
-        self.save_chat_history(definition_id, messages)
-        return True
-
-    def clear_chat_history(self, definition_id: int) -> bool:
-        """Clear chat history for a workflow definition."""
-        existing = self.get_chat_history(definition_id)
-        if existing:
-            self.save_chat_history(definition_id, [])
-            return True
-        return False
 
     # -------------------------------------------------------------------------
     # Worker Data Methods
@@ -3145,89 +3076,6 @@ class PipelineDataAccess(BaseDataAccess):
                 "opportunity_id": self.opportunity_id,
             }
         )
-
-    # -------------------------------------------------------------------------
-    # Chat History Methods
-    # -------------------------------------------------------------------------
-
-    def get_chat_history(self, definition_id: int) -> list[dict]:
-        """Get chat history for a pipeline definition."""
-        records = self.labs_api.get_records(
-            experiment=self.EXPERIMENT,
-            type="pipeline_chat_history",
-            model_class=PipelineChatHistoryRecord,
-        )
-        for record in records:
-            if record.data.get("definition_id") == definition_id:
-                return record.data.get("messages", [])
-        return []
-
-    def add_chat_message(self, definition_id: int, role: str, content: str) -> None:
-        """Add a message to chat history."""
-        records = self.labs_api.get_records(
-            experiment=self.EXPERIMENT,
-            type="pipeline_chat_history",
-            model_class=PipelineChatHistoryRecord,
-        )
-
-        existing_record = None
-        for record in records:
-            if record.data.get("definition_id") == definition_id:
-                existing_record = record
-                break
-
-        message = {
-            "role": role,
-            "content": content,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-
-        if existing_record:
-            data = existing_record.data.copy()
-            messages = data.get("messages", [])
-            messages.append(message)
-            data["messages"] = messages
-            data["updated_at"] = datetime.now(timezone.utc).isoformat()
-
-            self.labs_api.update_record(
-                existing_record.id,
-                experiment=self.EXPERIMENT,
-                type="pipeline_chat_history",
-                data=data,
-            )
-        else:
-            self.labs_api.create_record(
-                experiment=self.EXPERIMENT,
-                type="pipeline_chat_history",
-                data={
-                    "definition_id": definition_id,
-                    "messages": [message],
-                    "created_at": datetime.now(timezone.utc).isoformat(),
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                },
-            )
-
-    def clear_chat_history(self, definition_id: int) -> None:
-        """Clear chat history for a pipeline definition."""
-        records = self.labs_api.get_records(
-            experiment=self.EXPERIMENT,
-            type="pipeline_chat_history",
-            model_class=PipelineChatHistoryRecord,
-        )
-
-        for record in records:
-            if record.data.get("definition_id") == definition_id:
-                data = record.data.copy()
-                data["messages"] = []
-                data["updated_at"] = datetime.now(timezone.utc).isoformat()
-
-                self.labs_api.update_record(
-                    record.id,
-                    experiment=self.EXPERIMENT,
-                    type="pipeline_chat_history",
-                    data=data,
-                )
-                break
 
     # -------------------------------------------------------------------------
     # Pipeline Execution

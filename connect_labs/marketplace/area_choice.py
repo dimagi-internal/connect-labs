@@ -27,16 +27,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from functools import lru_cache
 from typing import Literal
 
-from django.conf import settings
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+from connect_labs.ai import calls
 
-DEFAULT_MODEL = "anthropic:claude-sonnet-4-6"
+logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = """You read one answer from a community health organisation applying to a funding round.
 The question was: "How did you choose the areas (districts, regions) you work in?"
@@ -65,28 +63,9 @@ class AreaChoice(BaseModel):
     reason: str = Field(description="One line, in English, at most 25 words.")
 
 
-def model_name() -> str:
-    return getattr(settings, "MARKETPLACE_AREA_CHOICE_MODEL", "") or DEFAULT_MODEL
-
-
-@lru_cache(maxsize=1)
-def _agent():
-    from pydantic_ai import Agent
-    from pydantic_ai.settings import ModelSettings
-
-    # No model: each run is given one, on the API key in force then.
-    return Agent(
-        output_type=AreaChoice,
-        instructions=INSTRUCTIONS,
-        model_settings=ModelSettings(max_tokens=300, temperature=0),
-    )
-
-
 def classify_text(text: str) -> AreaChoice:
     """One answer's label and reason. The one place that calls the model."""
-    from connect_labs.ai import claude
-
-    return _agent().run_sync(text, model=claude.model(model_name())).output
+    return calls.run("area_choice", text, output=AreaChoice, instructions=INSTRUCTIONS)
 
 
 def answer_hash(text: str) -> str:
@@ -134,7 +113,7 @@ def classify_round(round_, limit: int | None = None) -> dict:
     todo = stale(round_)
     if limit is not None:
         todo = todo[:limit]
-    model = model_name()
+    model = calls.model_name("area_choice")
     done = failed = 0
     for response, text in todo:
         try:

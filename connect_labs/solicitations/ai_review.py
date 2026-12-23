@@ -24,20 +24,17 @@ ordinary review rules apply.
 Entry points: the MCP tool `solicitation_ai_review_run` (a background job), and
 the Review tab's "Run the AI review" button on an owned call (the Celery task
 `solicitations.tasks.run_ai_review`). The model is called in one place,
-`score_text`, so a test stubs it there. Model configuration follows
-`marketplace/area_choice.py`.
+`score_text`, so a test stubs it there; staff pick the model at Labs Admin › AI calls.
 """
 
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
 from typing import Literal
 
-from django.conf import settings
 from pydantic import BaseModel, Field
 
-from connect_labs.marketplace.area_choice import DEFAULT_MODEL
+from connect_labs.ai import calls
 from connect_labs.solicitations import vocabulary
 
 logger = logging.getLogger(__name__)
@@ -107,33 +104,18 @@ def _refuse(user, call, key):
     raise NoSuchCall(f"No call {key!r} that you can review.")
 
 
-def model_name() -> str:
-    return getattr(settings, "SOLICITATION_AI_REVIEW_MODEL", "") or DEFAULT_MODEL
-
-
-@lru_cache(maxsize=1)
-def _agent():
-    from pydantic_ai import Agent
-    from pydantic_ai.settings import ModelSettings
-
-    # No model: each run is given one, on the API key in force then.
-    return Agent(
-        output_type=AIReview,
-        instructions=INSTRUCTIONS,
-        model_settings=ModelSettings(max_tokens=2000, temperature=0),
-    )
-
-
 def score_text(prompt: str) -> AIReview:
     """One response's review. The one place that calls the model."""
-    from connect_labs.ai import claude
-
-    return _agent().run_sync(prompt, model=claude.model(model_name())).output
+    return calls.run("response_review", prompt, output=AIReview, instructions=INSTRUCTIONS)
 
 
 def build_prompt(call, response) -> str:
-    """What the model reads: the call, its criteria, the response's answers in order, then its follow-ups."""
+    """What the model reads: the call, its criteria, the response's answers in order, then its follow-ups.
+
+    Questions that ask for a person's contact details are left out, with their answers.
+    """
     from connect_labs.marketplace import followup_responses
+    from connect_labs.marketplace.responses import personal_question_ids
     from connect_labs.solicitations.answers import answer_text
 
     lines = [f"# Call: {call.title}", ""]
@@ -149,9 +131,13 @@ def build_prompt(call, response) -> str:
     lines += [f"- `{key}`: {meaning['definition']}" for key, meaning in vocabulary.FLAGS.items()]
     lines += ["", "## The response's answers"]
     answers = response.responses or {}
-    for q in call.questions or []:
+    questions = [{**q, "text": q.get("text") or q.get("question_text") or ""} for q in call.questions or []]
+    personal = personal_question_ids([q for q in questions if q.get("id")])
+    for q in questions:
+        if q.get("id") in personal:
+            continue
         text = answer_text(answers.get(q.get("id"), "")) or "(no answer)"
-        lines += [f"### {q.get('text') or q.get('question_text') or q.get('id')}", str(text), ""]
+        lines += [f"### {q['text'] or q.get('id')}", str(text), ""]
     for f in followup_responses.answers_for(call, [response]).get(response.pk, []):
         lines += [f"## Follow-up form the applicant answered after applying: {f['program']}", ""]
         for a in f["answers"]:
@@ -223,7 +209,7 @@ def run(user, call, response_ids=None, demonstration: bool = False, replace: boo
         )
     )
     da = SolicitationsDataAccess(user=user)
-    model = model_name()
+    model = calls.model_name("response_review")
     out = {"call": call.public_id, "slug": call.slug, "model": model, "reviewed": [], "skipped": [], "failed": []}
     for response in responses:
         if response.pk in has_ai and not replace:

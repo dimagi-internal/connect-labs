@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}AI Calls{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8 max-w-6xl">
+  <div class="mb-6">
+    <a href="{% url 'labs_admin:index' %}" class="text-blue-600 text-sm"><i class="fa-solid fa-chevron-left mr-1"></i>Labs Admin</a>
+    <h1 class="text-3xl font-bold text-gray-900 mt-2">
+      <i class="fa-solid fa-wand-magic-sparkles text-orange-600 mr-2"></i>AI Calls
+    </h1>
+    <p class="text-gray-600 mt-1">
+      Every AI call labs makes itself, and who answers it. A change takes effect at once. Claude through canopy runs on
+      canopy's Claude subscriptions; the other Claude choices use the
+      <a href="{% url 'labs_admin:claude_key' %}" class="text-blue-600">Claude API key</a>.
+    </p>
+    <p class="mt-3 px-4 py-2 rounded text-sm bg-yellow-50 text-yellow-900 border border-yellow-200">
+      Keep personal data and real field photos off canopy. It does not check what labs sends, and its calls run on a
+      subscription's data terms, not the API key's.
+    </p>
+  </div>
+
+  {% if messages %}
+  <div class="mb-4 space-y-2">
+    {% for message in messages %}
+    <div class="px-4 py-2 rounded text-sm {% if message.tags == 'error' %}bg-red-100 text-red-700{% else %}bg-green-100 text-green-700{% endif %}">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="post" class="bg-white rounded-xl shadow-sm p-6">{% csrf_token %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead><tr class="text-left text-gray-500"><th class="py-2 pr-4">Feature</th><th class="pr-4">What it sends</th><th class="pr-4">Answered by</th><th>Last try</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr class="border-t align-top" data-testid="{{ row.key }}">
+            <td class="py-3 pr-4 font-semibold text-gray-900"><label for="{{ row.key }}">{{ row.use.label }}</label></td>
+            <td class="py-3 pr-4 text-gray-600">
+              {{ row.use.sends }}
+              {% if row.use.personal %}<span class="block mt-1 text-xs text-yellow-800"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Can carry personal data</span>{% endif %}
+            </td>
+            <td class="py-3 pr-4">
+              <select id="{{ row.key }}" name="{{ row.key }}" class="border border-gray-300 rounded px-2 py-1 text-sm">
+                {% for route, models in groups %}
+                <optgroup label="{{ route }}">
+                  {% for value, label in models %}
+                  <option value="{{ value }}"{% if value == row.choice %} selected{% endif %}>{{ route }}: {{ label }}{% if value == row.use.default %} (default){% endif %}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
+              </select>
+              {% if row.warn %}<span class="block mt-1 text-xs text-red-700" data-testid="warn">Personal data is going through canopy.</span>{% endif %}
+              {% if row.saved %}<span class="block mt-1 text-xs text-gray-500">Changed {{ row.saved.updated_at|date:"Y-m-d H:i T" }}{% if row.saved.updated_by %} by {{ row.saved.updated_by.email|default:row.saved.updated_by.username }}{% endif %}</span>{% endif %}
+            </td>
+            <td class="py-3 break-words">
+              {% if row.result %}
+              <span class="font-semibold {% if row.result.passed %}text-green-700{% else %}text-red-700{% endif %}">{% if row.result.passed %}Passed{% else %}Failed{% endif %}</span>
+              <span class="text-gray-500">in {{ row.result.seconds }}s</span>
+              <span class="block text-xs text-gray-600">{{ row.result.said }}</span>
+              {% else %}<span class="text-gray-400">-</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+      <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded">Save</button>
+      <button name="check" value="1" class="border border-gray-300 hover:bg-gray-50 text-gray-800 text-sm font-semibold px-4 py-2 rounded">Try them all</button>
+      <span class="text-xs text-gray-500">Trying uses what is saved, with invented inputs. It takes up to a minute.</span>
+    </div>
+  </form>
+</div>
+{% endblock %}

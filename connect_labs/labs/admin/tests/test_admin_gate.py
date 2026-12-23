@@ -41,6 +41,7 @@ def external_user(db):
         "labs_admin:canopy_agents",
         "labs_admin:access_cache",
         "labs_admin:personalid_messaging",
+        "labs_admin:ai_calls",
         "labs_admin:claude_key",
         "labs_admin:canopy_reports",
         "labs_admin:canopy_reports_held",

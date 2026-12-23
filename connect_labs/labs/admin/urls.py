@@ -8,6 +8,7 @@ from connect_labs.labs.analytics_views import AnalyticsDashboardView, UmamiSSOVi
 
 from . import (
     access_cache_views,
+    ai_calls_views,
     canopy_report_views,
     canopy_views,
     claude_key_views,
@@ -82,6 +83,7 @@ urlpatterns = [
         name="personalid_messaging",
     ),
     # The Claude API key every AI feature uses
+    path("ai-calls/", ai_calls_views.AICallsView.as_view(), name="ai_calls"),
     path("claude-key/", claude_key_views.ClaudeKeyView.as_view(), name="claude_key"),
     path("schedules/", views.ScheduleListView.as_view(), name="schedules"),
     path("schedules/<int:schedule_id>/toggle/", views.ScheduleToggleView.as_view(), name="schedule_toggle"),

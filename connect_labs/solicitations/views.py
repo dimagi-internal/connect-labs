@@ -29,6 +29,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
 from connect_labs.marketplace import followup_responses
+from connect_labs.marketplace.responses import personal_question_ids
 from connect_labs.microplans.core.solicitation_snapshot import build_plan_snapshot
 from connect_labs.solicitations import access, demo, evidence, geography, past_calls, service_areas, vocabulary
 from connect_labs.solicitations.answers import answer_blocks, answer_rows, answer_text, question_blocks
@@ -364,6 +365,7 @@ def _question_fields(solicitation, form, questions) -> list[dict]:
     for criterion in solicitation.evaluation_criteria or []:
         for q_id in criterion.get("linked_questions", []):
             criteria_by_question.setdefault(q_id, []).append(criterion)
+    personal = personal_question_ids([q for q in questions or [] if q.get("id")])
     rows = []
     for question in questions or []:
         field_name = f"question_{question.get('id', '')}"
@@ -373,6 +375,8 @@ def _question_fields(solicitation, form, questions) -> list[dict]:
                 "field": form[field_name] if field_name in form.fields else None,
                 "field_name": field_name,
                 "criteria": criteria_by_question.get(question.get("id", ""), []),
+                # Contact details: the page does not send this answer for AI feedback.
+                "personal": question.get("id") in personal,
             }
         )
     return rows
@@ -711,17 +715,10 @@ Return a JSON array where each criterion has:
 Return ONLY the JSON array, no other text."""
 
     try:
-        from connect_labs.ai import claude
-
-        client = claude.client()
-        response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=2000,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        from connect_labs.ai import calls
 
         # Parse the response text as JSON
-        response_text = response.content[0].text.strip()
+        response_text = calls.run("criteria", prompt).strip()
         # Handle markdown code blocks
         if response_text.startswith("```"):
             response_text = response_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()

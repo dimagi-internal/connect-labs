@@ -94,9 +94,6 @@ urlpatterns = [
         name="api_action_execution",
     ),
     # API endpoints - Chat history
-    path("api/<int:definition_id>/chat/history/", views.get_chat_history_api, name="api_chat_history"),
-    path("api/<int:definition_id>/chat/message/", views.add_chat_message_api, name="api_chat_message"),
-    path("api/<int:definition_id>/chat/clear/", views.clear_chat_history_api, name="api_chat_clear"),
     # API endpoints - Render code
     path("api/<int:definition_id>/render-code/", views.save_render_code_api, name="api_save_render_code"),
     path(
@@ -169,16 +166,6 @@ urlpatterns = [
     path("api/pipeline/<int:definition_id>/schema/", views.update_pipeline_schema_api, name="api_pipeline_schema"),
     path("api/pipeline/<int:definition_id>/preview/", views.execute_pipeline_preview_api, name="api_pipeline_preview"),
     path("api/pipeline/<int:definition_id>/sql/", views.get_pipeline_sql_preview_api, name="api_pipeline_sql"),
-    path(
-        "api/pipeline/<int:definition_id>/chat/history/",
-        views.get_pipeline_chat_history_api,
-        name="api_pipeline_chat_history",
-    ),
-    path(
-        "api/pipeline/<int:definition_id>/chat/clear/",
-        views.clear_pipeline_chat_history_api,
-        name="api_pipeline_chat_clear",
-    ),
     # API endpoints - Workflow Sharing
     path("api/<int:definition_id>/share/", views.share_workflow_api, name="api_share"),
     path("api/<int:definition_id>/unshare/", views.unshare_workflow_api, name="api_unshare"),

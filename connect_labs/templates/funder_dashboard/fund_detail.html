@@ -507,8 +507,6 @@
                     body: JSON.stringify({
                         agent: 'fund_report',
                         prompt: prompt,
-                        fund_name: '{{ fund.name|escapejs }}',
-                        fund_description: '{{ fund.description|escapejs }}',
                     }),
                 }).then(function(response) {
                     var reader = response.body.getReader();

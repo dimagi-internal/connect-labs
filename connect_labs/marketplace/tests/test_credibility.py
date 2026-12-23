@@ -181,11 +181,6 @@ class TestRunning:
         got = credibility.run(member, scored_round)
         assert got["failed"] and not CredibilityScore.objects.exists()
 
-    def test_a_reading_has_a_time_limit(self):
-        # A call Anthropic never answers must fail, not hold a worker for the whole run.
-        credibility._agent.cache_clear()
-        assert credibility._agent().model_settings["timeout"] == credibility.CALL_TIMEOUT
-
     def test_a_timed_out_reading_is_reported_and_the_rest_are_scored(self, scored_round, member, monkeypatch):
         calls = []
 

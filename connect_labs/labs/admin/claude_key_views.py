@@ -14,7 +14,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from connect_labs.ai import canopy_examples, claude
+from connect_labs.ai import claude
 from connect_labs.labs.models import ClaudeAPIKey
 from connect_labs.labs.view_mixins import AdminRequiredMixin
 
@@ -37,17 +37,10 @@ class ClaudeKeyView(AdminRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         here = redirect(reverse("labs_admin:claude_key"))
-        if request.POST.get("try_canopy"):
-            try:
-                results = canopy_examples.run_all()
-            except RuntimeError as exc:  # labs' canopy site is not configured
-                messages.error(request, str(exc))
-                return here
-            return self.render_to_response(self.get_context_data(canopy_results=results))
         if request.POST.get("delete"):
             ClaudeAPIKey.objects.all().delete()
             logger.info("claude: API key deleted at Labs Admin by user %s", request.user.pk)
-            messages.success(request, "Deleted. Labs has no Claude key now, so its Claude features will fail.")
+            messages.success(request, "Deleted. The AI calls set to use it will fail.")
             return here
 
         key = "".join((request.POST.get("key") or "").split())  # a paste can carry line breaks

@@ -34,7 +34,7 @@ The result is stored. The dashboard doesn't dig through form JSON — it reads t
 
 The pipeline list is at `/labs/workflow/pipelines/`, showing the pipelines of the opportunity or programme currently selected in your Labs context. A single pipeline opens at `/labs/workflow/pipeline/<id>/edit/?opportunity_id=<its opportunity>`.
 
-The editor can preview a change against real data before you save it, and has its own AI assistant — see [AI Features](ai-features.md#workflow-pipeline-editor-assistant). You can also make the same changes by talking to Claude; see [Reports with Claude](reports-with-claude.md).
+The editor can preview a change against real data before you save it. You can also make changes by talking to Claude; see [Reports with Claude](reports-with-claude.md).
 
 !!! warning "A pipeline often feeds more than one report"
     On KMC, for example, the Programme Report and the Worker Review read the same pipelines. Changing or

@@ -46,12 +46,13 @@ import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import lru_cache
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, Field
+
+from connect_labs.ai import calls
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +63,6 @@ MAX_PARTS = 12
 MAX_PROPERTIES = 16
 # How many applicants the model reads at once.
 WORKERS = 6
-# Seconds one reading may take before it is given up and reported as failed. A reading takes
-# about 30 seconds; without a limit a call Anthropic never answers holds its worker for the
-# SDK's ten minutes, times its retries, and a run of hundreds stalls on its last few.
-CALL_TIMEOUT = 120
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
 INSTRUCTIONS = """You read one organisation's application to a call for partners, and the follow-up forms it
@@ -219,30 +216,9 @@ def combine(parts: dict, rubric_parts: list[dict]) -> float | None:
 # --- Reading one applicant ----------------------------------------------------
 
 
-def model_name() -> str:
-    from connect_labs.solicitations import ai_review
-
-    return ai_review.model_name()
-
-
-@lru_cache(maxsize=1)
-def _agent():
-    from pydantic_ai import Agent
-    from pydantic_ai.settings import ModelSettings
-
-    # No model: each run is given one, on the API key in force then.
-    return Agent(
-        output_type=Reading,
-        instructions=INSTRUCTIONS,
-        model_settings=ModelSettings(max_tokens=3500, temperature=0, timeout=CALL_TIMEOUT),
-    )
-
-
 def read_text(prompt: str) -> Reading:
     """One applicant's reading. The one place that calls the model."""
-    from connect_labs.ai import claude
-
-    return _agent().run_sync(prompt, model=claude.model(model_name())).output
+    return calls.run("credibility", prompt, output=Reading, instructions=INSTRUCTIONS)
 
 
 BLANK = "(left blank)"
@@ -440,7 +416,7 @@ def run(user, round_, response_ids=None, replace: bool = False, limit: int | Non
         )
         jobs.append((a, prompt, source))
 
-    model = model_name()
+    model = calls.model_name("credibility")
     digest = rubric_hash(rubric)
     out = {"slug": round_.slug, "model": model, "scored": [], "skipped": skipped, "failed": []}
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
