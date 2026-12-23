@@ -1221,6 +1221,63 @@ def synthetic_visits_patch(
 
 
 @register(
+    name="synthetic_campaign_steps",
+    description=(
+        "Add to a generated labs-only opportunity the parts of a campaign around its first round of visits, in "
+        "place. steps: {training?, second_pass?, stock_outs?, payments?}. training: {modules: [{name, minutes}], "
+        "passing_score, first_try_pass_share, ends_days_before, days, note}: every worker completes the modules and "
+        "passes the assessment before the first visit. second_pass: {start_date, days, max_visits_per_worker_day, "
+        "found_share, note}: workers return to the work areas of their microplan group that are short of the plan "
+        "and find a share of the children still missing. stock_outs: {item_ids?}: a worker who has used the last of "
+        "an item they were handed (the supply chain's records) makes no more visits until the next handout. "
+        "payments: {amount_per_visit, currency, pay_dates, confirmed_share, note}: approved visits are paid for. "
+        "note says where the figures come from (a source, or 'assumption'). Each call REPLACES what an earlier call "
+        "did, so pass every step you want; {} takes them all back. The same steps give the same result. Saved on the "
+        "programme's definition, so a regeneration applies them again. dry_run (the default) returns the counts "
+        "and changes nothing. Training and pay show on /labs/workers/training-and-pay/."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": {"type": "integer"},
+            "steps": {"type": "object"},
+            "dry_run": {"type": "boolean", "default": True},
+        },
+        "required": ["opportunity_id", "steps"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def synthetic_campaign_steps(user, *, opportunity_id: int, steps: dict, dry_run: bool = True) -> dict[str, Any]:
+    from connect_labs.labs.access.scopes import Caller
+    from connect_labs.labs.synthetic.campaign_steps import parse_steps
+    from connect_labs.labs.synthetic.campaign_steps_apply import apply_to_opportunity
+    from connect_labs.scope_config import service
+
+    _require_labs_only_target(user, opportunity_id)
+    row = SyntheticOpportunity.objects.filter(opportunity_id=opportunity_id).first()
+    if row is None:
+        raise MCPToolError("NOT_FOUND", f"No synthetic entry for opportunity_id={opportunity_id}")
+    # Steps rewrite visits, so they are for generated data only: never a replay of real cases.
+    if not is_generated(row):
+        raise MCPToolError("INVALID_ARGUMENT", f"Opportunity {opportunity_id} does not hold generated visits.")
+    try:
+        return apply_to_opportunity(
+            user,
+            row,
+            parse_steps(steps),
+            drive=DriveClient(),
+            dry_run=dry_run,
+            caller=Caller(user=user),
+            via="mcp:synthetic_campaign_steps",
+        )
+    except service.Forbidden as exc:
+        raise MCPToolError("PERMISSION_DENIED", str(exc))
+    except (ValueError, service.ConfigError) as exc:
+        raise MCPToolError("INVALID_ARGUMENT", str(exc))
+
+
+@register(
     name="synthetic_clone_to_labs_only",
     description=(
         "Clone an existing SyntheticOpportunity (real-backed or labs-only) into a "

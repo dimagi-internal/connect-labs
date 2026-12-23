@@ -285,6 +285,9 @@ SYNTHETIC_TOOLS: frozenset[str] = frozenset(
         # The same job, rebuilding a programme in place from its stored definition.
         "synthetic_programme_regenerate",
         "synthetic_job_status",
+        # Training, a second pass, stock-outs and pay on a generated opportunity: labs-only
+        # targets the caller may write, and the answer is counts.
+        "synthetic_campaign_steps",
         "synthetic_profile_status",
         # Score a clone against its source (aggregate statistics only).
         "synthetic_fidelity_vs_source",
