@@ -1,6 +1,6 @@
 from django.urls import path
 
-from connect_labs.microplans import simple_views, views
+from connect_labs.microplans import partner_review_views, simple_views, views
 from connect_labs.microplans.coverage import page as reached_page
 from connect_labs.microplans.rooftop import views as rooftop_views
 
@@ -261,6 +261,24 @@ urlpatterns = [
         "program/<int:program_id>/plan/<int:plan_id>/review/",
         views.ProgramReviewView.as_view(),
         name="program_review",
+    ),
+    # The partner's review of a plan: its private link (no login), the planner's preview of
+    # it, and the plan page's "Partner review" and "Can this be walked?" panels.
+    path("r/<str:token>/", partner_review_views.PlanReviewLinkPage.as_view(), name="plan_review_link"),
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/partner-preview/",
+        partner_review_views.PlanReviewPreview.as_view(),
+        name="program_plan_partner_preview",
+    ),
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/partner-review/",
+        partner_review_views.PlanPartnerReviewView.as_view(),
+        name="program_plan_partner_review",
+    ),
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/feasibility/",
+        partner_review_views.PlanFeasibilityView.as_view(),
+        name="program_plan_feasibility",
     ),
     path(
         "program/<int:program_id>/groups/create/",

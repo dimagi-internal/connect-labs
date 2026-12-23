@@ -90,6 +90,53 @@
     </dl>
   </section>
 
+  <section id="walked">
+    <h2 class="text-base font-semibold border-b pb-1 mb-2">Can this be walked?</h2>
+    <p class="text-xs text-gray-500 mb-3">Shown on a coverage plan's page. Each figure is compared with a limit. A figure over its limit is a question for the people who know the place, not a verdict.</p>
+    <dl class="space-y-3">
+      <div>
+        <dt class="font-medium">Visits a day</dt>
+        <dd class="text-gray-700 mt-0.5">A worker's expected visits ÷ working days in the campaign.</dd>
+      </div>
+      <div>
+        <dt class="font-medium">Walking on a full day</dt>
+        <dd class="text-gray-700 mt-0.5">The straight-line route from work area to nearest unvisited work area over all of a worker's areas, plus the walk past every building inside each area (estimated from its size and number of buildings), shared over the full days their visits fill. It leaves out bends in the path and the walk from home and back, so the real walk is longer.</dd>
+      </div>
+      <div>
+        <dt class="font-medium">Settlements far apart</dt>
+        <dd class="text-gray-700 mt-0.5">The longest single gap a worker has to cross to reach all of their work areas, by the shortest set of links between them.</dd>
+      </div>
+      <div>
+        <dt class="font-medium">Very small settlements</dt>
+        <dd class="text-gray-700 mt-0.5">Work areas less than 300 m apart are one settlement. Counted here: settlements with fewer visits than one worker makes in a day.</dd>
+      </div>
+      <div>
+        <dt class="font-medium">Buildings left out</dt>
+        <dd class="text-gray-700 mt-0.5">Buildings in excluded work areas ÷ all buildings in the plan.</dd>
+      </div>
+    </dl>
+
+    <h3 class="font-medium mt-5 mb-1">Where the limits come from</h3>
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-xs">
+        <thead><tr class="text-left text-gray-500 border-b"><th class="py-1.5 pr-3 font-medium">Limit</th><th class="py-1.5 pr-3 font-medium">Default</th><th class="py-1.5 pr-3 font-medium">How strong</th><th class="py-1.5 font-medium">Basis</th></tr></thead>
+        <tbody>
+          {% for limit in walk_limits.values %}
+          <tr class="border-b border-gray-100 align-top">
+            <td class="py-1.5 pr-3">{{ limit.label }}</td>
+            <td class="py-1.5 pr-3 whitespace-nowrap">{{ limit.value }} {{ limit.unit }}</td>
+            <td class="py-1.5 pr-3 font-medium">{{ limit.evidence_label }}</td>
+            <td class="py-1.5 text-gray-700">{{ limit.basis }}{% if limit.url %} <a href="{{ limit.url }}" target="_blank" rel="noopener" class="text-brand-cornflower-blue underline">{{ limit.source }}</a>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="font-medium mt-5 mb-1">Is there a point where houses are too sparse?</h3>
+    <p class="text-gray-700">We found no published density below which house-to-house work stops making sense (searched December 2026). The polio, measles and seasonal malaria guides we read lower the number of homes per day or add transport instead. Our own arithmetic from the two daily limits above: walking alone fills a day only below about {{ break_even_density }} evenly spread homes per km². So the plan page shows density without a limit, and tests the walking itself.</p>
+  </section>
+
   <footer class="pt-4 text-xs text-gray-500">
     Source: <code>connect_labs/microplans/core/plan.py:plan_kpis</code>. Definitions follow Neal Lesh's microplan-quality spec; the territory-diameter computation uses a convex hull for performance on plans with &gt;50 work areas (exact, not sampled).
   </footer>

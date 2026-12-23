@@ -1702,6 +1702,10 @@ class ProgramReviewView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView)
         context["footprints_url"] = reverse("microplans:program_plan_footprints", args=[program_id, plan_id])
         context["regroup_url"] = reverse("microplans:program_plan_regroup", args=[program_id, plan_id])
         context["reassign_url"] = reverse("microplans:program_plan_reassign", args=[program_id, plan_id])
+        context["feasibility_url"] = reverse("microplans:program_plan_feasibility", args=[program_id, plan_id])
+        context["partner_review_url"] = reverse("microplans:program_plan_partner_review", args=[program_id, plan_id])
+        context["partner_preview_url"] = reverse("microplans:program_plan_partner_preview", args=[program_id, plan_id])
+        context["transition_url"] = reverse("microplans:program_plan_transition", args=[program_id, plan_id])
         # Area-definition URLs are program-scoped via a placeholder opp_id (123),
         # exactly as the setup page does. The endpoints don't actually require
         # a real opp; the path arg is just historical.
@@ -2460,6 +2464,16 @@ class MetricGlossaryView(LoginRequiredMixin, TemplateView):
     """
 
     template_name = "microplans/metric_glossary.html"
+
+    def get_context_data(self, **kwargs):
+        from connect_labs.microplans.core import feasibility
+
+        break_even = feasibility.break_even_density(
+            feasibility.LIMITS["max_walk_km_per_day"]["value"], feasibility.LIMITS["max_visits_per_day"]["value"]
+        )
+        return super().get_context_data(
+            walk_limits=feasibility.limits_for(), break_even_density=round(break_even), **kwargs
+        )
 
 
 class ProgramWorkspaceSettingsView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView):

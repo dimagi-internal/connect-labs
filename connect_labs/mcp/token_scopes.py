@@ -263,6 +263,9 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         # not visits, which is on the allowed side of the line.
         "microplans_list_plans",
         "microplans_plan_work_areas",
+        # The same plan's walking figures, and the links/comments of its partner's review.
+        "microplans_feasibility",
+        "microplans_review_links",
         "microplans_coverage_param_schema",
         # Cohort definitions, synthetic env templates.
         "benchmarks_cohort_list",

@@ -644,6 +644,25 @@ class ProgramPlanDataAccess(BaseDataAccess):
         plan_lib.transition_plan(data, to, actor, opportunity_id=opportunity_id)
         return self._save_plan(plan, data, base_revision)
 
+    def record_partner_decision(self, plan_id: int, *, to: str, decision: dict, base_revision: int) -> PlanRecord:
+        """Move a plan as the partner reviewing it answered, keeping the answer on the plan
+        (``partner_decision``; the comments are ``PlanReviewComment`` rows)."""
+        plan = self._load_plan(plan_id)
+        data = {**plan.data, "status_log": list(plan.data.get("status_log") or [])}
+        plan_lib.transition_plan(data, to, f"partner review: {decision['name']}")
+        data["partner_decision"] = decision
+        return self._save_plan(plan, data, base_revision)
+
+    def set_feasibility_settings(self, plan_id: int, settings: dict, base_revision: int | None = None) -> PlanRecord:
+        """Set this plan's own limits for "Can this be walked?" (``core/feasibility.LIMITS``).
+        Keys not given keep their value; None puts one back to the default."""
+        from connect_labs.microplans.core import feasibility
+
+        chosen = feasibility.clean_settings(settings)
+        plan = self._load_plan(plan_id)
+        kept = {k: v for k, v in (plan.data.get("feasibility_settings") or {}).items() if k not in settings}
+        return self._save_plan(plan, {**plan.data, "feasibility_settings": {**kept, **chosen}}, base_revision)
+
     def delete_plan(self, plan_id: int) -> None:
         """Hard-delete a plan record. Use sparingly — Archive (status transition) is
         the safer default for normal lifecycle. This is for wiping sample data.

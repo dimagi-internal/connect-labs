@@ -213,3 +213,11 @@ class FollowupVisit(models.Model):
 
     def __str__(self) -> str:
         return f"plan {self.plan_id} {self.household_id}"
+
+
+# Registered with the app from here; the partner's review of a plan has its own module.
+from connect_labs.microplans.review_models import (  # noqa: E402,F401
+    PlanReviewComment,
+    PlanReviewDecision,
+    PlanReviewLink,
+)

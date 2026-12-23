@@ -131,9 +131,9 @@ def _drawn_area(area, index: int) -> dict:
             },
             "grouping": {
                 "type": "object",
-                "description": "Phase-1 GroupingConfig (strategy=bfs_adjacency|barrier_aware|bbox, target_size, "
-                "target_buildings, buffer_distance_m, plus the top-up pass's max_buildings/min_buildings/"
-                "max_reach_m). See microplans_coverage_param_schema.",
+                "description": "Phase-1 GroupingConfig (strategy=bfs_adjacency|barrier_aware|bbox|balanced, "
+                "n_groups, target_size, target_buildings, buffer_distance_m, plus the top-up pass's "
+                "max_buildings/min_buildings/max_reach_m). See microplans_coverage_param_schema.",
                 "additionalProperties": True,
             },
             "group_id": {
@@ -327,7 +327,9 @@ _CONFIG_FIELD_HELP = {
         "population": "Ward population for population-weighted expected_visit_count (None = visits==building_count).",
     },
     "GroupingConfig": {
-        "strategy": "Phase-1 cell→group bucketing: 'bfs_adjacency' (Connect-GIS parity), 'barrier_aware', or 'bbox'.",
+        "strategy": "Phase-1 cell→group bucketing: 'bfs_adjacency' (Connect-GIS parity), 'barrier_aware', "
+        "'bbox', or 'balanced' (exactly n_groups groups of near-equal expected visits, cut through empty land).",
+        "n_groups": "balanced only, and required there: how many groups to make, usually the number of workers.",
         "target_size": "bbox: approx cells per super-grid bucket.",
         "target_buildings": "bfs_adjacency/barrier_aware: aim-for building total per group (was 'max_buildings' "
         "before 2026-07 — that key still works as an alias when target_buildings is omitted).",

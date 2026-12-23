@@ -123,7 +123,9 @@ def microplans_list_plans(user, *, program_id):
         "Return a plan's work areas in a compact form: per work area the "
         "centroid (lon/lat), sample_type (primary|alternate), cluster, "
         "order_in_cluster, stratum, arm, and for coverage plans building_count, "
-        "expected_visit_count, work_area_group, worker and status. Read-only. Use to "
+        "expected_visit_count, work_area_group, worker and status. Also the plan's "
+        "lifecycle `status` and `partner_review`: the comments and answers its partner gave "
+        "through a review link (microplans_review_link_issue). Read-only. Use to "
         "ground synthetic data on the real footprints or to size a campaign."
     ),
     input_schema={
@@ -137,6 +139,8 @@ def microplans_list_plans(user, *, program_id):
     },
 )
 def microplans_plan_work_areas(user, *, program_id, plan_id):
+    from connect_labs.microplans.partner_review import review_state
+
     _require_program_access(user, program_id)
     da = _data_access(user, program_id)
     try:
@@ -170,6 +174,9 @@ def microplans_plan_work_areas(user, *, program_id, plan_id):
             "plan_id": int(plan_id),
             "name": p.name,
             "phase": p.phase,
+            "status": p.status,
+            "revision": int(p.data.get("revision", 0)),
+            "partner_review": review_state(program_id, p),
             "n": len(was),
             "work_areas": was,
             # The arm-tagged study wards + the selected-PSU hulls, so a consumer (the
@@ -315,7 +322,7 @@ def microplans_transition_plan(user, *, program_id, plan_id, to, opportunity_id=
         da.close()
 
 
-_GROUPING_STRATEGIES = ("bfs_adjacency", "barrier_aware", "bbox")
+_GROUPING_STRATEGIES = ("bfs_adjacency", "barrier_aware", "bbox", "balanced")
 
 
 @register(
@@ -325,6 +332,8 @@ _GROUPING_STRATEGIES = ("bfs_adjacency", "barrier_aware", "bbox")
         "groups to workers -- the two planning passes the plan editor runs, headless. "
         "grouping (GroupingConfig, see microplans_coverage_param_schema: strategy, "
         "target_buildings, ...) re-buckets every active work area into work_area_group; "
+        "strategy balanced with n_groups = the number of workers makes exactly that many "
+        "groups with near-equal expected visits; "
         "assignment (AssignmentConfig: strategy minimax_spread|round_robin|manual, workers "
         "= worker ids) sets each group's worker. Give either or both (grouping runs first). "
         "Each changed work area gets an audit entry. Works for labs-only synthetic programs."
