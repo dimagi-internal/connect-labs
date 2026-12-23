@@ -133,7 +133,7 @@ class TestURLResolution:
 
         # The latest: the targeting map. Before it who works where, and a geography link's places, tree and
         # match; before them the call's Review tab: steps, summary, the AI review run, a response and its form.
-        assert len(urlpatterns) == 39
+        assert len(urlpatterns) == 41
 
     def test_bulk_area_links_reverse(self):
         assert reverse("solicitations:bulk_area_links") == "/solicitations/area-links/"
