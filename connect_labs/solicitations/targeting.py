@@ -57,12 +57,30 @@ WORKING = "working"
 DEFAULT_VOCABULARY = {
     # Best first: `rank` orders them, so a change can be read as better or worse.
     "grades": [
-        {"key": "working", "label": "Currently working here", "works_here": True, "colour": "#15803d"},
-        {"key": "confident", "label": "Confident we can deliver", "works_here": False, "colour": "#65a30d"},
-        {"key": "could_expand", "label": "Could expand here", "works_here": False, "colour": "#0284c7"},
+        {
+            "key": "working",
+            "label": "Currently working here",
+            "short": "Working",
+            "works_here": True,
+            "colour": "#15803d",
+        },
+        {
+            "key": "confident",
+            "label": "Confident we can deliver",
+            "short": "Confident",
+            "works_here": False,
+            "colour": "#65a30d",
+        },
+        {
+            "key": "could_expand",
+            "label": "Could expand here",
+            "short": "Could expand",
+            "works_here": False,
+            "colour": "#0284c7",
+        },
         {"key": "not_confident", "label": "Not confident", "works_here": False, "colour": "#d97706"},
         {"key": "no_access", "label": "No access", "works_here": False, "colour": "#6b7280"},
-        {"key": "unsafe", "label": "Unsafe to work", "works_here": False, "colour": "#b91c1c"},
+        {"key": "unsafe", "label": "Unsafe to work", "short": "Unsafe", "works_here": False, "colour": "#b91c1c"},
     ],
     "programmes": [
         {"key": "chc", "label": "CHC"},
@@ -93,6 +111,8 @@ VOCABULARY_NAMESPACE = register_namespace(
                         "properties": {
                             "key": _KEY,
                             "label": {"type": "string", "minLength": 1, "maxLength": 80},
+                            # For a table cell; the label when not given.
+                            "short": {"type": "string", "minLength": 1, "maxLength": 20},
                             "works_here": {"type": "boolean"},
                             "colour": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
                         },

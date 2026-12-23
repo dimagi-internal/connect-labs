@@ -1390,6 +1390,9 @@
         ['sap-picked-fill', 'sap-picked-line'].forEach((id) =>
           map.moveLayer(id),
         );
+        // Two fills mix into a third colour: a pick is an outline here, so the shade stays readable.
+        map.setPaintProperty('sap-picked-fill', 'fill-opacity', 0);
+        map.setPaintProperty('sap-picked-line', 'line-width', 4);
       }
       fit();
 
