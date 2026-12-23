@@ -161,3 +161,12 @@ def test_the_deliveries_page_says_who_signed_and_why_it_was_short(client, da, wo
     legs = deliveries.partner_legs(op(da, "consignment_list"), {}, {}, {}, [], date(2026, 11, 12))
     signed = next(leg for leg in legs if leg["arrived"])
     assert signed["signed_by"] == ["Test Receiver"] and signed["lines"][0]["reason"] == "one carton wet"
+
+
+def test_the_page_opens_on_what_is_on_its_way_until_it_is_signed_for(client, world):
+    body = client.get(url(world)).content.decode()
+    assert "On its way to you" in body
+    assert 'href="#sign-receive_stock"' in body and 'id="sign-receive_stock"' in body
+
+    sign(client, world)
+    assert "On its way to you" not in client.get(url(world)).content.decode()

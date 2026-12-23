@@ -20,6 +20,26 @@ own prefix so seven of them cannot collide.
 
 {% block body %}
 
+{% if arriving %}
+  {% comment %}First, because it is why the link was opened: a phone showed the delivery only inside a closed
+  form, in a picker that cut it off. The link opens the form it points into; where a browser does not, it scrolls there.{% endcomment %}
+  <div class="bg-white border border-brand-border-light rounded-lg overflow-hidden mb-4" data-arriving>
+    <h2 class="px-5 py-3 border-b border-brand-border-light text-base font-semibold text-gray-900">On its way to you</h2>
+    {% for trip in arriving %}
+      <div class="px-5 py-4{% if not forloop.first %} border-t border-brand-border-light{% endif %}">
+        <div class="text-base text-gray-900 font-semibold">{{ trip.quantity|qty:trip.quantity_unit }}</div>
+        <div class="text-sm text-gray-700">{% if trip.item %}{{ trip.item.name|short_product }}{% else %}{{ trip.commodity.name|short_product }}{% endif %}</div>
+        <div class="text-sm text-gray-600 mt-1">From {{ trip.from_supply_point.name }}</div>
+        <div class="text-sm text-gray-600">To {{ trip.to_supply_point.name }}</div>
+        <div class="text-sm text-gray-600 mt-1">Sent {{ trip.dispatched_on|day }}{% if trip.expected_on %}, expected {{ trip.expected_on|day }}{% endif %}</div>
+      </div>
+    {% endfor %}
+    <p class="px-5 py-3 border-t border-brand-border-light text-sm">
+      <a href="#sign-receive_stock" class="inline-block px-4 py-2 rounded-md bg-brand-indigo text-white font-medium">Count it in and sign</a>
+    </p>
+  </div>
+{% endif %}
+
 {% if supply_points %}
   <p class="mb-4 text-sm" data-field-link>
     <a href="{% url 'supply_chain:update_link_field' link_token %}" class="inline-block px-4 py-2 rounded-md bg-brand-indigo text-white font-medium">Count stock on your phone</a>
@@ -122,7 +142,7 @@ own prefix so seven of them cannot collide.
       <span class="text-base font-semibold text-gray-900">{{ form.title }}</span>
       <span class="block text-sm text-gray-600 mt-0.5">{{ form.intro }}</span>
     </summary>
-    <form method="post" class="border-t border-brand-border-light"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+    <form method="post" id="sign-{{ form.action }}" class="border-t border-brand-border-light"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
       {% csrf_token %}
       <input type="hidden" name="action" value="{{ form.action }}">
       {% if form.non_field_errors %}

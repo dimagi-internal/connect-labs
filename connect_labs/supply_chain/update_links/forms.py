@@ -725,7 +725,7 @@ class RecordReceiptForm(_SignedDelivery):
         return self.fields["contract"].queryset.exists() and self.fields["supply_point"].queryset.exists()
 
 
-def _arriving(scope):
+def arriving(scope):
     """Stock on its way from another of the programme's stores to one this link covers."""
     return Consignment.objects.filter(
         program_id=scope.link.program_id, status="dispatched", to_supply_point__in=scope.supply_points
@@ -772,7 +772,7 @@ class ReceiveStockForm(_SignedDelivery):
 
     def limit_to_scope(self, scope):
         if scope is not None:
-            self.fields["consignment"].queryset = _arriving(scope)
+            self.fields["consignment"].queryset = arriving(scope)
 
     def rows(self):
         return [
