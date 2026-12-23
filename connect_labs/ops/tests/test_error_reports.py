@@ -123,7 +123,7 @@ def test_off_or_not_connected_sends_nothing(canopy, settings):
     ],
 )
 def test_a_report_says_only_which_tier_sent_it(canopy, monkeypatch, argv, source):
-    """How labs' tiers start (``docker/start``, ``docker/start_celery``). A one-off job must not vouch for the worker."""
+    """How labs' tiers start (``docker/start``, ``docker/start_celery``). A one-off job says neither."""
     monkeypatch.setattr("sys.argv", argv)
     error_reports.install()
     logger.error("one")
