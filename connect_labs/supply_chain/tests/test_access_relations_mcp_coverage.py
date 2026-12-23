@@ -161,6 +161,7 @@ UNCOVERED_TODAY = frozenset(
         "view_pin",
         "view_unpin",
         "worker_stock",
+        "worker_stock_days",
         "worker_stock_get",
     }
 )
@@ -204,6 +205,7 @@ PHASE_4_AGGREGATES = frozenset(
         "tender_compare",
         "tender_outstanding_questions",
         "worker_stock",
+        "worker_stock_days",
         "worker_stock_get",
     }
 )
@@ -241,7 +243,7 @@ def test_the_numbers_phase_two_leaves():
     tools = set(agent_operations())
     writes = {n for n, op in agent_operations().items() if op.is_write}
     assert len(tools) == len(COVERED) + len(UNCOVERED_TODAY)
-    assert (len(ENFORCED), len(RUNNER_ONLY), len(UNCOVERED_TODAY)) == (20, 1, 131)
+    assert (len(ENFORCED), len(RUNNER_ONLY), len(UNCOVERED_TODAY)) == (20, 1, 132)
     assert writes <= UNCOVERED_TODAY, "writes are phase 3's (per-object write capabilities); none is covered yet"
 
 

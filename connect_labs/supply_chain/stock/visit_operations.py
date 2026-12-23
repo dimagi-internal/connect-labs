@@ -8,7 +8,7 @@ Design: docs/superpowers/specs/2026-09-28-supply-stock-from-visits-design.md.
 from django.db.models import Q
 
 from connect_labs.supply_chain.operations import ID, QUANTITY, obj, record, register_operation
-from connect_labs.supply_chain.stock.services import resupply
+from connect_labs.supply_chain.stock.services import daily, resupply
 
 _DATE = {"type": "string", "format": "date"}
 _PATHS = {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
@@ -249,6 +249,35 @@ def worker_stock(access, item_id, opportunity_id=None, as_of=None, window_days=N
         "as_of": as_of,
         "workers": [belief.wire(r) for r in rows],
     }
+
+
+@register_operation(
+    name="worker_stock_days",
+    summary=(
+        "What every field worker held of one item, day by day: for each worker, the days something moved with "
+        "what they received, gave out at visits, and held at the end of the day, in the item's single unit, and "
+        "the store that re-supplies them. One row per worker, by name -- nothing is ranked. `days` is how far "
+        "back to read (42 unless given); as_of ends it on a past day. One worker with the visits behind each "
+        "step is worker_stock_get."
+    ),
+    input_schema=obj(
+        {
+            "item_id": ID,
+            "opportunity_id": ID,
+            "as_of": _DATE,
+            "days": {"type": "integer", "minimum": 7, "maximum": daily.MAX_DAYS},
+        },
+        required=("item_id",),
+    ),
+)
+def worker_stock_days(access, item_id, opportunity_id=None, as_of=None, days=daily.DEFAULT_DAYS):
+    return daily.workers_daily(
+        access._require_program(),
+        access._resolve_item(item_id),
+        opportunity_id=opportunity_id,
+        on_date=_on(as_of),
+        days=days,
+    )
 
 
 @register_operation(

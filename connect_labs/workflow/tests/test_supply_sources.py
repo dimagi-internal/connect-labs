@@ -357,3 +357,51 @@ def test_the_stock_reviews_run_out_dates_count_from_the_servers_day_not_the_brow
     render = TEMPLATES["supply_stock_review"]["render_code"]
     assert "new Date()" not in render and "Date.now()" not in render
     assert "stock.metadata.as_of || stock.metadata.today" in render
+
+
+DAYS = {"alias": "days", "source": "worker_stock_days", "item": "rutf", "params": {"days": 30}}
+
+
+def test_worker_stock_days_agrees_with_worker_stock_and_names_each_hand_out(world):
+    """The charts' daily figures and the page's totals are one ledger: they may not disagree."""
+    out = supply_sources.load(_request(), _definition(STOCK, DAYS), opportunity_ids=[OPP_A, OPP_B])
+
+    held = {r["name"]: float(r["on_hand"]["amount"]) for r in out["stock"]["rows"]}
+    rows = {r["name"]: r for r in out["days"]["rows"]}
+    assert {name: r["days"][-1]["held"] for name, r in rows.items()} == held
+
+    acacia = rows["worker-acacia"]
+    assert (acacia["opportunity_id"], acacia["store_name"], acacia["unit"]) == (OPP_A, "Partner store", "sachet")
+    assert [d["received"] for d in acacia["days"] if d["received"]] == [300]
+    assert sum(d["given"] for d in acacia["days"]) == 120
+    # Every day carries the balance it ended on.
+    assert [d["held"] for d in acacia["days"][:3]] == [300, 290, 280]
+
+
+def test_worker_stock_days_ends_on_the_day_asked_and_opens_with_what_was_held(world):
+    past = TODAY - timedelta(days=3)
+    short = {**DAYS, "params": {"days": 7}}
+    rows = supply_sources.load(_request(), _definition(short), opportunity_ids=[OPP_A], as_of=past)["days"]["rows"]
+
+    assert len(rows) == 1
+    assert rows[0]["days"][-1]["on"] == past.isoformat()
+    assert rows[0]["days"][0]["on"] == (past - timedelta(days=6)).isoformat()
+    # 300 handed out 13 days ago; the window opens after three days of 10.
+    assert rows[0]["opening"] == 270 and rows[0]["days"][0]["held"] == 260
+
+
+def test_worker_stock_days_costs_the_same_however_many_workers(world, django_assert_max_num_queries):
+    from connect_labs.supply_chain.stock.services.daily import workers_daily
+
+    with django_assert_max_num_queries(4):
+        assert len(workers_daily(PROGRAM, world["item"])["workers"]) == 2
+
+
+def test_the_stock_review_draws_the_days_and_asks_for_another_day_or_item_through_its_sources():
+    from connect_labs.workflow.templates import TEMPLATES
+
+    template = TEMPLATES["supply_stock_review"]
+    assert "worker_stock_days" in {s["source"] for s in template["definition"]["supply_sources"]}
+    render = template["render_code"]
+    assert "Stock in workers' hands, day by day" in render
+    assert "actions.querySupply(" in render and "asOf ? { as_of: asOf } : {}" in render
