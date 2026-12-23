@@ -13,8 +13,6 @@ import {
   PromptInputTextarea,
   PromptInputFooter,
   PromptInputSubmit,
-  PromptInputAttachments,
-  PromptInputAttachment,
   PromptInputTools,
   PromptInputButton,
 } from '@/components/ai-elements/prompt-input';
@@ -58,6 +56,7 @@ export function ChatUI({
     'ready' | 'submitted' | 'streaming' | 'error'
   >('ready');
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [fileRefused, setFileRefused] = useState(false);
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const isPollingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -262,14 +261,31 @@ export function ChatUI({
     stopPolling();
   }, [stopPolling]);
 
+  // A message carries only its text, so a pasted file must not look attached. Text pasted
+  // along with a picture (a spreadsheet cell, say) still goes in.
+  const handlePaste = useCallback(
+    (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const items = Array.from(event.clipboardData?.items ?? []);
+      const onlyFiles =
+        items.length > 0 && items.every((item) => item.kind === 'file');
+      if (onlyFiles) {
+        event.preventDefault();
+      }
+      setFileRefused(onlyFiles);
+    },
+    [],
+  );
+
   const handleSubmit = useCallback(
-    async (message: { text: string; files: any[] }, event: React.FormEvent) => {
+    async (message: { text: string }, event: React.FormEvent) => {
       event.preventDefault();
 
       const prompt = message.text.trim();
       if (!prompt) {
         return;
       }
+
+      setFileRefused(false);
 
       // Add user message
       setMessages((prev) => [
@@ -522,15 +538,19 @@ export function ChatUI({
 
       {/* Input - Fixed at bottom */}
       <div className="border-t p-4">
+        {fileRefused && (
+          <p role="status" className="mb-2 text-sm text-gray-600">
+            This chat can&apos;t read files, so yours was not added. Paste the
+            text instead.
+          </p>
+        )}
         <PromptInputProvider>
           <PromptInput onSubmit={handleSubmit} className="w-full">
-            <PromptInputAttachments>
-              {(attachment) => <PromptInputAttachment data={attachment} />}
-            </PromptInputAttachments>
             <PromptInputBody>
               <PromptInputTextarea
                 placeholder="Type your message here..."
                 disabled={isSubmitting}
+                onPaste={handlePaste}
               />
             </PromptInputBody>
             <PromptInputFooter>
