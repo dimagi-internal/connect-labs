@@ -248,6 +248,7 @@ def fieldwork(
     issued = sorted((b for b in batches if b.get("issued_at")), key=lambda b: int(b["number"]))
     issued_keys = {(int(b["quarter"]), int(b["batch"])) for b in issued}
     assigned_rows = [r for r in key_rows if (int(r.get("quarter") or 0), int(r.get("batch") or 0)) in issued_keys]
+    assigned_ids = {r["id"] for r in assigned_rows}
     latest = {hid: v for hid, v in latest_visits(survey_visits).items() if hid in by_id}
     visits = sorted(latest.values(), key=lambda v: str(v.get("visited_at") or ""))
     # What is planned: the confirmed plan's batches, then each unlocked batch as it was assigned.
@@ -398,7 +399,7 @@ def fieldwork(
         enum_rows.append(
             {
                 "enumerator": name,
-                "assigned": sum(1 for e in planned_enum.values() if e == name),
+                "assigned": sum(1 for hid, e in planned_enum.items() if e == name and hid in assigned_ids),
                 "attempted": len(items),
                 "completed": len(done),
                 "days_worked": len(worked),
@@ -446,7 +447,6 @@ def fieldwork(
     bc_rows_by_id = {r["id"]: r for r in backcheck_rows}
     revisited = {bc_rows_by_id[h]["household_id"] for h in bc_done if h in bc_rows_by_id}
     points = []
-    assigned_ids = {r["id"] for r in assigned_rows}
     for r in planned_rows:
         v = latest.get(r["id"])
         if v is None:

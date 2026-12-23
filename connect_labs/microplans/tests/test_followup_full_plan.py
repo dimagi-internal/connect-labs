@@ -206,6 +206,39 @@ def test_progress_is_read_against_the_whole_plan(monkeypatch):
     assert fw["map"]["status_counts"] == {"to_go": first["households"], "locked": everyone - first["households"]}
 
 
+@pytest.mark.django_db
+def test_a_locked_week_is_not_counted_as_an_enumerators_assigned_work(monkeypatch):
+    da, plan = _confirmed(monkeypatch)
+    actions.run(da, da.plans[plan.id], "unlock_batch")
+    block = _block(da, plan)
+    row = service.issued_key_rows(block)[0]
+    who = next(
+        a["enumerator"]
+        for a in service.assignments(block)["1"]["plan"]["assignments"]
+        if a["household_id"] == row["id"]
+    )
+    visit = {
+        "household_id": row["id"],
+        "enumerator": who,
+        "visited_at": "2026-11-10T10:00:00+00:00",
+        "answers": {"reached": True},
+    }
+    from connect_labs.microplans.followup import fieldwork_monitor
+
+    fw = fieldwork_monitor.fieldwork(
+        block["key"],
+        service.batches(block),
+        service.assignments(block),
+        [visit],
+        [],
+        [],
+        {},
+        full_plan=service.full_plan(block),
+    )
+    mine = [a for a in service.assignments(block)["1"]["plan"]["assignments"] if a["enumerator"] == who]
+    assert next(e for e in fw["enumerators"] if e["enumerator"] == who)["assigned"] == len(mine)
+
+
 def test_a_late_unlock_reads_as_late_against_the_plan(monkeypatch):
     da, plan = _confirmed(monkeypatch)
     actions.run(da, plan, "unlock_batch", at=datetime(2026, 11, 12, 9, tzinfo=timezone.utc))
