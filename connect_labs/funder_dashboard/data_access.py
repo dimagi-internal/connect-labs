@@ -128,6 +128,11 @@ class FunderDashboardDataAccess:
     def _fetch_paginated(self, opportunity_id: int, endpoint: str) -> list[dict]:
         """Fetch a paginated v2 export endpoint and return all rows.
 
+        Raises ExportAPIError when Connect does not give the data, so the page can say what
+        is missing instead of counting it as zero. A 404 is logged as a warning: funds are
+        public, so a viewer often lacks access to some of a fund's opportunities, and Connect
+        answers 404 for those.
+
         Note: this materializes all pages into memory. For very large opportunities,
         consider iterating pages directly to avoid peak memory spikes.
         """
@@ -142,8 +147,9 @@ class FunderDashboardDataAccess:
             ) as client:
                 return client.fetch_all(endpoint)
         except ExportAPIError as e:
-            logger.log(export_failure_level(e), f"[FunderDashboard] Export API error for {endpoint}: {e}")
-            return []
+            level = logging.WARNING if e.status_code == 404 else export_failure_level(e)
+            logger.log(level, f"[FunderDashboard] Export API error for {endpoint}: {e}")
+            raise
 
     def fetch_completed_works(self, opportunity_id: int) -> list[dict]:
         """Fetch completed_works from Connect API."""

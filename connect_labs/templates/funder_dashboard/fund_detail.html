@@ -143,6 +143,13 @@
         <!-- Recent Activity Banner (hidden until data loads) -->
         <div id="recent-activity" class="hidden"></div>
 
+        <!-- Opportunities with missing data (hidden unless there are any) -->
+        <div id="charts-unavailable" role="status"
+             class="hidden bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-xl p-4 mb-6">
+            <p class="font-medium">The figures on this page are missing data from some opportunities:</p>
+            <ul id="charts-unavailable-list" class="list-disc pl-5 mt-1"></ul>
+        </div>
+
         <!-- Impact Headline (hidden until data loads) -->
         <div id="impact-headline" class="hidden"></div>
 
@@ -278,6 +285,7 @@
         // Store loaded data globally for filter bus and AI report
         var _allVisits = [];
         var _allPayments = [];
+        var _unavailable = [];
         var _filterBus = null;
 
         // Safety check: confirm before loading very large funds (100+ opps)
@@ -365,6 +373,19 @@
                 document.getElementById('filter-status').textContent = '';
                 document.getElementById('clear-filters-btn').classList.add('hidden');
             }
+        }
+
+        /** Name the opportunities whose data is missing, so a partial total never reads as a full one. */
+        function showUnavailable(items) {
+            _unavailable = items;
+            var list = document.getElementById('charts-unavailable-list');
+            list.textContent = '';
+            items.forEach(function(item) {
+                var li = document.createElement('li');
+                li.textContent = item.opp_name + ': ' + item.reason;
+                list.appendChild(li);
+            });
+            document.getElementById('charts-unavailable').classList.toggle('hidden', items.length === 0);
         }
 
         /** Initialize filter controls with pill toggle buttons. */
@@ -483,6 +504,11 @@
                 }
                 prompt += '- Families/beneficiaries reached: ' + summary.families_reached.toLocaleString() + '\n';
                 prompt += '- Countries: ' + summary.countries.join(', ') + '\n';
+                if (_unavailable.length > 0) {
+                    prompt += '\nThe metrics are missing some or all data from these opportunities. ' +
+                        'Say so in the report, and do not describe them as having no activity:\n';
+                    _unavailable.forEach(function(item) { prompt += '- ' + item.opp_name + '\n'; });
+                }
                 prompt += '\nGrantee performance:\n';
                 for (var g = 0; g < summary.opportunity_summaries.length; g++) {
                     var opp = summary.opportunity_summaries[g];
@@ -592,6 +618,8 @@
                 // View sends flat arrays with opp metadata on each row
                 var visits = (data.data && data.data.visits) || [];
                 var payments = (data.data && data.data.payments) || [];
+
+                showUnavailable((data.data && data.data.unavailable) || []);
 
                 // Render all charts
                 renderAll(visits, payments);

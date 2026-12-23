@@ -1483,7 +1483,7 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
 
                 refusal = page_edit_refusal(self.request, definition)
                 if refusal:
-                    # Edit mode is the editor (render code, AI chat, save): refused outright
+                    # Edit mode is the editor (render code, save): refused outright
                     # for someone the save would refuse, not drawn and then failed on save.
                     context["error"] = refusal
                     context["edit_refused"] = True

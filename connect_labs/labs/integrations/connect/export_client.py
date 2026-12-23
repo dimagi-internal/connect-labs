@@ -145,7 +145,14 @@ def _status_error_message(status_code: int, url: str) -> str:
 
 
 class ExportAPIError(Exception):
-    """Raised when the export API returns an error or pagination fails."""
+    """Raised when the export API returns an error or pagination fails.
+
+    ``status_code`` is the HTTP status Connect answered with, or None when it gave none.
+    """
+
+    def __init__(self, *args, status_code: int | None = None):
+        super().__init__(*args)
+        self.status_code = status_code
 
 
 class OpportunityNotServedError(ExportAPIError):
@@ -309,7 +316,8 @@ class ExportAPIClient:
                 self.bytes_received += response.num_bytes_downloaded or len(response.content)
                 response.raise_for_status()
             except httpx.HTTPStatusError as e:
-                raise ExportAPIError(_status_error_message(e.response.status_code, url)) from e
+                status_code = e.response.status_code
+                raise ExportAPIError(_status_error_message(status_code, url), status_code=status_code) from e
             except httpx.HTTPError as e:
                 raise ExportAPIError(f"Export API request failed for {url}: {e}") from e
 
