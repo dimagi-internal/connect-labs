@@ -361,11 +361,13 @@ def _match_again(round_, followups) -> dict:
     stats = {"moved": 0, "not_linked": 0}
     for f in followups:
         response, state, basis = applicants.match(f.org_name, _emails(f.email), links.get(f.form_key))
-        if (response and response.pk) == f.response_id and basis == f.match_basis:
+        same = (response and response.pk) == f.response_id
+        if same and basis == f.match_basis:
             continue
         f.response, f.match_state, f.match_basis = response, state, basis
         f.save(update_fields=["response", "match_state", "match_basis"])
-        stats["moved" if response else "not_linked"] += 1
+        if not same:
+            stats["moved" if response else "not_linked"] += 1
     return stats
 
 
