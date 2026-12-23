@@ -36,9 +36,10 @@ def hq_login_required(view):
                 # Signed in with CommCare, and the token is gone and cannot be refreshed.
                 logout(request)
                 return redirect(f"/commcare/login/?next={here}")
-            # A Connect person who has not connected CommCare yet: the existing connection flow.
-            request.session["commcare_oauth_next"] = request.get_full_path()
-            return redirect("/labs/commcare/initiate/")
+            # A Connect person with no CommCare connection. Say so and let them choose: being sent straight to
+            # CommCare looks like a fault, most of all to someone who has just disconnected.
+            back_to = request.get_full_path() if request.method in ("GET", "HEAD") else "/commcare/"
+            return render(request, "hqdata/connect_first.html", {"present_mode": False, "next": back_to}, status=403)
         request.hq_token = token
         sync_identity(user, token)
         try:

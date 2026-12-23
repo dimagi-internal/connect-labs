@@ -16,7 +16,7 @@
       <form method="post" class="mt-4">{% csrf_token %}
         <button class="cursor-pointer rounded bg-red-700 px-3 py-2 font-semibold text-white">Disconnect CommCare</button>
       </form>
-      <p class="mt-2 text-gray-700">Cancels the sign-in at CommCare and deletes labs' copy.{% if present_mode %} It also signs you out.{% endif %} Opening a CommCare project here will ask you to connect again.</p>
+      <p class="mt-2 text-gray-700">Cancels the sign-in at CommCare and deletes labs' copy.{% if present_mode %} It also signs you out.{% endif %} CommCare projects here stay closed to you until you connect again.</p>
     {% else %}
       <p><strong>Not connected.</strong> Labs holds no CommCare sign-in for you.</p>
       <p class="mt-2 text-gray-700">Opening <a class="underline" href="{% url 'hq:home' %}">CommCare projects</a> asks you to connect.</p>
