@@ -675,6 +675,50 @@ def microplans_followup_issue_batch(user, *, program_id, plan_id, at=None):
     }
 
 
+@register(
+    name="microplans_followup_rewind",
+    description=(
+        "Put a SIMULATED recurring follow-up study back to how it stood at `to`, keeping its households, so a "
+        "simulation can be replayed from that step (labs-only synthetic programmes only). Batches issued after "
+        "`to` are unissued; later work plans, back-check draws and the close of fieldwork are undone; simulated "
+        "visits finished after it are deleted. Saved runs of the monitor workflow are frozen and stay as they "
+        "are. Then step forward again with microplans_followup_action (`at`) and "
+        "microplans_followup_simulate_visits. Do not regenerate the plan for this: the building data changes, "
+        "so the same seed can draw different households. Refused when the study reads a Connect opportunity or "
+        "has a real visit. Returns the counts before and after."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "to": {
+                "type": "string",
+                "description": "Simulated moment, YYYY-MM-DD (the end of that day) or ISO date-time",
+            },
+        },
+        "required": ["program_id", "plan_id", "to"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_rewind(user, *, program_id, plan_id, to):
+    from connect_labs.microplans.followup import service
+
+    when = _simulated_at(program_id, to, name="to")
+    if when is None:
+        raise MCPToolError("INVALID_SCHEMA", "Give `to`: the simulated moment to go back to.")
+    plan, _block = _recurring_plan(user, program_id, plan_id)
+    da = _data_access(user, program_id)
+    try:
+        result = service.rewind(da, plan, when)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    finally:
+        da.close()
+    return {"plan_id": int(plan_id), **result}
+
+
 def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
     from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import service

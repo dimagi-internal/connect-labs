@@ -734,3 +734,81 @@ def test_simulated_dates_are_for_synthetic_programmes_only(recurring_tools, monk
     monkeypatch.setattr(lrb, "is_labs_only_program_id", lambda pid: False)
     refused = _call(user, "microplans_followup_issue_batch", args)
     assert refused.get("isError")
+
+
+# --- replaying a simulation ----------------------------------------------------------------------
+
+
+def _replayable(monkeypatch):
+    dates = {"drawn_at": "2026-10-26T00:00:00+00:00", "hold_first_batch": True}
+    return _recurring_plan(monkeypatch, simulated_dates=dates)
+
+
+@pytest.mark.django_db
+def test_a_simulated_study_rewinds_to_a_day_and_replays_the_same(recurring_tools, monkeypatch):
+    from connect_labs.microplans.models import FollowupVisit
+
+    da, plan = _replayable(monkeypatch)
+    user, args = recurring_tools["user"], {"program_id": 10242, "plan_id": plan.id}
+    key = [dict(r) for r in plan.data["followup"]["key"]]
+
+    def act(action, at):
+        body = _call(user, "microplans_followup_action", {**args, "action": action, "at": at, "run": True})
+        assert not body.get("isError"), body
+
+    def simulate(until):
+        sim = {**args, "seed": 3, "start_date": "2026-11-10", "until": until}
+        _call(user, "microplans_followup_simulate_visits", sim)
+
+    def play():
+        act("issue_batch", "2026-11-09")
+        act("assign", "2026-11-09")
+        simulate("2026-11-16")
+        act("draw_backchecks", "2026-11-16")
+        act("assign_backchecks", "2026-11-16")
+        act("issue_batch", "2026-11-16")
+        act("assign", "2026-11-16")
+        simulate("2026-12-05")
+        act("close_fieldwork", "2026-12-05")
+        block = da.plans[plan.id].data["followup"]
+        visits = FollowupVisit.objects.filter(plan_id=plan.id).order_by("household_id")
+        return (
+            [b["issued_at"] for b in block["recurring"]["batches"]],
+            block["backcheck_key"],
+            [(v.household_id, v.enumerator, v.visited_at, v.answers) for v in visits],
+        )
+
+    first = play()
+    assert first[1] and any(h.startswith("BC-") for h, *_ in first[2])
+    body = _call(user, "microplans_followup_rewind", {**args, "to": "2026-11-08"})["structuredContent"]
+    assert body["before"]["issued_batches"] == 2 and body["before"]["closed_at"]
+    assert body["after"] == {"issued_batches": 0, "assigned_batches": 0, "backchecks": 0, "closed_at": None}
+    assert not FollowupVisit.objects.filter(plan_id=plan.id).exists()
+    assert da.plans[plan.id].data["followup"]["key"] == key  # the same households
+    assert play() == first
+
+    # Part way: week one's work stays, everything after it goes.
+    body = _call(user, "microplans_followup_rewind", {**args, "to": "2026-11-14"})["structuredContent"]
+    assert body["after"]["issued_batches"] == body["after"]["assigned_batches"] == 1
+    kept = FollowupVisit.objects.filter(plan_id=plan.id)
+    assert kept.exists() and all(v.visited_at.date().isoformat() <= "2026-11-14" for v in kept)
+
+
+@pytest.mark.django_db
+def test_a_study_with_real_fieldwork_is_never_rewound(recurring_tools, monkeypatch):
+    from connect_labs.labs.synthetic import local_records_backend as lrb
+    from connect_labs.microplans.models import FollowupVisit
+
+    da, plan = _replayable(monkeypatch)
+    user, args = recurring_tools["user"], {"program_id": 10242, "plan_id": plan.id, "to": "2026-11-08"}
+    assert _call(user, "microplans_followup_rewind", {**args, "to": "2026-10-01"})["isError"]  # before the draw
+    visit = FollowupVisit.objects.create(
+        program_id=10242, plan_id=plan.id, household_id="HH-0001", visited_at="2026-11-20T09:00:00+00:00"
+    )
+    assert _call(user, "microplans_followup_rewind", args)["isError"]
+    visit.delete()
+    da.plans[plan.id].data["followup"]["connect"] = {"survey_opportunity_id": 2586}
+    assert _call(user, "microplans_followup_rewind", args)["isError"]
+    da.plans[plan.id].data["followup"]["connect"] = {}
+    monkeypatch.setattr(lrb, "is_labs_only_program_id", lambda pid: False)
+    assert _call(user, "microplans_followup_rewind", args)["isError"]

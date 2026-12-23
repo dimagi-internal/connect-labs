@@ -496,6 +496,59 @@ def close_fieldwork(da, plan, at: datetime | None = None) -> dict:
     return {"closed_at": block["recurring"]["closed_at"]}
 
 
+def rewind(da, plan, to: datetime) -> dict:
+    """Put a SIMULATED recurring study back to how it stood at ``to``, keeping its households.
+
+    Batches issued later are unissued; later work plans, back-check draws and the close are undone;
+    simulated visits finished later are deleted. A same-seed regenerate is not a substitute: the
+    building data behind the area samples changes, so it can draw different households.
+
+    Refused for a study whose Connect opportunity is set (its visits are real), and for a moment
+    before a quarter of its households was drawn."""
+    from connect_labs.microplans.models import FollowupVisit
+
+    block = recurring_block(plan)
+    if any(connect_config(block).values()):
+        raise FollowupFieldworkError("This study reads a Connect opportunity; only a simulated one can be rewound.")
+    late = [q for q in block["recurring"].get("quarters") or [] if not at_or_before(q.get("drawn_at"), to)]
+    if late:
+        raise FollowupFieldworkError(
+            f"Quarter {late[0].get('quarter')}'s households were drawn after {to.isoformat()}; pick a later moment."
+        )
+    if FollowupVisit.objects.filter(plan_id=int(plan.id), synthetic=False).exists():
+        raise FollowupFieldworkError("This study has real visits; only a simulated one can be rewound.")
+    before = {
+        "issued_batches": len(issued_batches(block)),
+        "assigned_batches": len(assignments(block)),
+        "backchecks": len(backcheck_rows(block)),
+        "closed_at": block["recurring"].get("closed_at"),
+    }
+    block = block_as_of(block, to)
+    block.pop("as_of", None)
+    recurring = block["recurring"]
+    for name in ("assignments", "backcheck_assignments"):
+        recurring[name] = {
+            k: v for k, v in (recurring.get(name) or {}).items() if at_or_before(v.get("assigned_at"), to)
+        }
+    if not at_or_before(recurring.get("closed_at"), to):
+        recurring.pop("closed_at", None)
+    recurring["next_backcheck"] = len(backcheck_rows(block)) + 1
+    with transaction.atomic():
+        deleted, _ = FollowupVisit.objects.filter(plan_id=int(plan.id), synthetic=True, visited_at__gt=to).delete()
+        _save_followup(da, plan, block)
+    return {
+        "rewound_to": to.isoformat(),
+        "before": before,
+        "after": {
+            "issued_batches": len(issued_batches(block)),
+            "assigned_batches": len(assignments(block)),
+            "backchecks": len(backcheck_rows(block)),
+            "closed_at": recurring.get("closed_at"),
+        },
+        "visits_deleted": deleted,
+    }
+
+
 def _save_followup(da, plan, block: dict):
     """Write the follow-up block back, with the plan's work areas = every issued household."""
     return da.update_followup(
