@@ -440,3 +440,150 @@ test('an enumerator with work but no visits yet still has a row', () => {
   assert.ok(t.includes('zainab'));
   assert.ok(t.includes('24 Nov (Tue)'));
 });
+
+// The same study under one confirmed plan of two weeks, the first unlocked.
+function planned(over) {
+  const m = JSON.parse(JSON.stringify(MONITOR));
+  const week = {
+    enumerator_days: 19,
+    enumerator_days_available: 24,
+    flagged_days: 1,
+  };
+  m.fieldwork.plan = Object.assign(
+    {
+      confirmed_at: '2026-11-20T09:00:00+00:00',
+      enumerators: ['ada', 'bo'],
+      households: 188,
+      completed: 38,
+      attempted: 42,
+      first_day: '2026-11-23',
+      last_day: '2026-12-05',
+      next: 2,
+      weeks: [
+        Object.assign({}, week, {
+          number: 1,
+          unlocks: '2026-11-22',
+          unlocked_at: '2026-11-22T08:00:00+00:00',
+          first_day: '2026-11-23',
+          last_day: '2026-11-28',
+          households: 94,
+          attempted: 42,
+          completed: 38,
+        }),
+        Object.assign({}, week, {
+          number: 2,
+          unlocks: '2026-11-29',
+          unlocked_at: null,
+          first_day: '2026-11-30',
+          last_day: '2026-12-05',
+          households: 94,
+          attempted: 0,
+          completed: 0,
+        }),
+      ],
+    },
+    over,
+  );
+  m.fieldwork.map.points.push(
+    Object.assign({}, m.fieldwork.map.points[0], {
+      id: 'HH-0099',
+      status: 'locked',
+      planned: '2026-11-30',
+    }),
+  );
+  return m;
+}
+
+// A live run that has already read ``monitor``, with ``preview`` open.
+function drawLive(monitor, preview) {
+  const M = load([]);
+  M.React.useState = (init) => {
+    const v = typeof init === 'function' ? init() : init;
+    if (v && typeof v === 'object' && 'loading' in v)
+      return [{ loading: false, data: monitor, error: null, n: 0 }, () => {}];
+    if (v && typeof v === 'object' && 'busy' in v)
+      return [
+        { busy: false, preview: preview || null, result: null, error: null },
+        () => {},
+      ];
+    return [v, () => {}];
+  };
+  return M.WorkflowUI({
+    definition: { config: {} },
+    instance: { program_id: 10242 },
+    scope: {},
+    view: { isCompleted: false, state: { plan_id: 14001 } },
+  });
+}
+
+function find(node, test, out = []) {
+  if (Array.isArray(node)) node.forEach((n) => find(n, test, out));
+  else if (node && typeof node === 'object') {
+    if (test(node)) out.push(node);
+    find(node.props && node.props.children, test, out);
+  }
+  return out;
+}
+
+test('a planned study shows each week against the whole plan', () => {
+  const t = text(drawSaved(planned()));
+  assert.ok(t.includes('38 of 188 interviewed'));
+  assert.ok(t.includes('Unlocked 22 Nov'));
+  assert.ok(t.includes('Due 29 Nov'));
+  assert.ok(t.includes('19 of 24'));
+  assert.ok(t.includes('Not unlocked yet'));
+  // A study with no confirmed plan has neither the table nor the extra map entry.
+  const old = text(drawSaved(MONITOR));
+  assert.ok(!old.includes('interviewedOne plan'));
+  assert.ok(!old.includes('Not unlocked yet'));
+});
+
+test('the actions follow where the study is: plan, unlock the next week, or the older way', () => {
+  const live = text(drawLive(planned()));
+  assert.ok(live.includes('Unlock week 2'));
+  assert.ok(!live.includes('Issue the next batch'));
+  const all = text(drawLive(planned({ next: null })));
+  assert.ok(!all.includes('Unlock week'));
+  const older = text(drawLive(MONITOR_ISSUED));
+  assert.ok(older.includes('Issue the next batch'));
+  assert.ok(!older.includes('Make the full plan'));
+  const fresh = JSON.parse(JSON.stringify(MONITOR));
+  fresh.fieldwork.first_issue = null;
+  assert.ok(text(drawLive(fresh)).includes('Make the full plan'));
+});
+
+const MONITOR_ISSUED = JSON.parse(JSON.stringify(MONITOR));
+MONITOR_ISSUED.fieldwork.first_issue = '2026-11-22';
+
+test('a plan that does not fit, or was changed since its check, cannot be confirmed', () => {
+  const preview = {
+    action: 'confirm_plan',
+    label: 'Confirm the full plan',
+    summary: 'It does not fit: Week 1: ada needs 7 field days.',
+    fits: false,
+    period: 'week',
+    start: '2026-11-22',
+    enumerators: ['ada'],
+    weeks: [
+      {
+        batch: 1,
+        label: 'Week 1',
+        unlocks: '2026-11-22',
+        first_day: '2026-11-23',
+        last_day: '2026-11-30',
+        households: 40,
+        flagged_days: 0,
+        days_available: 6,
+        enumerators: [{ enumerator: 'ada', days: 7 }],
+      },
+    ],
+  };
+  const confirm = (p) =>
+    find(
+      drawLive(MONITOR, p),
+      (n) => n.type === 'button' && text(n) === 'Confirm the full plan',
+    )[0].props.disabled;
+  assert.strictEqual(confirm(preview), true);
+  assert.strictEqual(confirm({ ...preview, fits: true }), false);
+  assert.strictEqual(confirm({ ...preview, fits: true, edited: true }), true);
+});

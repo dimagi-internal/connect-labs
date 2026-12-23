@@ -94,8 +94,10 @@ def _require_source_access(user, opportunity_id: int) -> None:
             },
             "recurring": {
                 "type": ["object", "null"],
-                "description": "Run the study as continuous monitoring: a quarterly frame issued as monthly "
-                "batches (batch 1 is issued at once; microplans_followup_issue_batch issues the next). Keys "
+                "description": "Run the study as continuous monitoring: a quarterly frame split into monthly "
+                "batches. Nothing is issued by the draw: plan the whole quarter, then unlock a batch at a time "
+                "(microplans_followup_action confirm_plan, unlock_batch). plan_first: false issues batch 1 at "
+                "once instead (microplans_followup_issue_batch issues the next). Other keys "
                 "(defaults): batches (3), treated_n (105), not_treated_n (60), target_clusters (32) and "
                 "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10), enumerators (6) and "
                 "backcheckers (2) the work plan deals households to, cadence ('month'; 'week' for a short first "
@@ -132,8 +134,8 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "description": (
                     "Labs-only synthetic programmes, recurring studies: date a simulation. drawn_at = when "
                     "the quarter is drawn, first_batch_issued_at = when batch 1 is issued (YYYY-MM-DD or ISO). "
-                    "hold_first_batch: true leaves batch 1 unissued, so a simulation issues it itself at its "
-                    "own frame (microplans_followup_issue_batch `at`) and earlier frames show none issued."
+                    "hold_first_batch: true leaves batch 1 unissued, so the whole study is planned first and then "
+                    "unlocked a batch at a time (microplans_followup_action confirm_plan, unlock_batch)."
                 ),
                 "properties": {
                     "drawn_at": {"type": "string"},
@@ -204,7 +206,12 @@ def microplans_followup_create(
     if frame_config:
         block["frame_config"] = dict(frame_config)
     if recurring is not None:
-        block["recurring"] = {"config": rec.recurring_config(recurring), "draw_quarter": 1}
+        # Planned whole, then unlocked a batch at a time, unless the first batch's issue is dated here.
+        plan_first = not (simulated_dates or {}).get("first_batch_issued_at")
+        block["recurring"] = {
+            "config": rec.recurring_config({"plan_first": plan_first, **recurring}),
+            "draw_quarter": 1,
+        }
         if simulated_dates:
             dates = {
                 k: _simulated_at(program_id, simulated_dates.get(k), name=f"simulated_dates.{k}")
@@ -616,9 +623,10 @@ def microplans_followup_batch(user, *, program_id, plan_id, batch=None, include_
         chosen = service.find_batch(block, batch)
     except service.FollowupFieldworkError as e:
         raise MCPToolError("NOT_FOUND", str(e))
-    if not chosen.get("issued_at"):
+    if not service.is_planned(block, chosen):
         raise MCPToolError(
-            "FAILED_PRECONDITION", f"Batch {chosen['number']} is not issued yet: microplans_followup_issue_batch."
+            "FAILED_PRECONDITION",
+            f"Batch {chosen['number']} is not planned or issued yet: microplans_followup_action confirm_plan.",
         )
     return _batch_payload(program_id, plan, block, chosen, include_csv)
 
@@ -626,10 +634,12 @@ def microplans_followup_batch(user, *, program_id, plan_id, batch=None, include_
 @register(
     name="microplans_followup_issue_batch",
     description=(
-        "Issue the next monthly batch of a recurring follow-up study. When the quarter's batches are all "
+        "Issue the next monthly batch of a recurring follow-up study that has no confirmed plan (with one, use "
+        "microplans_followup_action unlock_batch: this refuses a planned batch). When the quarter's batches are all "
         "issued, draws the next quarter instead (a fresh frame without the list households surveyed in the "
         "last exclude_quarters quarters; ids carry on) on the worker and issues its first batch: then returns "
-        "{task_id} to poll with microplans_followup_status. Otherwise returns the issued batch (as "
+        "{task_id} to poll with microplans_followup_status (a study planned whole draws it with nothing issued: "
+        "confirm its plan next). Otherwise returns the issued batch (as "
         "microplans_followup_batch, without CSV text). `at` (labs-only synthetic programmes only) dates the "
         "issue at a simulated moment instead of now."
     ),
@@ -879,8 +889,16 @@ def microplans_followup_set_connect(
     name="microplans_followup_action",
     description=(
         "Run one of a recurring follow-up study's fieldwork actions, the same ones the monitor workflow's "
-        "buttons run: issue_batch (the next batch's households become work areas; with `batch` = an "
-        "already-issued batch it issues nothing and re-sends that batch's work areas Connect lacks, e.g. "
+        "buttons run: confirm_plan (plan EVERY batch at once before fieldwork: deal each batch's households to "
+        "`enumerators`, give every one a day, the first batch unlocking on `start` and the others a week or month "
+        "apart; the preview says whether it fits the field days (fits, problems, enumerators_needed) and run "
+        "refuses one that does not; run then sends every household to Connect as a work area assigned to nobody, "
+        "its group naming the planned day, e.g. 'Week 1, Tue 10 Nov, Dalori'; run again to re-plan what is not "
+        "unlocked yet), unlock_batch (the next week or month of the confirmed plan: assigns that batch's work "
+        "areas to the enumerators the plan names, which is what shows them in the app; re-plans nothing; with "
+        "`batch` = an unlocked one it sends the assignment again), and the older one-batch-at-a-time pair for "
+        "studies without a confirmed plan: issue_batch (the next batch's households become work areas; with "
+        "`batch` = an already-issued batch it issues nothing and re-sends that batch's work areas Connect lacks, e.g. "
         "after a refusal or a simulation), assign (deal the latest "
         "or given `batch`'s households to `enumerators` by proximity, cut each one's route into days of at "
         "most 6, ending a day at a big gap between households where that saves a flagged day, and flag days "
@@ -914,7 +932,20 @@ def microplans_followup_set_connect(
             "plan_id": {"type": "integer"},
             "action": {
                 "type": "string",
-                "enum": ["issue_batch", "assign", "draw_backchecks", "assign_backchecks", "close_fieldwork"],
+                "enum": [
+                    "confirm_plan",
+                    "unlock_batch",
+                    "issue_batch",
+                    "assign",
+                    "draw_backchecks",
+                    "assign_backchecks",
+                    "close_fieldwork",
+                ],
+            },
+            "start": {
+                "type": ["string", "null"],
+                "description": "confirm_plan: the day the first batch is unlocked, YYYY-MM-DD (default today, or "
+                "`at`). Field days start the next day; Sundays are skipped.",
             },
             "batch": {"type": ["integer", "null"]},
             "draw": {"type": ["integer", "null"]},
@@ -952,6 +983,7 @@ def microplans_followup_action(
     enumerators=None,
     backcheckers=None,
     access_ids=None,
+    start=None,
     run=False,
     at=None,
 ):
@@ -964,6 +996,7 @@ def microplans_followup_action(
         "enumerators": enumerators,
         "backcheckers": backcheckers,
         "access_ids": access_ids,
+        "start": start,
     }
     loader = _visits_loader(user, program_id)
     when = _simulated_at(program_id, at)

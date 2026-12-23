@@ -164,37 +164,56 @@ def day_measures(points: list[tuple[float, float]], interviews: int, thresholds:
     }
 
 
-def cut_days(ordered: list[dict], thresholds: dict | None = None) -> list[list[dict]]:
+def cut_days(ordered: list[dict], thresholds: dict | None = None, max_days: int | None = None) -> list[list[dict]]:
     """``ordered`` (a tour) cut into days of at most ``interviews_per_day``, keeping its order.
 
     Of every way to cut it, the one with the lowest ``days + EXTRA_DAYS_PER_FLAG * flagged days``, and
-    among those the shortest total walk. With no flagged day possible that is the fewest days."""
+    among those the shortest total walk. With no flagged day possible that is the fewest days.
+
+    ``max_days`` keeps it to the field days there are, even at the price of a flagged day. When the
+    households cannot fit in that many days at all, it is ignored: the caller sees too many days."""
     t = {**THRESHOLDS, **(thresholds or {})}
     cap = max(1, int(t["interviews_per_day"]))
     pts = [_pt(r) for r in ordered]
-    # best[j] = (cost, km, where the last day starts) for the first j households.
-    best: list[tuple[float, float, int]] = [(0.0, 0.0, 0)]
-    for j in range(1, len(ordered) + 1):
-        options = []
+    n = len(ordered)
+    spans = {}
+    for j in range(1, n + 1):
         for i in range(max(0, j - cap), j):
             m = day_measures(pts[i:j], j - i, t)
-            cost = best[i][0] + 1 + (EXTRA_DAYS_PER_FLAG if m["status"] == "flag" else 0)
-            options.append((cost, round(best[i][1] + m["route_km"], 6), i))
-        best.append(min(options))
-    out, j = [], len(ordered)
+            spans[i, j] = (1 + (EXTRA_DAYS_PER_FLAG if m["status"] == "flag" else 0), m["route_km"])
+    limit = n if max_days is None or int(max_days) * cap < n else min(n, int(max_days))
+    # best[d][j] = (cost, km, where the last day starts) for the first j households in exactly d days.
+    best: list[dict[int, tuple[float, float, int]]] = [{0: (0.0, 0.0, 0)}]
+    for d in range(1, limit + 1):
+        row = {}
+        for (i, j), (cost, km) in spans.items():
+            before = best[d - 1].get(i)
+            if before is None:
+                continue
+            option = (before[0] + cost, round(before[1] + km, 6), i)
+            if j not in row or option < row[j]:
+                row[j] = option
+        best.append(row)
+    if not n:
+        return []
+    d = min((d for d in range(1, limit + 1) if n in best[d]), key=lambda d: best[d][n][:2])
+    out, j = [], n
     while j:
-        i = best[j][2]
+        i = best[d][j][2]
         out.append(ordered[i:j])
-        j = i
+        j, d = i, d - 1
     return out[::-1]
 
 
-def plan_batch(rows: list[dict], enumerators: list[str], *, thresholds: dict | None = None) -> dict:
+def plan_batch(
+    rows: list[dict], enumerators: list[str], *, thresholds: dict | None = None, max_days: int | None = None
+) -> dict:
     """Assign ``rows`` (``id, lat, lon``) to ``enumerators`` and cut each one's route into days.
 
     Returns ``{assignments: [{household_id, enumerator, day, order}], days: [{enumerator, day,
     households, route_km, max_hop_km, hours, flags, status, path}], enumerators: [{enumerator,
-    households, days, route_km}], thresholds}``. ``day`` is 1-based within the batch."""
+    households, days, route_km}], thresholds}``. ``day`` is 1-based within the batch. ``max_days`` is
+    the field days each enumerator has for it (``cut_days``)."""
     t = {**THRESHOLDS, **(thresholds or {})}
     names = [str(e) for e in enumerators if str(e)] or ["enumerator-1"]
     groups = territories(rows, len(names))
@@ -202,7 +221,7 @@ def plan_batch(rows: list[dict], enumerators: list[str], *, thresholds: dict | N
     for name, members in zip(names, groups):
         ordered = tour(members)
         total_km, n_days = 0.0, 0
-        for day, chunk in enumerate(cut_days(ordered, t), start=1):
+        for day, chunk in enumerate(cut_days(ordered, t, max_days), start=1):
             n_days = day
             pts = [_pt(r) for r in chunk]
             m = day_measures(pts, len(chunk), t)

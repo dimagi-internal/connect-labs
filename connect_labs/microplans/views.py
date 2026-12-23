@@ -2108,7 +2108,7 @@ class ProgramFollowupBatchDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
             block = service.recurring_block(plan)
             if kind == "batch":
                 batch = service.find_batch(block, int(number))
-                if not batch.get("issued_at"):
+                if not service.is_planned(block, batch):
                     raise service.FollowupFieldworkError(f"Batch {number} is not issued yet.")
                 rows = service.batch_key_rows(block, batch)
             else:
@@ -2218,7 +2218,7 @@ class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
 class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
     do and changes nothing; ``run`` does it, in Connect as the viewer when the study's opportunity is
-    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?}``.
+    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?, "start"?}``.
     The monitor workflow's buttons call these through the sandbox, which asks the person before a
     ``run``."""
 

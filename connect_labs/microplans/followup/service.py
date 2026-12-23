@@ -93,6 +93,9 @@ def block_as_of(block: dict, as_of: datetime | None) -> dict:
         recurring["backcheck_draws"] = [
             d for d in recurring.get("backcheck_draws") or [] if at_or_before(d.get("drawn_at"), as_of)
         ]
+        # The whole-study plan did not exist before it was confirmed.
+        if not at_or_before((recurring.get("full_plan") or {}).get("confirmed_at"), as_of):
+            recurring.pop("full_plan", None)
         out["recurring"] = recurring
     return out
 
@@ -271,6 +274,60 @@ def issued_key_rows(block: dict) -> list[dict]:
     return out
 
 
+def full_plan(block: dict) -> dict | None:
+    """The confirmed plan of every batch (``confirm_full_plan``), or None on a study without one."""
+    return (block.get("recurring") or {}).get("full_plan") or None
+
+
+def planned_entries(block: dict) -> dict:
+    """``{"<batch number>": {batch, starts_at, days_available, enumerators, plan}}`` of the confirmed plan."""
+    return dict((full_plan(block) or {}).get("batches") or {})
+
+
+def connect_key_rows(block: dict) -> list[dict]:
+    """The households that are work areas in Connect: every issued batch, and every batch of a
+    confirmed plan (all sent at once; an enumerator sees one only when it is assigned)."""
+    planned = planned_entries(block)
+    if not is_recurring(block) or not planned:
+        return issued_key_rows(block)
+    out = []
+    for b in batches(block):
+        if is_planned(block, b):
+            out += batch_key_rows(block, b)
+    return visit_labels(block, out)
+
+
+def is_planned(block: dict, batch: dict) -> bool:
+    """Whether ``batch``'s households may be handed over: issued, or in the confirmed plan (Connect
+    holds them all from the start)."""
+    return bool(batch.get("issued_at")) or str(int(batch["number"])) in planned_entries(block)
+
+
+def visit_labels(block: dict, rows: list[dict]) -> list[dict]:
+    """``rows`` with the day the confirmed plan gives each (``visit_label``: "Week 1, Tue 10 Nov").
+    Rows of batches outside a confirmed plan come back as they are."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    labels = {}
+    word = period_word(block).capitalize()
+    for number, entry in planned_entries(block).items():
+        for a in entry["plan"]["assignments"]:
+            day = rec._field_date(entry["starts_at"], int(a["day"]))
+            labels[a["household_id"]] = f"{word} {number}, {day:%a} {day.day} {day:%b}"
+    return [{**r, "visit_label": labels[r["id"]]} if r["id"] in labels else r for r in rows]
+
+
+def _labelled(plan, rows: list[dict]) -> list[dict]:
+    return visit_labels((plan.data or {}).get("followup") or {}, rows)
+
+
+def period_word(block: dict) -> str:
+    """What one batch is called to a person: "week" or "month"."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    return rec.recurring_config((block.get("recurring") or {}).get("config"))["cadence"]
+
+
 def issued_firm_rows(block: dict) -> list[dict]:
     """The households a field team has been given so far: every issued batch, id and point only."""
     from connect_labs.microplans.followup import recurring as rec
@@ -311,7 +368,7 @@ def connect_csv(plan, rows: list[dict]) -> tuple[str, list[str]]:
     from connect_labs.microplans.core.workarea import CSV_HEADERS, to_csv_rows
 
     lga, state = plan_lib.derive_lga_state(plan.data or {})
-    csv_rows = to_csv_rows(plan_lib.to_workarea_payloads(work_areas_for(rows), lga=lga, state=state))
+    csv_rows = to_csv_rows(plan_lib.to_workarea_payloads(work_areas_for(_labelled(plan, rows)), lga=lga, state=state))
     missing = [k for k, v in (("LGA", lga), ("State", state)) if not v]
     return _csv_text(CSV_HEADERS.values(), csv_rows), missing
 
@@ -323,7 +380,7 @@ def connect_items(plan, rows: list[dict]) -> tuple[list[dict], list[str]]:
     from connect_labs.microplans.core.workarea import to_api_items
 
     lga, state = plan_lib.derive_lga_state(plan.data or {})
-    items = to_api_items(plan_lib.to_workarea_payloads(work_areas_for(rows), lga=lga, state=state))
+    items = to_api_items(plan_lib.to_workarea_payloads(work_areas_for(_labelled(plan, rows)), lga=lga, state=state))
     missing = [k for k, v in (("LGA", lga), ("State", state)) if not v]
     return items, missing
 
@@ -412,6 +469,7 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         visits["backcheck"],
         result["backchecks"],
         cadence=cfg["cadence"],
+        full_plan=full_plan(block),
     )
     result["cadence"] = cfg["cadence"]
     result["analysis"] = final_analysis(block, visits, result["fieldwork"])
@@ -550,11 +608,11 @@ def rewind(da, plan, to: datetime) -> dict:
 
 
 def _save_followup(da, plan, block: dict):
-    """Write the follow-up block back, with the plan's work areas = every issued household."""
+    """Write the follow-up block back, with the plan's work areas = every household Connect holds."""
     return da.update_followup(
         int(plan.id),
         followup=block,
-        work_areas=work_areas_for(issued_key_rows(block)) if is_recurring(block) else None,
+        work_areas=work_areas_for(connect_key_rows(block)) if is_recurring(block) else None,
         base_revision=(plan.data or {}).get("revision"),
     )
 
@@ -570,6 +628,11 @@ def issue_next_batch(da, plan, at: datetime | None = None) -> dict | None:
     pending = [b for b in all_batches if not b.get("issued_at")]
     if not pending:
         return None
+    if str(int(pending[0]["number"])) in planned_entries(block):
+        raise FollowupFieldworkError(
+            f"The full plan is confirmed: unlock {period_word(block)} {pending[0]['number']} (unlock_batch) "
+            "instead of issuing it."
+        )
     pending[0]["issued_at"] = stamp_iso(at)
     block["recurring"]["batches"] = all_batches
     _save_followup(da, plan, block)
@@ -663,12 +726,174 @@ def plan_assignment(plan, *, batch: int | None = None, enumerators: list[str] | 
         "enumerator", cfg["enumerators"]
     )
     rows = batch_key_rows(block, chosen)
-    made = workplan.plan_batch([{"id": r["id"], "lat": r["lat"], "lon": r["lon"]} for r in rows], names)
-    connect_rows = [
+    made = workplan.plan_batch(
+        [{"id": r["id"], "lat": r["lat"], "lon": r["lon"]} for r in rows],
+        names,
+        max_days=(planned_entries(block).get(str(int(chosen["number"]))) or {}).get("days_available"),
+    )
+    return {
+        "batch": int(chosen["number"]),
+        "enumerators": names,
+        "plan": made,
+        "connect_rows": _connect_rows(made),
+    }
+
+
+def _connect_rows(made: dict) -> list[dict]:
+    return [
         {"work_area": a["household_id"], "username": a["enumerator"], "day": a["day"], "order": a["order"]}
         for a in made["assignments"]
     ]
-    return {"batch": int(chosen["number"]), "enumerators": names, "plan": made, "connect_rows": connect_rows}
+
+
+def make_full_plan(plan, *, enumerators: list[str] | None = None, start=None, at: datetime | None = None) -> dict:
+    """The work plan of EVERY batch not yet out, WITHOUT saving it, and whether it fits.
+
+    The first is unlocked at ``start`` (default: ``at``, else now) and the others a week (or month)
+    apart. Each enumerator's households must fit in the field days before the next unlock; when they
+    do not, ``problems`` says who and when, and ``enumerators_needed`` how many people it takes. A
+    long walk is counted (``flagged_days``) but does not stop the plan: a far household is still in
+    the sample.
+
+    Returns ``{batches: [entry], enumerators, fits, problems, enumerators_needed, ...totals}``."""
+    import math
+
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import workplan
+
+    block = recurring_block(plan)
+    if block["recurring"].get("closed_at"):
+        raise FollowupFieldworkError("Fieldwork is closed: there is nothing left to plan.")
+    pending = [b for b in batches(block) if not b.get("issued_at")]
+    if not pending:
+        raise FollowupFieldworkError("Every batch is already out: there is nothing left to plan.")
+    cfg = rec.recurring_config(block["recurring"].get("config"))
+    word = cfg["cadence"]
+    names = list(dict.fromkeys(str(e).strip() for e in (enumerators or []) if str(e).strip()))
+    names = names or enumerator_names("enumerator", cfg["enumerators"])
+    first = parse_as_of(str(start)[:10] + "T00:00:00") if start else (at or parse_as_of(rec.now_iso()))
+    starts = rec.period_starts(first, len(pending) + 1, word)
+    cap = workplan.THRESHOLDS["interviews_per_day"]
+    entries, problems, needed = [], [], 1
+    for i, b in enumerate(pending):
+        rows = batch_key_rows(block, b)
+        available = rec.field_days(starts[i], starts[i + 1])
+        made = workplan.plan_batch(
+            [{"id": r["id"], "lat": r["lat"], "lon": r["lon"]} for r in rows], names, max_days=available
+        )
+        for e in made["enumerators"]:
+            if e["days"] > available:
+                problems.append(
+                    f"{word.capitalize()} {b['number']}: {e['enumerator']} needs {e['days']} field days "
+                    f"for {e['households']} households and has {available}."
+                )
+        needed = max(needed, math.ceil(len(rows) / (cap * available)))
+        entries.append(
+            {
+                "batch": int(b["number"]),
+                "starts_at": starts[i].isoformat(),
+                "days_available": available,
+                "enumerators": names,
+                "plan": made,
+            }
+        )
+    days = [d for e in entries for d in e["plan"]["days"]]
+    last = max(
+        (rec._field_date(e["starts_at"], d["day"]).date() for e in entries for d in e["plan"]["days"]), default=None
+    )
+    return {
+        "batches": entries,
+        "enumerators": names,
+        "households": sum(len(d["households"]) for d in days),
+        "enumerator_days": len(days),
+        "enumerator_days_available": len(names) * sum(e["days_available"] for e in entries),
+        "flagged_days": sum(1 for d in days if d["status"] == "flag"),
+        "review_days": sum(1 for d in days if d["status"] == "review"),
+        "first_day": rec._field_date(entries[0]["starts_at"], 1).date().isoformat(),
+        "last_day": last.isoformat() if last else None,
+        "fits": not problems,
+        "problems": problems,
+        "enumerators_needed": needed,
+    }
+
+
+def confirm_full_plan(da, plan, made: dict, at: datetime | None = None) -> dict:
+    """Keep a plan made by ``make_full_plan`` as THE plan. Refused when it does not fit. Confirming
+    again re-plans only the batches not yet unlocked; what is out stays as it was."""
+    if not made["fits"]:
+        raise FollowupFieldworkError(
+            "The plan does not fit, so it cannot be confirmed. " + " ".join(made["problems"]) + " "
+            f"It takes {made['enumerators_needed']} enumerators."
+        )
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    entries = planned_entries(block)
+    entries.update({str(e["batch"]): e for e in made["batches"]})
+    block["recurring"]["full_plan"] = {
+        "confirmed_at": stamp_iso(at),
+        "enumerators": made["enumerators"],
+        "batches": entries,
+    }
+    _save_followup(da, plan, block)
+    return block["recurring"]["full_plan"]
+
+
+def planned_unlock(plan, number: int | None = None) -> dict:
+    """The next batch to unlock under the confirmed plan (or an unlocked ``number``, to send its
+    assignment again): ``{batch, again, entry, connect_rows}``. Changes nothing."""
+    block = recurring_block(plan)
+    word, entries = period_word(block), planned_entries(block)
+    if not entries:
+        raise FollowupFieldworkError("Confirm the full plan first (confirm_plan): unlocking follows it.")
+    if number is not None:
+        chosen = find_batch(block, int(number))
+    else:
+        chosen = next((b for b in batches(block) if not b.get("issued_at")), None)
+        if chosen is None:
+            raise FollowupFieldworkError(f"Every {word} is already unlocked.")
+    n = int(chosen["number"])
+    if str(n) not in entries:
+        raise FollowupFieldworkError(f"{word.capitalize()} {n} is not in the confirmed plan: confirm the plan again.")
+    again = bool(chosen.get("issued_at"))
+    if not again:
+        if block["recurring"].get("closed_at"):
+            raise FollowupFieldworkError(f"Fieldwork is closed: no more {word}s are unlocked.")
+        earlier = [int(b["number"]) for b in batches(block) if int(b["number"]) < n and not b.get("issued_at")]
+        if earlier:
+            raise FollowupFieldworkError(f"Unlock {word} {earlier[0]} first.")
+    # A batch re-dealt after it was unlocked (action ``assign``) keeps its newer assignment.
+    entry = (assignments(block).get(str(n)) if again else None) or entries[str(n)]
+    return {"batch": n, "again": again, "entry": entry, "connect_rows": _connect_rows(entry["plan"])}
+
+
+def save_unlock(
+    da,
+    plan,
+    unlock: dict,
+    at: datetime | None = None,
+    *,
+    connect: dict | None = None,
+    opportunity_id=None,
+    access_ids: dict | None = None,
+):
+    """Record an unlock: the batch is out, with the assignment the confirmed plan gave it."""
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    number = str(unlock["batch"])
+    when = stamp_iso(at)
+    if not unlock["again"]:
+        block["recurring"]["batches"] = [
+            {**b, "issued_at": when} if int(b["number"]) == unlock["batch"] else b for b in batches(block)
+        ]
+    kept = assignments(block)
+    kept[number] = {
+        **{k: v for k, v in unlock["entry"].items() if k != "connect"},
+        "assigned_at": unlock["entry"].get("assigned_at") or when,
+        **({"connect": connect} if connect else {}),
+    }
+    block["recurring"]["assignments"] = kept
+    _keep_connect(block, opportunity_id, access_ids)
+    _save_followup(da, plan, block)
 
 
 def connect_access_ids(block: dict, opportunity_id) -> dict:
@@ -707,8 +932,11 @@ def save_assignment(
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     kept = assignments(block)
+    planned = planned_entries(block).get(str(int(assignment["batch"]))) or {}
     kept[str(int(assignment["batch"]))] = {
         "batch": int(assignment["batch"]),
+        # Re-dealing an unlocked batch keeps its dates in the confirmed plan.
+        **{k: planned[k] for k in ("starts_at", "days_available") if k in planned},
         "assigned_at": stamp_iso(at),
         "enumerators": list(assignment["enumerators"]),
         "plan": assignment["plan"],

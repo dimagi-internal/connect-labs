@@ -98,6 +98,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
   var ROSE_BG = '#ffe4e6';
   var ROSE = '#9f1239';
   var STATUS = {
+    locked: { color: '#ffffff', label: 'Not unlocked yet', ring: '#94a3b8' },
     to_go: { color: '#cbd5e1', label: 'To go' },
     visited: { color: '#16a34a', label: 'Interviewed' },
     not_reached: {
@@ -740,6 +741,72 @@ function WorkflowUI({ definition, instance, scope, view }) {
     </section>
   );
 
+  // ── the whole plan, confirmed before fieldwork: each week against it ──────
+  var fullPlan = fw.plan || null;
+  var period1 = fw.period_label || 'Week';
+  var planBlock = fullPlan ? (
+    <section aria-label="The plan" style={card}>
+      <h2 style={h2}>
+        {fullPlan.completed + ' of ' + fullPlan.households + ' interviewed'}
+      </h2>
+      <div style={small}>
+        {'One plan for all ' +
+          fullPlan.households +
+          ' households, ' +
+          dayLabel(fullPlan.first_day) +
+          ' to ' +
+          dayLabel(fullPlan.last_day) +
+          ', confirmed on ' +
+          dayLabel(String(fullPlan.confirmed_at).slice(0, 10)) +
+          '. Each ' +
+          period1.toLowerCase() +
+          "'s households appear in the enumerators' app when it is unlocked."}
+      </div>
+      <div style={scroll}>
+        <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
+          <thead>
+            <tr>
+              <th style={headFirst}>{period1}</th>
+              <th style={head}>Unlock</th>
+              <th style={head}>Planned visits</th>
+              <th style={head}>Households</th>
+              <th style={head}>Visited</th>
+              <th style={head}>Interviewed</th>
+              <th style={head}>Field days needed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(fullPlan.weeks || []).map(function (w) {
+              return (
+                <tr key={w.number}>
+                  <td style={first}>{period1 + ' ' + w.number}</td>
+                  <td style={cell}>
+                    {w.unlocked_at
+                      ? 'Unlocked ' +
+                        dayLabel(String(w.unlocked_at).slice(0, 10))
+                      : 'Due ' + dayLabel(w.unlocks)}
+                  </td>
+                  <td style={cell}>
+                    {dayLabel(w.first_day) + ' to ' + dayLabel(w.last_day)}
+                  </td>
+                  <td style={cell}>{w.households}</td>
+                  <td style={cell}>{w.attempted}</td>
+                  <td style={cell}>{w.completed}</td>
+                  <td style={cell}>
+                    {w.enumerator_days +
+                      (w.enumerator_days_available
+                        ? ' of ' + w.enumerator_days_available
+                        : '')}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ) : null;
+
   // ── the checks for the selected period, each opening its trend ────────────
   var checks = (
     <section aria-label="Checks" style={card}>
@@ -845,6 +912,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
   }
   // A household's standing as of the selected moment: visits after it don't count yet.
   function statusAt(p) {
+    if (p.status === 'locked') return 'locked';
     if (!curTo || !p.visited || p.visited <= curTo) return p.status;
     return 'to_go';
   }
@@ -1048,7 +1116,13 @@ function WorkflowUI({ definition, instance, scope, view }) {
                     ? STATUS[stNow].color
                     : '#cbd5e1'
               }
-              stroke={selEnum && !dim ? enumColor(p.enumerator) : '#ffffff'}
+              stroke={
+                selEnum && !dim
+                  ? enumColor(p.enumerator)
+                  : !colourByEnum && (STATUS[stNow] || {}).ring
+                    ? STATUS[stNow].ring
+                    : '#ffffff'
+              }
               strokeWidth={selEnum && !dim ? 1.6 : 0.8}
               opacity={dim ? 0.35 : 1}
             >
@@ -1168,14 +1242,19 @@ function WorkflowUI({ definition, instance, scope, view }) {
                 count: assignedTo[n3] || 0,
               };
             })
-          : Object.keys(STATUS).map(function (k3) {
-              return {
-                key: k3,
-                color: STATUS[k3].color,
-                label: STATUS[k3].label,
-                count: counts[k3] || 0,
-              };
-            })
+          : Object.keys(STATUS)
+              .filter(function (k3) {
+                return k3 !== 'locked' || counts.locked;
+              })
+              .map(function (k3) {
+                return {
+                  key: k3,
+                  color: STATUS[k3].color,
+                  ring: STATUS[k3].ring,
+                  label: STATUS[k3].label,
+                  count: counts[k3] || 0,
+                };
+              })
         ).map(function (row) {
           return (
             <span key={row.key} style={{ whiteSpace: 'nowrap' }}>
@@ -1186,6 +1265,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
                   height: '0.7rem',
                   borderRadius: '999px',
                   background: row.color,
+                  border: row.ring ? '1px solid ' + row.ring : 0,
+                  boxSizing: 'border-box',
                   marginRight: '0.3rem',
                   verticalAlign: 'middle',
                 }}
@@ -1210,13 +1291,30 @@ function WorkflowUI({ definition, instance, scope, view }) {
   );
 
   // ── fieldwork actions (live runs only) ───────────────────────────────────
-  var ACTIONS = [
-    { key: 'issue_batch', label: 'Issue the next batch' },
-    { key: 'assign', label: 'Assign work areas' },
+  // The study is planned whole, then unlocked a week (or month) at a time. A study already running
+  // the older way (issued a batch at a time, no plan) keeps its two buttons.
+  var ACTIONS = (
+    fullPlan
+      ? fullPlan.next
+        ? [
+            {
+              key: 'unlock_batch',
+              label: 'Unlock ' + period1.toLowerCase() + ' ' + fullPlan.next,
+            },
+            { key: 'confirm_plan', label: 'Change the plan' },
+          ]
+        : []
+      : fw.first_issue
+        ? [
+            { key: 'issue_batch', label: 'Issue the next batch' },
+            { key: 'assign', label: 'Assign work areas' },
+          ]
+        : [{ key: 'confirm_plan', label: 'Make the full plan' }]
+  ).concat([
     { key: 'draw_backchecks', label: 'Draw back checks' },
     { key: 'assign_backchecks', label: 'Assign back checks' },
     { key: 'close_fieldwork', label: 'Close fieldwork' },
-  ];
+  ]);
   function post(step, body) {
     return fetch(base + 'action/' + step + '/', {
       method: 'POST',
@@ -1233,16 +1331,17 @@ function WorkflowUI({ definition, instance, scope, view }) {
       });
     });
   }
-  function previewAction(key) {
-    setAct({ busy: true, preview: null, result: null, error: null });
-    post('preview', { action: key })
+  function previewAction(key, more) {
+    var keep = more ? act.preview : null;
+    setAct({ busy: true, preview: keep, result: null, error: null });
+    post('preview', Object.assign({ action: key }, more || {}))
       .then(function (d) {
         setAct({ busy: false, preview: d, result: null, error: null });
       })
       .catch(function (e) {
         setAct({
           busy: false,
-          preview: null,
+          preview: keep,
           result: null,
           error: String(e.message || e),
         });
@@ -1257,6 +1356,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
       draw: p.draw,
       enumerators: p.enumerators,
       backcheckers: p.backcheckers,
+      start: p.start,
     })
       .then(function (d) {
         setAct({ busy: false, preview: null, result: d, error: null });
@@ -1272,14 +1372,93 @@ function WorkflowUI({ definition, instance, scope, view }) {
       });
   }
   var pv = act.preview;
+  // The full plan's two choices, edited in the preview, then checked again.
+  function planChoice(field, value) {
+    var next = Object.assign({}, pv, { edited: true });
+    next[field] = value;
+    setAct({ busy: false, preview: next, result: null, error: null });
+  }
+  function planChoices() {
+    var box = {
+      display: 'block',
+      width: '100%',
+      boxSizing: 'border-box',
+      border: '1px solid #d1d5db',
+      borderRadius: '0.4rem',
+      padding: '0.3rem 0.5rem',
+      fontSize: '0.85rem',
+      marginTop: '0.15rem',
+    };
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.6rem',
+          alignItems: 'flex-end',
+          marginTop: '0.5rem',
+        }}
+      >
+        <label style={{ flex: '1 1 18rem', fontSize: '0.8rem' }}>
+          Enumerators' Connect usernames, separated by commas
+          <input
+            type="text"
+            value={(pv.enumerators || []).join(', ')}
+            onChange={function (e) {
+              planChoice(
+                'enumerators',
+                e.target.value.split(',').map(function (x) {
+                  return x.replace(/^\s/, '');
+                }),
+              );
+            }}
+            style={box}
+          />
+        </label>
+        <label style={{ flex: '0 1 11rem', fontSize: '0.8rem' }}>
+          {'First ' + pv.period + ' unlocks on'}
+          <input
+            type="date"
+            value={pv.start}
+            onChange={function (e) {
+              planChoice('start', e.target.value);
+            }}
+            style={box}
+          />
+        </label>
+        <button
+          disabled={act.busy}
+          onClick={function () {
+            previewAction('confirm_plan', {
+              enumerators: pv.enumerators,
+              start: pv.start,
+            });
+          }}
+          style={{
+            border: '1px solid #c7d2fe',
+            background: '#eef2ff',
+            color: '#3730a3',
+            borderRadius: '0.5rem',
+            padding: '0.35rem 0.7rem',
+            fontSize: '0.8rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Check again
+        </button>
+      </div>
+    );
+  }
+  var cannotRun = Boolean(pv && (pv.edited || pv.fits === false));
   var actionsBlock = completed ? null : (
     <section aria-label="Fieldwork actions" style={card}>
       <h2 style={h2}>Fieldwork actions</h2>
       <div style={small}>
-        Labs issues batches, makes the work plan and draws back checks, then
-        uploads the work areas to Connect and assigns them to workers as you.
-        When it cannot, the preview says why, and the action prepares the file
-        and links to the page in Connect.
+        Labs makes the plan and draws back checks, then uploads the work areas
+        to Connect and assigns them to workers as you. When it cannot, the
+        preview says why, and the action prepares the file and links to the page
+        in Connect.
       </div>
       <div style={{ marginTop: '0.4rem' }}>
         {ACTIONS.map(function (a) {
@@ -1324,8 +1503,54 @@ function WorkflowUI({ definition, instance, scope, view }) {
         >
           <div style={{ fontWeight: 700 }}>{pv.label}</div>
           <div style={{ fontSize: '0.85rem', marginTop: '0.2rem' }}>
-            {pv.summary}
+            {pv.edited
+              ? 'Check again to see whether this team and date fit.'
+              : pv.summary}
           </div>
+          {pv.weeks ? planChoices() : null}
+          {pv.weeks && !pv.edited ? (
+            <div style={scroll}>
+              <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
+                <thead>
+                  <tr>
+                    <th style={headFirst}>When</th>
+                    <th style={head}>Unlocks</th>
+                    <th style={head}>Visits</th>
+                    <th style={head}>Households</th>
+                    <th style={head}>Field days, each enumerator</th>
+                    <th style={head}>Days with a long walk</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pv.weeks.map(function (w) {
+                    return (
+                      <tr key={w.batch}>
+                        <td style={first}>{w.label}</td>
+                        <td style={cell}>{dayLabel(w.unlocks)}</td>
+                        <td style={cell}>
+                          {dayLabel(w.first_day) +
+                            ' to ' +
+                            dayLabel(w.last_day)}
+                        </td>
+                        <td style={cell}>{w.households}</td>
+                        <td style={cell}>
+                          {w.enumerators
+                            .map(function (e) {
+                              return e.days;
+                            })
+                            .join(', ') +
+                            ' (of ' +
+                            w.days_available +
+                            ')'}
+                        </td>
+                        <td style={cell}>{w.flagged_days}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
           {pv.days && pv.days.length ? (
             <div style={scroll}>
               <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
@@ -1402,7 +1627,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
           </div>
           <div style={{ marginTop: '0.5rem' }}>
             <button
-              disabled={act.busy}
+              disabled={act.busy || cannotRun}
               onClick={runAction}
               style={{
                 border: 0,
@@ -1412,7 +1637,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
                 padding: '0.4rem 0.9rem',
                 fontWeight: 700,
                 fontSize: '0.85rem',
-                cursor: 'pointer',
+                cursor: cannotRun ? 'not-allowed' : 'pointer',
+                opacity: cannotRun ? 0.5 : 1,
               }}
             >
               {act.busy ? 'Working…' : pv.label}
@@ -1963,7 +2189,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
     <div style={wrap} data-followup-monitor={completed ? 'saved' : 'live'}>
       {header}
       {connectBox}
-      {beforeFieldwork ? readyBlock : null}
+      {planBlock || (beforeFieldwork ? readyBlock : null)}
       {plannedDays.length || !beforeFieldwork ? hero : null}
       {beforeFieldwork ? null : checks}
       {mapBlock}

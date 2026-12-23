@@ -1,4 +1,12 @@
-"""The follow-up study's fieldwork actions: issue a batch, assign it, draw back checks, assign those.
+"""The follow-up study's fieldwork actions: plan it all, unlock each week, draw and assign back checks.
+
+The whole study is planned ONCE, before fieldwork (``confirm_plan``): every batch's households are
+dealt to the enumerators and cut into days, the plan is checked to fit the team's field days, and on
+confirming it every household goes to Connect as a work area, assigned to nobody. Then each week (or
+month) ``unlock_batch`` assigns that batch's work areas to the enumerators the plan names, which is
+what makes them appear in their app. Nothing is re-planned at an unlock, so progress is read against
+one plan. ``issue_batch`` + ``assign`` are the older way, a batch planned at a time; a study already
+running that way keeps it.
 
 One code path for every door: the monitor workflow's buttons (``followup/action/`` views, through
 the workflow sandbox, which asks the person before a ``run``) and the MCP tools. Each action is two
@@ -29,9 +37,19 @@ from connect_labs.microplans.followup import connect_work_areas as cwa
 from connect_labs.microplans.followup import recurring as rec
 from connect_labs.microplans.followup import service
 
-ACTIONS = ("issue_batch", "assign", "draw_backchecks", "assign_backchecks", "close_fieldwork")
+ACTIONS = (
+    "confirm_plan",
+    "unlock_batch",
+    "issue_batch",
+    "assign",
+    "draw_backchecks",
+    "assign_backchecks",
+    "close_fieldwork",
+)
 
 LABELS = {
+    "confirm_plan": "Confirm the full plan",
+    "unlock_batch": "Unlock the next batch",
     "issue_batch": "Issue the next batch",
     "assign": "Assign work areas to enumerators",
     "draw_backchecks": "Draw back checks",
@@ -234,7 +252,7 @@ def _resolve(block, which, rows, supplied, *, at, connect, expected=None) -> dic
     if resolved["missing_slugs"]:
         problems.append(
             f"work areas {_listed(resolved['missing_slugs'])} are not in opportunity {opp} yet "
-            "(issue_batch uploads a batch; or upload them in Connect)"
+            "(confirm_plan, unlock_batch and issue_batch upload them; or upload them in Connect)"
         )
     if problems:
         out["reason"] = "Connect assignment skipped: " + "; ".join(problems) + "."
@@ -298,6 +316,167 @@ def _kept(result: dict) -> dict:
     return {k: result[k] for k in ("assigned_in_connect", "opportunity_id", "assigned", "reason") if k in result}
 
 
+# --- the full plan, and unlocking it a batch at a time -------------------------------------------------
+
+
+def _day(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _made_plan(plan, args, at):
+    return service.make_full_plan(
+        plan, enumerators=_names(args.get("enumerators")), start=args.get("start") or None, at=at
+    )
+
+
+def _first_problem(problems: list[str]) -> str:
+    more = len(problems) - 1
+    return problems[0] + (f" {more} more like it: see the table." if more else "")
+
+
+def _old_labels(n: int) -> str:
+    """Connect's API cannot rename a work area's group, so a changed plan leaves the first one's days."""
+    return f" {n} are already in Connect and keep the visit day written on them." if n else ""
+
+
+def _full_plan_rows(block, made) -> list[dict]:
+    numbers = {e["batch"] for e in made["batches"]}
+    return [r for b in service.batches(block) if int(b["number"]) in numbers for r in service.batch_key_rows(block, b)]
+
+
+def _preview_confirm(plan, block, args, *, at) -> dict:
+    made = _made_plan(plan, args, at)
+    word = service.period_word(block)
+    weeks, rows = [], []
+    for e in made["batches"]:
+        days = e["plan"]["days"]
+        dates = {(d["enumerator"], d["day"]): rec._field_date(e["starts_at"], d["day"]).date() for d in days}
+        weeks.append(
+            {
+                "batch": e["batch"],
+                "label": f"{word.capitalize()} {e['batch']}",
+                "unlocks": e["starts_at"][:10],
+                "first_day": min(dates.values()).isoformat() if dates else None,
+                "last_day": max(dates.values()).isoformat() if dates else None,
+                "households": sum(len(d["households"]) for d in days),
+                "enumerator_days": len(days),
+                "days_available": e["days_available"],
+                "flagged_days": e["plan"]["flagged_days"],
+                "enumerators": e["plan"]["enumerators"],
+            }
+        )
+        for a in e["plan"]["assignments"]:
+            rows.append(
+                {
+                    word: e["batch"],
+                    "date": dates[a["enumerator"], a["day"]].isoformat(),
+                    "username": a["enumerator"],
+                    "order": a["order"],
+                    "work_area": a["household_id"],
+                }
+            )
+    rows.sort(key=lambda r: (r["date"], r["username"], r["order"]))
+    n = len(made["batches"])
+    summary = (
+        f"{made['households']} households over {n} {word}{'' if n == 1 else 's'} for {len(made['enumerators'])} "
+        f"enumerators, {_day(made['first_day'])} to {_day(made['last_day'])}. It needs {made['enumerator_days']} of "
+        f"{made['enumerator_days_available']} enumerator-days; {made['flagged_days']} day(s) have a long walk."
+    )
+    summary += (
+        " It fits."
+        if made["fits"]
+        else " It does not fit: "
+        + _first_problem(made["problems"])
+        + f" It takes {made['enumerators_needed']} enumerators."
+    )
+    keep = (
+        "households",
+        "enumerators",
+        "enumerator_days",
+        "enumerator_days_available",
+        "flagged_days",
+        "review_days",
+        "first_day",
+        "last_day",
+        "fits",
+        "problems",
+        "enumerators_needed",
+    )
+    return {
+        **{k: made[k] for k in keep},
+        "start": made["batches"][0]["starts_at"][:10],
+        "period": word,
+        "weeks": weeks,
+        "assignment_csv": service._csv_text([word, "date", "username", "order", "work_area"], rows),
+        "summary": summary,
+        "handoff": "Upload every household's work area in Connect, assigned to nobody.",
+        "connect_pages": connect_pages(block, "survey"),
+    }
+
+
+def _preview_unlock(plan, block, args) -> dict:
+    made = service.planned_unlock(plan, args.get("batch"))
+    word, entry = service.period_word(block), made["entry"]
+    days = entry["plan"]["days"]
+    last = max((d["day"] for d in days), default=0)
+    n = len(made["connect_rows"])
+    text = f"{word.capitalize()} {made['batch']}: {n} households to {len(entry['enumerators'])} enumerators"
+    if made["again"]:
+        text = f"Already unlocked: nothing is unlocked again, its assignment is sent again. {text}."
+    elif last:
+        first_date, last_date = (rec._field_date(entry["starts_at"], d).date().isoformat() for d in (1, last))
+        text += (
+            f", planned {_day(first_date)} to {_day(last_date)}. They appear in the enumerators' app once assigned."
+        )
+    return {
+        "label": f"Unlock {word} {made['batch']}",
+        "batch": made["batch"],
+        "again": made["again"],
+        "enumerators": entry["enumerators"],
+        "team": entry["plan"]["enumerators"],
+        "days": _summary_days(entry["plan"]),
+        "flagged_days": entry["plan"]["flagged_days"],
+        "review_days": entry["plan"]["review_days"],
+        "assignment_csv": service.assignment_csv(made["connect_rows"]),
+        "summary": text,
+        "handoff": "Assign each work area to its username in Connect (assignment_csv).",
+        "connect_pages": connect_pages(block, "survey"),
+        "connect_rows": made["connect_rows"],
+    }
+
+
+def _run_unlock(da, plan, block, args, shown, supplied, *, at, connect):
+    made = service.planned_unlock(plan, args.get("batch"))
+    batch = service.find_batch(block, made["batch"])
+    # Normally all there since the plan was confirmed; whatever Connect lacks goes first.
+    upload = _upload(plan, block, "survey", service.batch_key_rows(block, batch), at=at, connect=connect)
+    result = _assign_in_connect(
+        block,
+        "survey",
+        made["connect_rows"],
+        supplied,
+        at=at,
+        connect=connect,
+        expected=_expected_points(plan, block, "survey"),
+    )
+    service.save_unlock(
+        da,
+        plan,
+        made,
+        at=at,
+        connect=_kept(result),
+        opportunity_id=_opportunity(block, "survey"),
+        access_ids=supplied,
+    )
+    if upload.get("sent") or upload.get("error"):
+        shown["connect_upload"] = upload
+        _after_upload(shown)
+    shown["connect_assignment"] = result
+    _after_assignment(shown)
+    shown["done"] = True
+
+
 # --- the actions --------------------------------------------------------------------------------------
 
 
@@ -320,7 +499,30 @@ def preview(
     supplied = access_ids(args.get("access_ids"))
     out = {"action": action, "label": LABELS[action], "handoff": None}
     try:
-        if action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
+        if action == "confirm_plan":
+            out.update(_preview_confirm(plan, block, args, at=at))
+            if check_connect and out["fits"]:
+                rows = _full_plan_rows(block, _made_plan(plan, args, at))
+                out["connect_path"] = _upload_preview(plan, block, "survey", rows, at=at, connect=connect)
+                if out["connect_path"]["path"] == "connect":
+                    out["handoff"] = None
+                    out["summary"] += " " + out["connect_path"]["detail"]
+                    out["summary"] += _old_labels(out["connect_path"]["already_in_connect"])
+        elif action == "unlock_batch":
+            out.update(_preview_unlock(plan, block, args))
+            rows = out.pop("connect_rows")
+            if check_connect:
+                out["connect_path"] = _assign_preview(
+                    block,
+                    "survey",
+                    rows,
+                    supplied,
+                    at=at,
+                    connect=connect,
+                    expected=_expected_points(plan, block, "survey"),
+                )
+                _note_path(out)
+        elif action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
             rows = service.batch_key_rows(block, b)
             out["batch"] = int(b["number"])
             out["households"] = len(rows)
@@ -489,7 +691,20 @@ def run(
     supplied = access_ids(args.get("access_ids"))
     block = service.recurring_block(plan)
     try:
-        if action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
+        if action == "confirm_plan":
+            made = _made_plan(plan, args, at)
+            service.confirm_full_plan(da, plan, made, at=at)
+            # Read back, so the work areas carry the day the plan just gave them.
+            plan = da.get_plan(int(plan.id))
+            block = service.recurring_block(plan)
+            shown["connect_upload"] = _upload(
+                plan, block, "survey", _full_plan_rows(block, made), at=at, connect=connect
+            )
+            shown["done"] = True
+            _after_upload(shown)
+        elif action == "unlock_batch":
+            _run_unlock(da, plan, block, args, shown, supplied, at=at, connect=connect)
+        elif action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
             # Re-send an issued batch whose work areas never reached Connect: issued in a dated
             # simulation, before the study had an opportunity, or refused (e.g. the flag 404).
             rows = service.batch_key_rows(block, b)
