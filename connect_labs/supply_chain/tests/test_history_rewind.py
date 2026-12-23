@@ -563,6 +563,29 @@ class TestRewindByEvidenceDay:
 
         assert rewound(BETWEEN_T0_T1, present) == 0
 
+    def test_a_row_named_by_one_that_stays_is_kept(self, da):
+        # The item is dated January by its evidence; the commodity it names was
+        # written down in March with no evidence. As of January the item stays,
+        # so its commodity must too, while an unnamed one from March goes.
+        for slug in ("ors", "zinc"):
+            op(da, "commodity_upsert", T2, data={"slug": slug, "name": slug.upper()})
+        source = {"ref": "test:item", "sent_on": "2026-01-05", "excerpt": "Simulated."}
+        op(
+            da,
+            "item_upsert",
+            T2,
+            data={"sku": "ORS-SACHET", "name": "ORS sachet", "commodity_slug": "ors"},
+            source=source,
+        )
+
+        def named_kept():
+            assert list(Commodity.objects.filter(scope_key=f"prog:{PROGRAM}").values_list("slug", flat=True)) == [
+                "ors"
+            ]
+
+        rewound(BETWEEN_T0_T1, named_kept)
+        assert Commodity.objects.filter(scope_key=f"prog:{PROGRAM}").count() == 2
+
     def test_real_program_rewinds_by_recording_time(self):
         real = SupplyDataAccess(program_id=OTHER_PROGRAM, caller=SYSTEM)
         call_operation(

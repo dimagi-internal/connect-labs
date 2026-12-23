@@ -6,10 +6,7 @@ Every revision this program recorded after `as_of` is undone, newest first
 
 - `update` puts back the old value of each changed field;
 - `create` deletes the row -- rows created later go first, so a child (or an
-  award that PROTECTs its quote) leaves before its parent. A row that one
-  staying behind still names stays too: whatever named it by `as_of` shows it
-  was there, however late its own record is dated (on a synthetic program the
-  two can be dated by different evidence, see `_when`);
+  award that PROTECTs its quote) leaves before its parent;
 - `delete` re-inserts the row from its flat snapshot, with the same pk. The
   snapshot leaves out `created_at`/`updated_at` (capture ignores them), so
   they are rebuilt from the row's own revisions: created when its first
@@ -168,14 +165,16 @@ class _Batch:
     a unique value a later row is still holding, so `add_update` refuses an
     update that could collide and the caller undoes it in its place.
 
-    A create that a row still there names is carried into the next batch, which
-    may undo the row naming it. One still named after the last batch is kept.
+    A created row that a row still there names is left in place and carried into
+    the next batch, which may undo what names it. After the last one it is kept.
     """
 
     def __init__(self):
         self.updates = {}  # {(model, pk): {attname: old value, as stored}}
         self.creates = {}  # {model: [pk]}, models in the order their newest row was made
-        self.new_creates = False  # whether any were added since the last undo
+        self.rows = []  # [(model, pk)] of the creates, newest first
+        self.kept = []  # [(model, pk)] of the creates this undo left in place
+        self.new_creates = False  # whether any were added, beyond those carried over
 
     def add_update(self, model, pk, old):
         names, special = _unique(model)
@@ -187,6 +186,7 @@ class _Batch:
 
     def add_create(self, model, pk):
         self.creates.setdefault(model, []).append(pk)
+        self.rows.append((model, pk))
         self.new_creates = True
 
     def undo(self, last=False):
@@ -196,48 +196,61 @@ class _Batch:
             same.setdefault(key, (model, old, []))[2].append(pk)
         for model, old, pks in same.values():
             _put_back(model, pks, old)
-        self.updates = {}
-        # Rows carried over wait for new ones to go with, or for the end.
-        if self.new_creates or last:
-            self._delete_creates()
-            self.new_creates = False
-
-    def _delete_creates(self):
-        """Delete every created row that nothing staying behind names; the others stay in `creates`."""
+        if not (self.new_creates or last):
+            self.updates = {}  # only carried rows are left: they wait for more creates, or the end
+            return
         # Newest-made model first, but one whose rows another still names waits for it.
-        while self.creates:
-            waiting = list(self.creates)
+        waiting = list(self.creates)
+        while waiting:
             named = {m: any(m in _protects(other) for other in waiting if other is not m) for m in waiting}
-            waiting.sort(key=named.get)
-            if not (
-                any(self._delete(model, self.creates[model]) for model in waiting)
-                or any([self._delete_unnamed(model) for model in waiting])
-            ):
-                return
+            for model in sorted(waiting, key=named.get):
+                try:
+                    with transaction.atomic():
+                        _delete_together(model, self.creates[model])
+                except (ProtectedError, RestrictedError):
+                    continue
+                waiting.remove(model)
+                break
+            else:
+                if self._keep_named(waiting):
+                    waiting = [m for m in waiting if self.creates[m]]
+                    continue
+                # What is left protects each other's rows: undo it in recorded order.
+                for model, pk in self.rows:
+                    if model in waiting:
+                        model._base_manager.filter(pk=pk).delete()
+                break
+        kept = self.kept
+        self.__init__()
+        for model, pk in kept:
+            self.add_create(model, pk)
+        self.new_creates = False
 
-    def _delete(self, model, pks):
-        """Delete these rows of `model` and forget them, or change nothing and return False."""
-        try:
-            with transaction.atomic():
-                _delete_together(model, pks)
-        except (ProtectedError, RestrictedError):
-            return False
-        gone = set(pks)
-        left = [pk for pk in self.creates[model] if pk not in gone]
-        if left:
-            self.creates[model] = left
-        else:
-            del self.creates[model]
-        return True
+    def _keep_named(self, waiting):
+        """Leave in place the rows a row that stays still names; True if there were any.
 
-    def _delete_unnamed(self, model):
-        """Delete the rows of `model` that no other row names. True if any went."""
-        named = _named(model, self.creates[model])
-        free = [pk for pk in self.creates[model] if pk not in named]
-        if not free:
-            return False
-        # A delete that cascades can be refused for what one of the rows takes with it.
-        return self._delete(model, free) or any([self._delete(model, [pk]) for pk in free])
+        On a synthetic program a row counts from its evidence day (`_when`), so
+        a delivery dated the 4th can name a store that was only written down on
+        the 22nd. The delivery had happened by the 4th, so its store existed by
+        then too: keep it, rather than fail the whole page on the PROTECT.
+        """
+        kept = False
+        for model in waiting:
+            going = self.creates[model]
+            named = set()
+            for key in _named_by(model)[0]:
+                if key.remote_field.on_delete not in (PROTECT, RESTRICT):
+                    continue
+                naming = key.model._base_manager.filter(**{f"{key.name}__in": going})
+                if key.model in waiting:
+                    naming = naming.exclude(pk__in=self.creates[key.model])
+                named.update(str(pk) for pk in naming.values_list(key.attname, flat=True))
+            if named:
+                kept = True
+                self.kept += [(m, pk) for m, pk in self.rows if m is model and str(pk) in named]
+                self.creates[model] = [pk for pk in going if str(pk) not in named]
+                self.rows = [(m, pk) for m, pk in self.rows if m is not model or str(pk) not in named]
+        return kept
 
 
 @cache
@@ -267,27 +280,6 @@ def _named_by(model):
         and all(k.remote_field.on_delete in (PROTECT, RESTRICT) for k in keys)
     )
     return keys, not plain
-
-
-def _named(model, pks):
-    """Which of these rows a row that is not going with them keeps from being deleted.
-
-    A row of the same model counts once it is itself kept: its parent then is too.
-    """
-    keys = [k for k in _named_by(model)[0] if k.remote_field.on_delete in (PROTECT, RESTRICT)]
-    named, parents = set(), []
-    for key in keys:
-        naming = key.model._base_manager.filter(**{f"{key.name}__in": pks})
-        if key.model is model:
-            parents += naming.filter(pk__in=pks).values_list("pk", key.attname)
-            naming = naming.exclude(pk__in=pks)
-        named.update(naming.values_list(key.attname, flat=True).distinct())
-    grew = True
-    while grew:
-        more = {parent for pk, parent in parents if pk in named} - named
-        named |= more
-        grew = bool(more)
-    return named
 
 
 def _delete_together(model, pks):
