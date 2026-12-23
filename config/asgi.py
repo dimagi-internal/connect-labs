@@ -30,6 +30,7 @@ an ASGI app.
 
 import contextlib
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -51,12 +52,15 @@ from asgiref.sync import sync_to_async  # noqa: E402
 from django.db import connections  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 from starlette.middleware import Middleware  # noqa: E402
+from starlette.requests import ClientDisconnect  # noqa: E402
 from starlette.responses import JSONResponse, Response  # noqa: E402
 from starlette.routing import Mount, Route  # noqa: E402
 
 from config import health  # noqa: E402
 from connect_labs.mcp import oauth, token_scopes  # noqa: E402
 from connect_labs.mcp.server import _closing_connections, build_http_app, dpop_gate  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 class _ClosingConnectionsApp:
@@ -102,6 +106,26 @@ class _ClosingConnectionsApp:
             # Close in the thread-sensitive executor the MCP handlers used, so
             # we close THEIR thread-local connections (not the event loop's).
             await sync_to_async(connections.close_all, thread_sensitive=True)()
+
+
+class _ClientGone:
+    """An MCP client that hangs up before its request is read is not an error.
+
+    Reading the body then raises ``ClientDisconnect``. Django answers the same thing
+    quietly; the MCP app lets it out, and the server logs "Exception in ASGI
+    application" at ERROR for each one (23 in 12 seconds on 2026-12-23, each a 460 at
+    the load balancer). Nobody is left to answer, so it ends here. Everything else
+    still raises.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await self.app(scope, receive, send)
+        except ClientDisconnect:
+            logger.info("MCP client disconnected before its request was read")
 
 
 class _BearerChallenge:
@@ -431,14 +455,16 @@ def build_application() -> Starlette:
             Mount(
                 "/mcp/no_user_visit",
                 app=_ClosingConnectionsApp(
-                    dpop_gate(
-                        _BearerChallenge(
-                            _EndpointMarker(token_scopes.NO_USER_VISIT_ENDPOINT, mcp_app), restricted=True
+                    _ClientGone(
+                        dpop_gate(
+                            _BearerChallenge(
+                                _EndpointMarker(token_scopes.NO_USER_VISIT_ENDPOINT, mcp_app), restricted=True
+                            )
                         )
                     )
                 ),
             ),
-            Mount("/mcp", app=_ClosingConnectionsApp(dpop_gate(_BearerChallenge(mcp_app)))),
+            Mount("/mcp", app=_ClosingConnectionsApp(_ClientGone(dpop_gate(_BearerChallenge(mcp_app))))),
             # Django handles everything else (catch-all, mounted last).
             Mount("/", app=_django_asgi_app),
         ],

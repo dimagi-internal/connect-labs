@@ -74,6 +74,11 @@ _DUPLICATE_TOOL_ERROR_LOGGER = "fastmcp.server.server"
 # broken and there is no action to take.
 _WEBSOCKET_REJECTION = "Django can only handle ASGI/HTTP connections"
 
+# Answers, not failures, whichever handler logs them: an MCP client that hung up
+# before its request was read (``config/asgi.py``), and labs refusing to read a
+# synthetic opportunity that is turned off.
+_EXPECTED_EXCEPTIONS = frozenset({"ClientDisconnect", "OpportunityNotServedError"})
+
 
 def _exception_type_and_value(event, hint) -> tuple[str, str]:
     """(type_name, message) for the event's exception, or ("", "")."""
@@ -92,6 +97,8 @@ def _exception_type_and_value(event, hint) -> tuple[str, str]:
 def _is_noise(event, hint) -> bool:
     exc_type, exc_value = _exception_type_and_value(event, hint)
     if exc_type == "ToolError" and event.get("logger") == _DUPLICATE_TOOL_ERROR_LOGGER:
+        return True
+    if exc_type in _EXPECTED_EXCEPTIONS:
         return True
     if exc_type == "ValueError" and _WEBSOCKET_REJECTION in exc_value:
         return True

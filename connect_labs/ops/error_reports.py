@@ -61,7 +61,10 @@ def install() -> bool:
         return False
     # FastMCP logs an ERROR for each refusal labs' tools raise on purpose. A real failure in a tool is
     # logged by ``mcp.server`` under its own exception (``utils/sentry.py`` draws the same line).
+    # OpportunityNotServedError is labs saying a synthetic opportunity is turned off, whoever logs it.
     from fastmcp.exceptions import ToolError
+
+    from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 
     errors.install(
         "connect-labs",
@@ -69,6 +72,6 @@ def install() -> bool:
         release=getattr(settings, "APP_RELEASE", None) or "",
         request_id=request_id,
         area=area,
-        ignore=(ToolError,),
+        ignore=(ToolError, OpportunityNotServedError),
     )
     return True
