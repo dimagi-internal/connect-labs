@@ -1009,6 +1009,19 @@ def record_failure(tier: str, error: str) -> None:
     logger.error("[pulse] %s tier failed (%sx): %s", tier, health.consecutive_failures, error)
 
 
+def record_sweep(tier: str, *, tried: int, failed: int, newly_failed: int, last_error: str) -> None:
+    """What one pass over the due cursors says about its tier.
+
+    Everything failing is not a success (#1277). But when each of them was already failing, all that was due were
+    retries of opportunities Connect does not serve us; that says nothing about the tier, so its health stays as it
+    was. Each cursor's own row carries its failure.
+    """
+    if not tried or failed < tried:
+        record_success(tier)
+    elif newly_failed:
+        record_failure(tier, f"all {failed} due cursor(s) failed; last: {last_error}")
+
+
 # ---------------------------------------------------------------------------
 # Rollups
 # ---------------------------------------------------------------------------

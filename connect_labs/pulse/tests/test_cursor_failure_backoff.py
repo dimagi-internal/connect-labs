@@ -108,6 +108,26 @@ class TestTierHealthReflectsTheSweep:
         assert "404" in health.last_error
         assert health.last_success_at is None
 
+    @pytest.mark.parametrize("before", ["healthy", "failed"])
+    def test_retrying_only_what_already_failed_leaves_the_tier_as_it_was(self, monkeypatch, before):
+        """An opportunity Connect stopped serving is retried for ever; each retry alone is not the tier failing,
+        and during an outage it is not the tier recovering either."""
+        (ingest.record_success if before == "healthy" else lambda t: ingest.record_failure(t, "down"))(tasks.TIER_TAIL)
+        was = PulseIngestHealth.objects.get(tier=tasks.TIER_TAIL)
+        gone = PulseCursor.objects.create(
+            opportunity_id=1, endpoint=ingest.VISITS_ENDPOINT, tier=TIER_HOT, consecutive_failures=4
+        )
+        monkeypatch.setattr(tasks, "get_client", _null_client)
+        monkeypatch.setattr(ingest, "due_cursors", lambda limit=40: [gone])
+        monkeypatch.setattr(ingest, "tail_visits", _raise)
+
+        tasks.poll_visit_tail(sweep_interval=0, deadline=0)
+
+        now = PulseIngestHealth.objects.get(tier=tasks.TIER_TAIL)
+        assert (now.consecutive_failures, now.last_success_at) == (was.consecutive_failures, was.last_success_at)
+        gone.refresh_from_db()
+        assert gone.consecutive_failures == 5
+
     def test_an_empty_sweep_is_healthy(self, monkeypatch):
         """Nothing due is the normal idle state, not a failure."""
         monkeypatch.setattr(tasks, "get_client", _null_client)
