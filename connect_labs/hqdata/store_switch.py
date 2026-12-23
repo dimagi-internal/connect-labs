@@ -35,6 +35,8 @@ def switch_store(project: HQProject, to: str) -> dict:
         raise SwitchRefused("Unknown store.")
     if project.store == to:
         return {"changed": False}
+    if project.is_purging:
+        raise SwitchRefused("This project's stored data is being deleted. Try again when that has finished.")
     if _busy(project):
         raise SwitchRefused("A sync is running. Try again in a minute.")
 
@@ -52,7 +54,7 @@ def switch_store(project: HQProject, to: str) -> dict:
     except StoreUnavailable:
         old_store = None  # a database that has gone away must not stop the way back to labs
     with transaction.atomic():
-        HQProject.objects.filter(pk=project.pk).update(store=to)
+        HQProject.objects.filter(pk=project.pk).update(store=to, form_count=None, case_count=None, counted_at=None)
         HQSource.objects.filter(project=project).update(
             watermark=None, backfill_complete=False, last_full_sync_at=None, last_reconciled_at=None, last_error=""
         )

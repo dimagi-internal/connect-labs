@@ -207,6 +207,56 @@ def refresh_cchq_token(
         raise rejection
 
 
+def forget_cchq_token(user, *, session_oauth: dict | None = None) -> bool:
+    """The user disconnected CommCare: revoke their sign-in there and delete labs' copy of it.
+
+    Revoking at CommCare is what makes it final: a copy left in another browser's session is then dead
+    too, where deleting only the row would let that copy write the row again. Returns False when CommCare
+    did not confirm; labs' own copy is deleted either way.
+
+    Raises CCHQTokenError when a refresh is in flight, whose result would otherwise be written back.
+    """
+    with cchq_refresh_lock(user.pk) as acquired:
+        if not acquired:
+            raise CCHQTokenError("Labs is renewing your CommCare sign-in right now. Try again in a minute.")
+        token = UserCCHQToken.objects.filter(user=user).first()
+        held = [
+            (token.refresh_token, token.access_token) if token else ("", ""),
+            ((session_oauth or {}).get("refresh_token") or "", (session_oauth or {}).get("access_token") or ""),
+        ]
+        # Revoking a refresh token revokes its access token with it.
+        to_revoke = {(refresh or access, "refresh_token" if refresh else "access_token") for refresh, access in held}
+        confirmed = all([_revoke(value, hint) for value, hint in to_revoke if value])
+        UserCCHQToken.objects.filter(user=user).delete()
+    return confirmed
+
+
+def _revoke(value: str, hint: str) -> bool:
+    """Revoke one token at CommCare HQ (RFC 7009: 200 also for one it no longer knows)."""
+    client_id = getattr(settings, "COMMCARE_OAUTH_CLIENT_ID", "")
+    client_secret = getattr(settings, "COMMCARE_OAUTH_CLIENT_SECRET", "")
+    if not client_id or not client_secret:
+        return False
+    commcare_url = getattr(settings, "COMMCARE_HQ_URL", "https://www.commcarehq.org")
+    try:
+        response = httpx.post(
+            f"{commcare_url}/oauth/revoke_token/",
+            data={
+                "token": value,
+                "token_type_hint": hint,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+            timeout=15.0,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("CommCare HQ token revocation failed: %s", type(exc).__name__)
+        return False
+    if response.status_code != 200:
+        logger.warning("CommCare HQ token revocation failed: status=%s", response.status_code)
+    return response.status_code == 200
+
+
 def _exchange_refresh_token(refresh_token: str, *, token_id: int | None = None, username: str | None = None) -> dict:
     """Exchange a refresh_token for a new access_token at CommCare HQ.
 

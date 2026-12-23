@@ -1,4 +1,4 @@
-"""Read a project through the CommCare HQ API, as the project's sync owner."""
+"""Read a project through the CommCare HQ API, with the project's own API key."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from connect_labs.hqdata.backends.base import BackendUnavailable
-from connect_labs.hqdata.models import HQProject, HQSource
+from connect_labs.hqdata.models import HQProject, HQProjectKey, HQSource
 from connect_labs.hqdata.records import CaseRecord, FormRecord
 from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess
 
@@ -18,31 +18,16 @@ def _hq_timestamp(moment: datetime) -> str:
     return moment.astimezone(dt_timezone.utc).replace(tzinfo=None).isoformat()
 
 
-class _OwnerTokenAccess(CommCareDataAccess):
-    """A headless client that re-reads its owner's token when HQ rejects the one it holds.
+class ProjectKeyAccess(CommCareDataAccess):
+    """Reads one project with that project's CommCare API key."""
 
-    A sync job runs for up to 35 minutes on one token. The base client has no session to
-    refresh from, so a mid-walk 401 would end the job as NEEDS_REAUTH although the stored
-    refresh token is fine. Here a 401 asks ``get_valid_cchq_access_token`` for the owner's
-    current token (it refreshes under the per-user lock) and retries once if it changed.
-    """
+    auth_scheme = "ApiKey"
 
-    def __init__(self, domain: str, owner, token: str):
-        super().__init__(None, domain, cchq_access_token=token)
-        self._owner = owner
+    def __init__(self, domain: str, hq_username: str, api_key: str):
+        super().__init__(None, domain, cchq_access_token=f"{hq_username}:{api_key}")
 
     def _refresh_token(self) -> bool:
-        from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQTokenError, get_valid_cchq_access_token
-
-        try:
-            fresh = get_valid_cchq_access_token(self._owner)
-        except CCHQTokenError:
-            return False
-        if not fresh or fresh == self.access_token:
-            return False
-        self.access_token = fresh
-        self.commcare_oauth = {"access_token": fresh}
-        return True
+        return False  # a key does not refresh: a refusal stands
 
 
 class HQApiBackend:
@@ -51,16 +36,15 @@ class HQApiBackend:
 
     @classmethod
     def for_project(cls, project: HQProject) -> HQApiBackend:
-        """A backend that authenticates as the project's sync owner. Raises BackendUnavailable without one."""
-        from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQTokenError, get_valid_cchq_access_token
+        """A backend that reads with the project's own API key. Raises BackendUnavailable without one.
 
-        if project.sync_owner_id is None:
-            raise BackendUnavailable("This project has no sync owner, so there is no CommCare token to read it with.")
-        try:
-            token = get_valid_cchq_access_token(project.sync_owner)
-        except CCHQTokenError as exc:
-            raise BackendUnavailable(str(exc)) from exc
-        return cls(_OwnerTokenAccess(project.domain, project.sync_owner, token))
+        Never falls back to anyone's CommCare sign-in: that is for what a signed-in person is doing now,
+        not for copying a project into labs unattended.
+        """
+        key = HQProjectKey.objects.filter(project=project).first()
+        if key is None:
+            raise BackendUnavailable("This project has no CommCare API key, so labs cannot sync it.")
+        return cls(ProjectKeyAccess(project.domain, key.hq_username, key.api_key))
 
     def iter_records(self, source: HQSource, since: datetime | None) -> Iterator[FormRecord | CaseRecord]:
         start = _hq_timestamp(since) if since else None

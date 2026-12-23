@@ -5,20 +5,27 @@ from __future__ import annotations
 import json
 
 from django.contrib import messages
+from django.contrib.auth import logout
+from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.shortcuts import render as django_render
 from django.views.decorators.http import require_POST
 
+from connect_labs.hqdata import purge
 from connect_labs.hqdata.access import is_project_admin, may_use_project, visible_projects
 from connect_labs.hqdata.audit import project_denied
+from connect_labs.hqdata.counts import count_in_background
 from connect_labs.hqdata.external import SECURE_SSLMODES, check_connection
+from connect_labs.hqdata.identity import hq_base_url
 from connect_labs.hqdata.jobs import queue_sync
+from connect_labs.hqdata.keys import remove_key, reusable_keys, save_key
 from connect_labs.hqdata.models import (
     HQExternalDatabase,
     HQIdentity,
     HQProject,
+    HQProjectKey,
     HQSource,
     HQSyncRun,
 )
@@ -37,6 +44,8 @@ from connect_labs.hqdata.projects import Refused, register_project, set_storage
 from connect_labs.hqdata.store_schema import SCHEMA_NAME_RE
 from connect_labs.hqdata.store_switch import SwitchRefused, switch_store
 from connect_labs.hqdata.web.decorators import ProjectNotYours, hq_login_required
+from connect_labs.labs.integrations.commcare.oauth_views import disconnect_commcare
+from connect_labs.labs.models import UserCCHQToken, WorkflowSchedule
 
 
 def render(request, template, context=None, **kwargs):
@@ -83,49 +92,68 @@ def project_create(request: HttpRequest) -> HttpResponse:
     except Refused as exc:
         messages.error(request, str(exc))
         return redirect("hq:home")
-    messages.success(request, f"{project.domain} is added. Sync it to bring its data in.")
+    messages.success(request, f"{project.domain} is added. Add an API key to bring its data in.")
     return redirect("hq:project_detail", project_id=project.pk)
+
+
+def _sync_state(project: HQProject, key: HQProjectKey | None) -> dict:
+    """What the page says first about a project: one word for its state, its colour and a sentence."""
+    every = "hour" if project.sync_interval_minutes == 60 else f"{project.sync_interval_minutes} minutes"
+    if project.is_purging:
+        what = "This project, with everything" if project.delete_after_purge else "Everything"
+        return {
+            "word": "Deleting",
+            "tone": "amber",
+            "text": f"{what} labs stored for this project is being deleted. You can leave this page.",
+        }
+    if project.status == HQProject.STATUS_NEEDS_REAUTH or (project.is_persistent and key is None):
+        return {"word": "Needs a key", "tone": "red", "text": "Nothing syncs until a working API key is added below."}
+    if project.status == HQProject.STATUS_PAUSED:
+        return {"word": "Paused", "tone": "gray", "text": "Labs is not copying anything from CommCare."}
+    if project.is_persistent:
+        if project.status == HQProject.STATUS_ERROR:
+            return {"word": "Last sync failed", "tone": "red", "text": f"Labs tries again about every {every}."}
+        return {"word": "Syncing", "tone": "green", "text": f"Labs copies new data from CommCare about every {every}."}
+    if key is None:
+        text = "Labs is not copying anything from CommCare. To start, add this project's own API key below."
+    else:
+        text = "Labs copies data from CommCare only when someone presses Sync now."
+    return {"word": "Not syncing", "tone": "gray", "text": text}
 
 
 @hq_login_required
 def project_detail(request: HttpRequest, project_id: int) -> HttpResponse:
     project = _project_for(request, project_id)
     sources = list(project.sources.order_by("kind", "app_id", "xmlns", "case_type"))
+    count_in_background(project)
+    # Only what the page shows about the key: the key itself is never read here.
+    key = HQProjectKey.objects.filter(project=project).defer("api_key").select_related("added_by").first()
+    is_admin = is_project_admin(request.user, project)
     runs = HQSyncRun.objects.filter(source__project=project).select_related("source").order_by("-started_at")[:15]
-    from connect_labs.hqdata.stores import StoreUnavailable, store_for
-
-    try:
-        with store_for(project).session() as store:
-            form_count = store.forms(project.pk).filter(deleted_at__isnull=True).count()
-            case_count = store.cases(project.pk).filter(deleted_at__isnull=True).count()
-        store_problem = ""
-    except StoreUnavailable as exc:
-        form_count = case_count = None
-        store_problem = str(exc)
-
     return render(
         request,
         "hqdata/project.html",
         {
             "project": project,
+            "state": _sync_state(project, key),
+            "can_sync": key is not None
+            and not project.is_purging
+            and project.status not in (HQProject.STATUS_NEEDS_REAUTH, HQProject.STATUS_PAUSED),
             "sources": sources,
             "runs": runs,
-            "is_admin": is_project_admin(request.user, project),
+            "is_admin": is_admin,
             "members": project.members.select_related("user").order_by("role", "user__name"),
-            "form_count": form_count,
-            "case_count": case_count,
-            "store_problem": store_problem,
+            "key": key,
+            "other_keys": reusable_keys(request.user, project).defer("api_key") if is_admin else [],
+            "hq_keys_url": f"{hq_base_url()}/account/api_keys/",
+            "saved_run_count": purge.saved_runs(project.pk).count() if is_admin else 0,
             "external": HQExternalDatabase.objects.filter(project=project).first(),
             "db_modes": HQExternalDatabase.SSLMODE_CHOICES,
-            "sync_owner_is_me": project.sync_owner_id == request.user.pk,
         },
     )
 
 
 def _queue(request: HttpRequest, project: HQProject, success: str, mode: str | None = None) -> None:
-    if project.sync_owner_id is None or project.status == HQProject.STATUS_NEEDS_REAUTH:
-        messages.error(request, "Nobody's CommCare sign-in is attached to this project. Use mine, below.")
-        return
     try:
         reply = queue_sync(project, user=request.user, mode=mode, actor="page")
     except Refused as exc:
@@ -137,10 +165,10 @@ def _queue(request: HttpRequest, project: HQProject, success: str, mode: str | N
 
 
 _ADMIN_ONLY = {
-    "take_over",
+    "save_key",
+    "remove_key",
     "set_storage",
-    "pause",
-    "resume",
+    "delete_data",
     "add_source",
     "toggle_source",
     "delete_project",
@@ -165,7 +193,7 @@ def project_action(request: HttpRequest, project_id: int) -> HttpResponse:
     back = redirect("hq:project_detail", project_id=project.pk)
 
     if action == "sync_now":
-        _queue(request, project, "Sync queued. Refresh in a moment.")
+        _queue(request, project, "The sync has started. Reload this page to see how far it is.")
     elif action == "full_resync":
         _queue(
             request,
@@ -173,31 +201,48 @@ def project_action(request: HttpRequest, project_id: int) -> HttpResponse:
             "A full re-read is queued. It also marks anything CommCare has since deleted.",
             mode=HQSyncRun.MODE_RECONCILE,
         )
-    elif action == "take_over":
-        # Taking over is the way out of "needs sign-in", never out of a pause an admin chose.
-        changes = {"sync_owner": request.user}
-        if project.status != HQProject.STATUS_PAUSED:
-            changes["status"] = HQProject.STATUS_ACTIVE
-        HQProject.objects.filter(pk=project.pk).update(**changes)
-        messages.success(request, "Scheduled syncs will now use your CommCare sign-in.")
-    elif action == "set_storage":
+    elif action == "save_key":
         try:
-            set_storage(project, request.user, request.POST.get("storage_mode") or "")
+            save_key(
+                project,
+                request.user,
+                hq_username=request.POST.get("hq_username") or "",
+                api_key=request.POST.get("api_key") or "",
+                same_as=request.POST.get("same_as") or "",
+            )
+        except Refused as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "The key works and is saved. This project's syncs use it from now on.")
+    elif action == "remove_key":
+        if remove_key(project, request.user):
+            messages.success(
+                request,
+                "Labs has deleted its copy of the key, and scheduled syncs are off. To cancel the key itself, "
+                "deactivate it in CommCare.",
+            )
+        else:
+            messages.error(request, "This project has no key.")
+    elif action == "set_storage":
+        mode = request.POST.get("storage_mode") or ""
+        try:
+            set_storage(project, request.user, mode)
         except Refused as exc:
             messages.error(request, str(exc))
             return back
-        messages.success(
-            request,
-            (
-                "Kept and refreshed on a schedule, using your CommCare sign-in."
-                if request.POST.get("storage_mode") == HQProject.STORAGE_PERSISTENT
-                else "Fetched when asked. Anything already stored stays until you delete it."
-            ),
-        )
-    elif action in ("pause", "resume"):
-        HQProject.objects.filter(pk=project.pk).update(
-            status=HQProject.STATUS_PAUSED if action == "pause" else HQProject.STATUS_ACTIVE
-        )
+        if mode == HQProject.STORAGE_PERSISTENT:
+            _queue(request, project, "Scheduled syncs are on, and the first one has started.")
+        else:
+            messages.success(request, "Scheduled syncs are off. What labs already stored is still here.")
+    elif action == "delete_data":
+        if not _confirmed(request, project):
+            return back
+        try:
+            purge.start(project, request.user, saved_runs=bool(request.POST.get("saved_runs")))
+        except Refused as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Syncing has stopped, and labs is deleting the stored data.")
     elif action == "add_source":
         kind = request.POST.get("kind")
         fields = {"kind": kind, "app_id": "", "xmlns": "", "case_type": ""}
@@ -259,15 +304,25 @@ def project_action(request: HttpRequest, project_id: int) -> HttpResponse:
             record.delete()
             messages.success(request, "The database details are removed.")
     elif action == "delete_project":
-        if (request.POST.get("confirm_domain") or "").strip().lower() != project.domain:
-            messages.error(request, "Type the project name to confirm. Nothing was deleted.")
+        if not _confirmed(request, project):
             return back
-        project.delete()
-        messages.success(request, f"{project.domain} and everything stored for it is deleted.")
+        try:
+            purge.start(project, request.user, delete_project=True)
+        except Refused as exc:
+            messages.error(request, str(exc))
+            return back
+        messages.success(request, f"{project.domain} is being deleted, with everything stored for it.")
         return redirect("hq:home")
     else:
         messages.error(request, "Unknown action.")
     return back
+
+
+def _confirmed(request: HttpRequest, project: HQProject) -> bool:
+    if (request.POST.get("confirm_domain") or "").strip().lower() == project.domain:
+        return True
+    messages.error(request, "Type the project name to confirm. Nothing was deleted.")
+    return False
 
 
 def _save_database(request: HttpRequest, project: HQProject) -> None:
@@ -425,6 +480,40 @@ def pipeline_detail(request: HttpRequest, project_id: int, pipeline_id: int) -> 
         request,
         "hqdata/pipeline.html",
         {"project": project, "pipeline": pipeline, "schema_text": schema_text, "result": result, "error": error},
+    )
+
+
+# -- the person's CommCare sign-in ----------------------------------------------
+
+
+@login_required(login_url="/commcare/login/")
+def connection(request: HttpRequest) -> HttpResponse:
+    """The CommCare sign-in labs holds for this person: what uses it, and the button that ends it.
+
+    Not behind ``hq_login_required``, which would send someone who has just disconnected to connect again.
+    """
+    if request.method == "POST":
+        signed_in_with_it = bool(request.session.get("hq_auth"))
+        if disconnect_commcare(request) and signed_in_with_it:
+            logout(request)  # their labs session was that sign-in
+            return redirect("hq:login")
+        return redirect("hq:connection")
+    identity = HQIdentity.objects.filter(user=request.user).first()
+    return render(
+        request,
+        "hqdata/connection.html",
+        {
+            # Another browser may have disconnected: this one's session can still hold a copy of its own.
+            "session_copy": bool(request.session.get("commcare_oauth")),
+            "token": UserCCHQToken.objects.filter(user=request.user).defer("access_token", "refresh_token").first(),
+            "identity": identity,
+            "schedules": WorkflowSchedule.objects.filter(owner=request.user, enabled=True).order_by("definition_name"),
+            "keys": HQProjectKey.objects.filter(added_by=request.user)
+            .defer("api_key")
+            .select_related("project")
+            .order_by("project__domain"),
+            "hq_apps_url": f"{hq_base_url()}/oauth/authorized_tokens/",
+        },
     )
 
 

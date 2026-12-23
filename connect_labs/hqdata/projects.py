@@ -6,7 +6,7 @@ from connect_labs.audit_trail.models import Action
 from connect_labs.hqdata.access import DOMAIN_RE, ProjectAccessDenied, create_project
 from connect_labs.hqdata.audit import project_event
 from connect_labs.hqdata.identity import hq_host, sync_identity
-from connect_labs.hqdata.models import HQIdentity, HQProject, HQSource
+from connect_labs.hqdata.models import HQIdentity, HQProject, HQProjectKey, HQSource
 from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess
 
 
@@ -35,6 +35,10 @@ def register_project(user, domain: str, token: str) -> HQProject:
     identity = HQIdentity.objects.filter(user=user).first()
     if identity is None or domain not in {d.lower() for d in identity.domains}:
         raise Refused(f"CommCare does not list {domain} among your projects.")
+    if HQProject.objects.filter(
+        hq_host=hq_host(), domain=domain, delete_after_purge=True, purge_started_at__isnull=False
+    ).exists():
+        raise Refused(f"{domain} is being deleted from labs. Add it again when that has finished.")
     try:
         project = create_project(
             user,
@@ -54,16 +58,22 @@ def register_project(user, domain: str, token: str) -> HQProject:
 def set_storage(project: HQProject, user, mode: str) -> HQProject:
     """Keep the project's data up to date on a schedule (``persistent``), or only when asked (``live``).
 
-    Turning the schedule on makes the person doing it the one whose CommCare sign-in the scheduled
-    syncs use: a project is never synced as somebody who did not choose that.
+    Turning the schedule on needs the project's own CommCare API key, and makes the person doing it the
+    one its sync jobs run as. Turning it off leaves what is stored: deleting that is ``purge.start``.
     """
     if mode not in (HQProject.STORAGE_LIVE, HQProject.STORAGE_PERSISTENT):
         raise Refused("Unknown storage choice.")
     updates = {"storage_mode": mode}
+    if project.status == HQProject.STATUS_PAUSED:
+        updates["status"] = HQProject.STATUS_ACTIVE
     if mode == HQProject.STORAGE_PERSISTENT:
-        updates["sync_owner"] = user
+        if project.is_purging:
+            raise Refused("This project's stored data is being deleted. Turn syncing on when that has finished.")
+        if not HQProjectKey.objects.filter(project=project).exists():
+            raise Refused("Add a CommCare API key to this project first. Scheduled syncs use it, not your sign-in.")
         if project.status == HQProject.STATUS_NEEDS_REAUTH:
-            updates["status"] = HQProject.STATUS_ACTIVE
+            raise Refused("CommCare refused this project's API key. Replace the key first.")
+        updates["sync_owner"] = user
         ensure_default_sources(project)
     HQProject.objects.filter(pk=project.pk).update(**updates)
     project.refresh_from_db()

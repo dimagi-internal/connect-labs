@@ -1,202 +1,290 @@
 {% extends "hqdata/base.html" %}
+{% load humanize %}
 {% block hq_content %}
   <p class="mb-2 text-sm"><a class="underline" href="{% url 'hq:home' %}">&larr; Projects</a></p>
-  <h1 class="mb-1 text-2xl font-semibold">{{ project.domain }}</h1>
-  <p class="mb-6 text-sm text-gray-600">
-    {% if store_problem %}<span class="text-red-700">The database holding this project's data cannot be reached: {{ store_problem }}</span>{% else %}{{ form_count }} forms and {{ case_count }} cases stored.{% endif %}
-    Status: <strong>{{ project.get_status_display }}</strong>.
-    {% if project.last_error %}<span class="text-red-700">Last error: {{ project.last_error }}</span>{% endif %}
+
+  <header class="mb-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="break-all text-2xl font-semibold">{{ project.domain }}</h1>
+      <span data-testid="sync-state" class="rounded-full px-3 py-1 text-sm font-semibold {% if state.tone == 'green' %}bg-green-100 text-green-800{% elif state.tone == 'red' %}bg-red-100 text-red-800{% elif state.tone == 'amber' %}bg-amber-100 text-amber-900{% else %}bg-gray-200 text-gray-800{% endif %}">{{ state.word }}</span>
+    </div>
+    <p class="mt-1 text-sm text-gray-700">{{ state.text }}</p>
+    {% if project.last_error %}
+      <p class="mt-3 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{{ project.last_error }}</p>
+    {% endif %}
+  </header>
+
+  <dl class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    {% if project.is_purging %}
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
+        <dt class="text-sm text-gray-600">Forms and cases deleted so far</dt>
+        <dd class="text-xl font-semibold">{{ project.purge_removed|intcomma }}</dd>
+        <dd class="text-xs text-gray-600">Started {{ project.purge_started_at|naturaltime }}. Reload to update.</dd>
+      </div>
+    {% else %}
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
+        <dt class="text-sm text-gray-600">Forms stored</dt>
+        <dd class="text-xl font-semibold">{% if project.counted_at %}{{ project.form_count|intcomma }}{% else %}&ndash;{% endif %}</dd>
+        <dd class="text-xs text-gray-600">{% if project.counted_at %}Counted {{ project.counted_at|naturaltime }}{% else %}Not counted yet{% endif %}</dd>
+      </div>
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
+        <dt class="text-sm text-gray-600">Cases stored</dt>
+        <dd class="text-xl font-semibold">{% if project.counted_at %}{{ project.case_count|intcomma }}{% else %}&ndash;{% endif %}</dd>
+        <dd class="text-xs text-gray-600">{% if project.counted_at %}Counted {{ project.counted_at|naturaltime }}{% else %}Not counted yet{% endif %}</dd>
+      </div>
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
+        <dt class="text-sm text-gray-600">Last synced</dt>
+        <dd class="text-xl font-semibold">{% if project.last_synced_at %}{{ project.last_synced_at|naturaltime }}{% else %}Never{% endif %}</dd>
+        {% if project.last_synced_at %}<dd class="text-xs text-gray-600">{{ project.last_synced_at|date:"j M Y, H:i" }} UTC</dd>{% endif %}
+      </div>
+    {% endif %}
+  </dl>
+
+  <p class="mb-8 flex flex-wrap gap-3 text-sm">
+    <a class="rounded border border-gray-400 bg-white px-3 py-2 font-semibold" href="{% url 'hq:workflow_list' project.pk %}">Workflows</a>
+    <a class="rounded border border-gray-400 bg-white px-3 py-2 font-semibold" href="{% url 'hq:pipeline_list' project.pk %}">Pipelines</a>
   </p>
 
-  <section class="mb-8 rounded-lg border border-gray-200 bg-white p-4">
-    <h2 class="mb-2 font-semibold">Workflows</h2>
-    <p class="mb-3 text-sm text-gray-700">Dashboards drawn from this project's stored forms.</p>
-    <a class="rounded bg-brand-indigo px-3 py-1.5 text-sm font-semibold text-white" href="{% url 'hq:workflow_list' project.pk %}">Open workflows</a>
-  </section>
-
-  <section class="mb-8 rounded-lg border border-gray-200 bg-white p-4">
-    <h2 class="mb-2 font-semibold">Storage</h2>
+  {% if not project.is_purging %}
+  <section class="mb-6 rounded-lg border border-gray-200 bg-white p-4" id="sync">
+    <h2 class="mb-1 font-semibold">Sync from CommCare</h2>
     <p class="mb-3 text-sm text-gray-700">
-      {{ project.get_storage_mode_display }}.
-      {% if project.is_persistent %}
-        Refreshed about every {{ project.sync_interval_minutes }} minutes using
-        {% if sync_owner_is_me %}your{% else %}another member's{% endif %} CommCare sign-in.
-      {% endif %}
+      {% if project.is_persistent %}Scheduled syncs are <strong>on</strong>.{% else %}Scheduled syncs are <strong>off</strong>.{% endif %}
+      {% if not key %}Syncing needs this project's own API key.{% endif %}
     </p>
     <div class="flex flex-wrap gap-3">
-      <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-        <input type="hidden" name="action" value="sync_now">
-        <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Sync now</button>
-      </form>
-      {% if project.status == "needs_reauth" or not project.sync_owner_id %}
-        <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-          <input type="hidden" name="action" value="take_over">
-          <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Use my CommCare sign-in for scheduled syncs</button>
-        </form>
-      {% endif %}
       {% if is_admin %}
         <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
           <input type="hidden" name="action" value="set_storage">
           {% if project.is_persistent %}
             <input type="hidden" name="storage_mode" value="live">
-            <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Stop keeping it up to date</button>
-          {% else %}
+            <button class="cursor-pointer rounded border border-gray-400 px-3 py-2 text-sm font-semibold">Stop scheduled syncs</button>
+          {% elif can_sync or project.status == "paused" and key %}
             <input type="hidden" name="storage_mode" value="persistent">
-            <button class="rounded bg-brand-indigo px-3 py-1.5 text-sm font-semibold text-white">Keep it and refresh on a schedule</button>
+            <button class="cursor-pointer rounded bg-brand-indigo px-3 py-2 text-sm font-semibold text-white">Start scheduled syncs</button>
           {% endif %}
         </form>
+      {% endif %}
+      {% if can_sync %}
         <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-          <input type="hidden" name="action" value="full_resync">
-          <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Re-read everything</button>
+          <input type="hidden" name="action" value="sync_now">
+          <button class="cursor-pointer rounded border border-gray-400 px-3 py-2 text-sm">Sync now</button>
         </form>
-        <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-          <input type="hidden" name="action" value="{% if project.status == 'paused' %}resume{% else %}pause{% endif %}">
-          <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">{% if project.status == 'paused' %}Resume{% else %}Pause{% endif %}</button>
-        </form>
+        {% if is_admin %}
+          <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+            <input type="hidden" name="action" value="full_resync">
+            <button class="cursor-pointer rounded border border-gray-400 px-3 py-2 text-sm" title="Reads the whole project again and marks what CommCare has deleted">Read everything again</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="mt-5 border-t border-gray-200 pt-4" id="api-key">
+      <h3 class="mb-1 text-sm font-semibold">CommCare API key</h3>
+      {% if key %}
+        <p class="text-sm text-gray-700">
+          Syncs use the key of <strong class="break-all">{{ key.hq_username }}</strong>, added {{ key.added_at|date:"j M Y" }}{% if key.added_by %} by {{ key.added_by.name|default:key.added_by.username }}{% endif %}.
+          It is used for this project only.
+        </p>
+      {% else %}
+        <p class="text-sm text-gray-700">
+          No key yet. Labs syncs with this key only, never with anyone's CommCare sign-in.
+          {% if not is_admin %}A project admin can add one.{% endif %}
+        </p>
+      {% endif %}
+      {% if is_admin %}
+        <details class="mt-3" {% if not key or project.status == "needs_reauth" %}open{% endif %}>
+          <summary class="cursor-pointer text-sm underline">{% if key %}Replace the key{% else %}Add a key{% endif %}</summary>
+          <ol class="mt-3 max-w-2xl list-decimal space-y-1 pl-5 text-sm text-gray-700">
+            <li>Open <a class="underline" href="{{ hq_keys_url }}" target="_blank" rel="noopener">API keys in CommCare<span class="sr-only"> (opens a new tab)</span></a> and add a key.</li>
+            <li>For its domain, choose <strong class="break-all">{{ project.domain }}</strong>, not All Projects. The key then works for this project only. (To use one key for several projects, choose All Projects.)</li>
+            <li>Copy the key and paste it here. CommCare shows it once.</li>
+          </ol>
+          <p class="mt-3 max-w-2xl rounded bg-gray-100 p-3 text-sm text-gray-700">
+            CommCare has no read-only keys: reading forms and cases needs the Edit Data and Access APIs permissions.
+            Labs only reads. To limit what the key could do elsewhere, make it in a CommCare account whose role in this
+            project has only those two.
+          </p>
+          <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 grid max-w-2xl grid-cols-1 gap-3 text-sm sm:grid-cols-2" autocomplete="off">
+            {% csrf_token %}<input type="hidden" name="action" value="save_key">
+            <label>CommCare username <input name="hq_username" type="text" required autocomplete="off" value="{{ key.hq_username }}" class="mt-1 block w-full rounded border border-gray-400 p-2"></label>
+            <label>API key <input name="api_key" type="password" required autocomplete="new-password" class="mt-1 block w-full rounded border border-gray-400 p-2"></label>
+            <div class="sm:col-span-2"><button class="cursor-pointer rounded {% if key %}border border-gray-400{% else %}bg-brand-indigo text-white{% endif %} px-3 py-2 font-semibold">Check and save key</button></div>
+          </form>
+          {% if other_keys %}
+            <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-4 flex flex-wrap items-end gap-3 text-sm">
+              {% csrf_token %}<input type="hidden" name="action" value="save_key">
+              <label>Or use a key you added to another project
+                <select name="same_as" class="mt-1 block rounded border border-gray-400 p-2">
+                  {% for k in other_keys %}<option value="{{ k.project_id }}">{{ k.project.domain }} ({{ k.hq_username }})</option>{% endfor %}
+                </select>
+              </label>
+              <button class="cursor-pointer rounded border border-gray-400 px-3 py-2">Check and use it</button>
+            </form>
+          {% endif %}
+        </details>
+        {% if key %}
+          <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3">{% csrf_token %}
+            <input type="hidden" name="action" value="remove_key">
+            <button class="cursor-pointer text-sm text-red-700 underline">Remove the key and stop scheduled syncs</button>
+          </form>
+        {% endif %}
       {% endif %}
     </div>
   </section>
+  {% endif %}
 
-  <section class="mb-8 rounded-lg border border-gray-200 bg-white p-4">
-    <h2 class="mb-2 font-semibold">Where the data is kept</h2>
-    <p class="mb-3 text-sm text-gray-700">
-      {% if project.store == "external" %}
-        In <strong>{{ external.host }}</strong> (database {{ external.dbname }}, schema {{ external.schema }}),
-        a database you host. Labs keeps none of this project's data.
-      {% else %}
-        In labs.
-      {% endif %}
-    </p>
-    {% if is_admin %}
-      <details {% if external %}open{% endif %}>
-        <summary class="cursor-pointer text-sm underline">Use a database you host</summary>
-        <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 grid max-w-2xl grid-cols-2 gap-3 text-sm">
-          {% csrf_token %}<input type="hidden" name="action" value="save_database">
-          <label>Host <input name="host" value="{{ external.host }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label>Port <input name="port" value="{{ external.port|default:5432 }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label>Database <input name="dbname" value="{{ external.dbname }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label>Schema <input name="schema" value="{{ external.schema|default:'labs_commcare' }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label>User <input name="username" value="{{ external.username }}" autocomplete="off" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label>Password <input type="password" name="password" autocomplete="new-password" placeholder="{% if external %}unchanged{% endif %}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
-          <label class="col-span-2">Certificate
-            <select name="sslmode" class="mt-1 block rounded border border-gray-300 p-1.5">
-              {% for value, label in db_modes %}<option value="{{ value }}" {% if external.sslmode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-            </select>
-          </label>
-          <p class="col-span-2 text-xs text-gray-500">
-            Use a database user that owns only the schema above: labs creates two tables and a version table
-            there, and nothing else. Labs connects over TLS, verifies the certificate, and reaches only public addresses.
-          </p>
-          <div class="col-span-2"><button class="rounded border border-gray-300 px-3 py-1.5">Save details</button></div>
+  {% if is_admin and not project.delete_after_purge %}
+    <section class="mb-6 rounded-lg border border-red-200 bg-white p-4" id="delete">
+      <h2 class="mb-3 font-semibold">Delete</h2>
+      {% if not project.is_purging %}
+      <details class="mb-3">
+        <summary class="cursor-pointer text-sm font-semibold text-red-800">Stop syncing and delete the stored data</summary>
+        <div class="mt-2 max-w-2xl text-sm text-gray-700">
+          <p>Deletes every form and case labs copied from this project, and everything worked out from them. Nothing changes in CommCare.</p>
+          <p class="mt-1">Keeps the project, its people, API key, pipelines and workflow pages. You can sync again later.</p>
+          <p class="mt-1">Labs' database backups still hold the data for up to 7 days.</p>
+        </div>
+        <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 space-y-3 text-sm">
+          {% csrf_token %}<input type="hidden" name="action" value="delete_data">
+          {% if saved_run_count %}
+            <label class="flex items-start gap-2"><input type="checkbox" name="saved_runs" value="1" checked class="mt-1">
+              <span>Also delete {{ saved_run_count|intcomma }} saved workflow run{{ saved_run_count|pluralize }}. Saved runs hold copies of this data.</span></label>
+          {% endif %}
+          <label class="block">Type <strong class="break-all">{{ project.domain }}</strong> to confirm <input name="confirm_domain" autocomplete="off" required class="mt-1 block rounded border border-gray-400 p-2"></label>
+          <button class="cursor-pointer rounded bg-red-700 px-3 py-2 font-semibold text-white">Stop syncing and delete data</button>
         </form>
-        {% if external %}
-          <div class="mt-3 flex flex-wrap gap-3">
-            <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-              <input type="hidden" name="action" value="check_database">
-              <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Check the connection</button>
-            </form>
-            {% if project.store == "external" %}
-              <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-                <input type="hidden" name="action" value="use_labs">
-                <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Move the data back to labs</button>
-              </form>
-            {% else %}
-              <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-                <input type="hidden" name="action" value="use_database">
-                <button class="rounded bg-brand-indigo px-3 py-1.5 text-sm font-semibold text-white">Keep this project's data in this database</button>
-              </form>
-              <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-                <input type="hidden" name="action" value="remove_database">
-                <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Remove these details</button>
-              </form>
-            {% endif %}
-          </div>
-          <p class="mt-2 text-xs text-gray-500">Moving starts the project's read from CommCare again, into the new place, and removes what was kept in the old one.</p>
-        {% endif %}
       </details>
-    {% endif %}
-  </section>
-
-  <section class="mb-8">
-    <h2 class="mb-2 font-semibold">What is pulled</h2>
-    <table class="w-full rounded-lg border border-gray-200 bg-white text-sm">
-      <thead class="bg-gray-50 text-left text-gray-600">
-        <tr><th class="p-3">Source</th><th class="p-3">Up to</th><th class="p-3">Enabled</th><th class="p-3"></th></tr>
-      </thead>
-      <tbody>
-        {% for s in sources %}
-          <tr class="border-t border-gray-100">
-            <td class="p-3">{{ s.get_kind_display }}{% if s.case_type %}: {{ s.case_type }}{% endif %}{% if s.app_id %}, app {{ s.app_id }}{% endif %}{% if s.xmlns %}, form {{ s.xmlns }}{% endif %}{% if not s.case_type and not s.app_id and not s.xmlns %}: all{% endif %}</td>
-            <td class="p-3">{{ s.watermark|default:"not started" }}{% if not s.backfill_complete and s.watermark %} (first read unfinished){% endif %}</td>
-            <td class="p-3">{{ s.enabled|yesno:"yes,no" }}</td>
-            <td class="p-3">
-              {% if is_admin %}
-                <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
-                  <input type="hidden" name="action" value="toggle_source"><input type="hidden" name="source_id" value="{{ s.pk }}">
-                  <button class="underline">{% if s.enabled %}Turn off{% else %}Turn on{% endif %}</button>
-                </form>
-              {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% if is_admin %}
-      <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 flex flex-wrap items-end gap-3 text-sm">
-        {% csrf_token %}<input type="hidden" name="action" value="add_source">
-        <label>Kind
-          <select name="kind" class="mt-1 block rounded border border-gray-300 p-1.5"><option value="forms">Forms</option><option value="cases">Cases</option></select>
-        </label>
-        <label>App id <input name="app_id" class="mt-1 block rounded border border-gray-300 p-1.5"></label>
-        <label>Form namespace <input name="xmlns" class="mt-1 block rounded border border-gray-300 p-1.5"></label>
-        <label>Case type <input name="case_type" class="mt-1 block rounded border border-gray-300 p-1.5"></label>
-        <button class="rounded border border-gray-300 px-3 py-1.5">Add source</button>
-      </form>
-    {% endif %}
-  </section>
-
-  <section class="mb-8">
-    <h2 class="mb-2 font-semibold">Pipelines</h2>
-    <p class="text-sm"><a class="underline" href="{% url 'hq:pipeline_list' project.pk %}">Compute over this project's forms and cases</a></p>
-  </section>
-
-  <section class="mb-8">
-    <h2 class="mb-2 font-semibold">Recent syncs</h2>
-    <table class="w-full rounded-lg border border-gray-200 bg-white text-sm">
-      <thead class="bg-gray-50 text-left text-gray-600">
-        <tr><th class="p-3">Started</th><th class="p-3">Source</th><th class="p-3">Kind</th><th class="p-3">Result</th><th class="p-3">Rows</th></tr>
-      </thead>
-      <tbody>
-        {% for r in runs %}
-          <tr class="border-t border-gray-100">
-            <td class="p-3">{{ r.started_at }}</td><td class="p-3">{{ r.source }}</td><td class="p-3">{{ r.get_mode_display }}</td>
-            <td class="p-3">{{ r.status }}{% if r.error %}: {{ r.error|truncatechars:120 }}{% endif %}</td>
-            <td class="p-3">{{ r.fetched }}{% if r.deleted %} (+{{ r.deleted }} removed){% endif %}</td>
-          </tr>
-        {% empty %}
-          <tr><td class="p-3 text-gray-500" colspan="5">No syncs yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-
-  <section class="mb-8">
-    <h2 class="mb-2 font-semibold">People</h2>
-    <ul class="text-sm text-gray-700">
-      {% for m in members %}<li>{{ m.user.name|default:m.user.username }} ({{ m.get_role_display }})</li>{% endfor %}
-    </ul>
-    <p class="mt-1 text-xs text-gray-500">Membership comes from CommCare and is re-checked every time someone signs in.</p>
-  </section>
-
-  {% if is_admin %}
-    <section class="rounded-lg border border-red-200 bg-white p-4">
-      <h2 class="mb-2 font-semibold text-red-800">Delete this project</h2>
-      <p class="mb-3 text-sm text-gray-700">Removes everything stored for it here. Nothing changes in CommCare.</p>
-      <form method="post" action="{% url 'hq:project_action' project.pk %}" class="flex items-end gap-3 text-sm">
-        {% csrf_token %}<input type="hidden" name="action" value="delete_project">
-        <label>Type <strong>{{ project.domain }}</strong> to confirm <input name="confirm_domain" class="mt-1 block rounded border border-gray-300 p-1.5"></label>
-        <button class="rounded bg-red-700 px-3 py-1.5 font-semibold text-white">Delete</button>
-      </form>
+      {% endif %}
+      <details>
+        <summary class="cursor-pointer text-sm font-semibold text-red-800">Delete the whole project</summary>
+        <p class="mt-2 max-w-2xl text-sm text-gray-700">Also removes its API key, people, pipelines, workflow pages and saved runs from labs. Nothing changes in CommCare.</p>
+        <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 space-y-3 text-sm">
+          {% csrf_token %}<input type="hidden" name="action" value="delete_project">
+          <label class="block">Type <strong class="break-all">{{ project.domain }}</strong> to confirm <input name="confirm_domain" autocomplete="off" required class="mt-1 block rounded border border-gray-400 p-2"></label>
+          <button class="cursor-pointer rounded bg-red-700 px-3 py-2 font-semibold text-white">Delete project</button>
+        </form>
+      </details>
     </section>
   {% endif %}
+
+  <section class="mb-6 rounded-lg border border-gray-200 bg-white p-4 text-sm">
+    <h2 class="mb-3 font-semibold">Details</h2>
+
+    <details class="border-t border-gray-200 py-3">
+      <summary class="cursor-pointer font-semibold">Recent syncs{% if runs %} <span class="font-normal text-gray-600">(last one {{ runs.0.started_at|naturaltime }})</span>{% endif %}</summary>
+      <div class="mt-3 overflow-x-auto">
+        <table class="w-full text-left">
+          <thead class="text-gray-600"><tr><th class="p-2">Started (UTC)</th><th class="p-2">What</th><th class="p-2">Result</th><th class="p-2">Rows read</th></tr></thead>
+          <tbody>
+            {% for r in runs %}
+              <tr class="border-t border-gray-100 align-top">
+                <td class="whitespace-nowrap p-2">{{ r.started_at|date:"j M, H:i" }}</td>
+                <td class="p-2">{{ r.source.get_kind_display }}{% if r.mode != "delta" %}, everything{% endif %}</td>
+                <td class="p-2">{% if r.status == "ok" %}Finished{% elif r.status == "partial" %}More to read{% elif r.status == "running" %}Running{% else %}<span class="text-red-700">Failed</span>{% endif %}{% if r.error %}: {{ r.error|truncatechars:200 }}{% endif %}</td>
+                <td class="p-2">{{ r.fetched|intcomma }}{% if r.deleted %} ({{ r.deleted|intcomma }} removed){% endif %}</td>
+              </tr>
+            {% empty %}
+              <tr><td class="p-2 text-gray-600" colspan="4">No syncs yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="border-t border-gray-200 py-3">
+      <summary class="cursor-pointer font-semibold">What is copied</summary>
+      <ul class="mt-3">
+        {% for s in sources %}
+          <li class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-2">
+            <span class="break-all">
+              {% if s.case_type %}Cases of type {{ s.case_type }}{% elif s.app_id or s.xmlns %}Forms{% if s.app_id %} of app {{ s.app_id }}{% endif %}{% if s.xmlns %}, form {{ s.xmlns }}{% endif %}{% else %}All {{ s.get_kind_display|lower }}{% endif %}
+              <span class="text-gray-600">&middot; {% if not s.enabled %}off{% elif not s.watermark %}not read yet{% else %}read up to {{ s.watermark|date:"j M Y, H:i" }} UTC{% if not s.backfill_complete %}, first read unfinished{% endif %}{% endif %}</span>
+            </span>
+            {% if is_admin %}
+              <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+                <input type="hidden" name="action" value="toggle_source"><input type="hidden" name="source_id" value="{{ s.pk }}">
+                <button class="cursor-pointer underline">{% if s.enabled %}Turn off{% else %}Turn on{% endif %}</button>
+              </form>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="py-2 text-gray-600">Nothing is set up to be copied.</li>
+        {% endfor %}
+      </ul>
+      {% if is_admin %}
+        <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 flex flex-wrap items-end gap-3">
+          {% csrf_token %}<input type="hidden" name="action" value="add_source">
+          <label>Copy only some
+            <select name="kind" class="mt-1 block rounded border border-gray-400 p-2"><option value="forms">Forms</option><option value="cases">Cases</option></select>
+          </label>
+          <label>App id (forms) <input name="app_id" class="mt-1 block rounded border border-gray-400 p-2"></label>
+          <label>Form namespace (forms) <input name="xmlns" class="mt-1 block rounded border border-gray-400 p-2"></label>
+          <label>Case type (cases) <input name="case_type" class="mt-1 block rounded border border-gray-400 p-2"></label>
+          <button class="cursor-pointer rounded border border-gray-400 px-3 py-2">Add</button>
+        </form>
+      {% endif %}
+    </details>
+
+    <details class="border-t border-gray-200 py-3" {% if external %}open{% endif %}>
+      <summary class="cursor-pointer font-semibold">Where the data is kept: {% if project.store == "external" %}your database{% else %}labs{% endif %}</summary>
+      {% if project.store == "external" %}
+        <p class="mt-3">In <strong>{{ external.host }}</strong> (database {{ external.dbname }}, schema {{ external.schema }}). Labs keeps none of this project's data.</p>
+      {% endif %}
+      {% if is_admin %}
+        <p class="mt-3 font-semibold">Use a database you host</p>
+      <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2 text-sm">
+        {% csrf_token %}<input type="hidden" name="action" value="save_database">
+        <label>Host <input name="host" value="{{ external.host }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label>Port <input name="port" value="{{ external.port|default:5432 }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label>Database <input name="dbname" value="{{ external.dbname }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label>Schema <input name="schema" value="{{ external.schema|default:'labs_commcare' }}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label>User <input name="username" value="{{ external.username }}" autocomplete="off" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" placeholder="{% if external %}unchanged{% endif %}" class="mt-1 block w-full rounded border border-gray-300 p-1.5"></label>
+        <label class="sm:col-span-2">Certificate
+          <select name="sslmode" class="mt-1 block rounded border border-gray-300 p-1.5">
+            {% for value, label in db_modes %}<option value="{{ value }}" {% if external.sslmode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <p class="sm:col-span-2 text-xs text-gray-500">
+          Use a database user that owns only the schema above: labs creates two tables and a version table
+          there, and nothing else. Labs connects over TLS, verifies the certificate, and reaches only public addresses.
+        </p>
+        <div class="sm:col-span-2"><button class="rounded border border-gray-300 px-3 py-1.5">Save details</button></div>
+      </form>
+      {% if external %}
+        <div class="mt-3 flex flex-wrap gap-3">
+          <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+            <input type="hidden" name="action" value="check_database">
+            <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Check the connection</button>
+          </form>
+          {% if project.store == "external" %}
+            <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+              <input type="hidden" name="action" value="use_labs">
+              <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Move the data back to labs</button>
+            </form>
+          {% else %}
+            <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+              <input type="hidden" name="action" value="use_database">
+              <button class="rounded bg-brand-indigo px-3 py-1.5 text-sm font-semibold text-white">Keep this project's data in this database</button>
+            </form>
+            <form method="post" action="{% url 'hq:project_action' project.pk %}">{% csrf_token %}
+              <input type="hidden" name="action" value="remove_database">
+              <button class="rounded border border-gray-300 px-3 py-1.5 text-sm">Remove these details</button>
+            </form>
+          {% endif %}
+        </div>
+        <p class="mt-2 text-xs text-gray-500">Moving starts the project's read from CommCare again, into the new place, and removes what was kept in the old one.</p>
+      {% endif %}
+      {% endif %}
+    </details>
+
+    <details class="border-t border-gray-200 py-3">
+      <summary class="cursor-pointer font-semibold">People ({{ members|length }})</summary>
+      <ul class="mt-3 text-gray-700">
+        {% for m in members %}<li>{{ m.user.name|default:m.user.username }} ({{ m.get_role_display }})</li>{% endfor %}
+      </ul>
+      <p class="mt-1 text-gray-600">Who belongs comes from CommCare and is checked again when someone signs in.</p>
+    </details>
+  </section>
 {% endblock %}

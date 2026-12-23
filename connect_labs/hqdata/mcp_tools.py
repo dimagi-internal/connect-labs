@@ -18,7 +18,8 @@ from connect_labs.audit_trail.models import Action
 from connect_labs.hqdata.access import is_project_admin, may_use_project, visible_projects
 from connect_labs.hqdata.audit import project_denied, project_event
 from connect_labs.hqdata.computed import ComputedWarming
-from connect_labs.hqdata.models import HQProject, HQSyncRun
+from connect_labs.hqdata.counts import count_in_background
+from connect_labs.hqdata.models import HQProject, HQProjectKey, HQSyncRun
 from connect_labs.hqdata.pipelines import (
     PipelineProblem,
     delete_pipeline,
@@ -73,6 +74,8 @@ def _summary(project: HQProject) -> dict:
         "status": project.status,
         "last_synced_at": project.last_synced_at.isoformat() if project.last_synced_at else None,
         "last_error": project.last_error,
+        "has_api_key": HQProjectKey.objects.filter(project=project).exists(),
+        "deleting_stored_data": project.is_purging,
     }
 
 
@@ -134,20 +137,18 @@ def commcare_project_list(user, **_):
     name="commcare_project_get",
     description=(
         "One CommCare project: its sources and how far each has been read, recent syncs, "
-        "and how many forms and cases are stored."
+        "and how many forms and cases were stored when last counted (counted_at)."
     ),
     input_schema={"type": "object", "properties": {"project_id": _PROJECT_ID}, "required": ["project_id"]},
 )
 def commcare_project_get(user, project_id=None, **_):
     project = _project(user, project_id)
-    try:
-        with store_for(project).session() as store:
-            counts = {
-                "forms": store.forms(project.pk).filter(deleted_at__isnull=True).count(),
-                "cases": store.cases(project.pk).filter(deleted_at__isnull=True).count(),
-            }
-    except StoreUnavailable as exc:
-        counts = {"unavailable": str(exc)}
+    count_in_background(project)
+    counts = {
+        "forms": project.form_count,
+        "cases": project.case_count,
+        "counted_at": project.counted_at.isoformat() if project.counted_at else None,
+    }
     runs = HQSyncRun.objects.filter(source__project=project).select_related("source").order_by("-started_at")[:10]
     return {
         **_summary(project),
@@ -227,12 +228,11 @@ def commcare_project_create(user, domain="", **_):
     wants_progress=True,
 )
 def commcare_project_sync(user, project_id=None, mode=None, progress=NULL_PROGRESS, **_):
-    from connect_labs.hqdata.jobs import run_sync
+    from connect_labs.hqdata.jobs import refuse_unless_syncable, run_sync
 
     project = HQProject.objects.filter(pk=project_id).first() if isinstance(project_id, int) else None
-    # The person whose CommCare sign-in the project syncs with may always run it (that sign-in, which
-    # CommCare checks on every call, is the authority, not a 24 hour membership stamp). Anyone else
-    # must be a member.
+    # The person the project's schedule runs as may always run it (the project's API key, which CommCare
+    # checks on every call, is the authority, not a 24 hour membership stamp). Anyone else must be a member.
     if project is None or (project.sync_owner_id != user.pk and not may_use_project(user, project)):
         project_denied(project_id if isinstance(project_id, int) else None, user, kind="sync")
         raise MCPToolError("NOT_FOUND", "No such CommCare project, or you are not a member of it.")
@@ -240,19 +240,19 @@ def commcare_project_sync(user, project_id=None, mode=None, progress=NULL_PROGRE
         raise MCPToolError("INVALID_SCHEMA", "mode must be delta, full or reconcile.")
     if mode in ("full", "reconcile"):
         _admin(user, project)
-    if project.sync_owner_id is None or project.status == HQProject.STATUS_NEEDS_REAUTH:
-        raise MCPToolError(
-            "PERMISSION_DENIED",
-            "Nobody's CommCare sign-in is attached to this project. Use the project page to attach yours.",
-        )
+    try:
+        refuse_unless_syncable(project)
+    except Refused as exc:
+        raise MCPToolError("PERMISSION_DENIED", f"{exc} A project admin does that on the project's page.")
     return {**_summary(project), **run_sync(project, user, mode, progress)}
 
 
 @register(
     name="commcare_project_set_storage",
     description=(
-        "Choose whether a project is kept and refreshed on a schedule ('persistent', using your CommCare sign-in) "
-        "or fetched only when asked ('live'). Project admins only."
+        "Choose whether a project is kept and refreshed on a schedule ('persistent', which needs the project's own "
+        "CommCare API key, added on its page) or synced only when asked ('live', which leaves what is stored). "
+        "Project admins only."
     ),
     input_schema={
         "type": "object",

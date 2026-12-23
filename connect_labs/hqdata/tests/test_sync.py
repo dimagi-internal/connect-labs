@@ -207,7 +207,7 @@ def test_sync_project_records_success_and_isolates_a_failing_source(project, for
     assert HQForm.objects.count() == 1
 
 
-def test_auth_failure_marks_the_project_as_needing_the_owner_to_sign_in(project, forms_source):
+def test_auth_failure_marks_the_project_as_needing_a_working_key(project, forms_source):
     from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
 
     class Denied(FakeBackend):
@@ -221,7 +221,7 @@ def test_auth_failure_marks_the_project_as_needing_the_owner_to_sign_in(project,
     assert not project.sync_due(T0 + timedelta(days=1))
 
 
-def test_a_project_with_no_sync_owner_cannot_be_read_headlessly(project, forms_source):
+def test_a_project_with_no_key_cannot_be_synced(project, forms_source):
     results = sync_project(project)
     assert isinstance(results[None], BackendUnavailable)
     project.refresh_from_db()

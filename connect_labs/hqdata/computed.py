@@ -221,6 +221,12 @@ def fill(user, project: HQProject, name: str, params: dict, token: str) -> None:
             return
         cache.set(key, done, RESULT_SECONDS)
         cache.set(latest_key(project, name, params), done, 30 * RESULT_SECONDS)
+        # The data was deleted while this ran: a result of it must not outlive it. Asked after keeping it, so a
+        # deletion asked for later than this clears it itself.
+        if not HQProject.objects.filter(
+            pk=project.pk, data_generation=project.data_generation, purge_started_at=None
+        ).exists():
+            cache.delete_many([key, latest_key(project, name, params)])
 
 
 def _failed(project: HQProject, name, error: str) -> dict:

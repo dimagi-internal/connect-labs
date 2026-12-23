@@ -8,8 +8,9 @@ import pytest
 
 import connect_labs.hqdata.mcp_tools  # noqa: F401 -- registers the tools
 from connect_labs.hqdata.access import create_project
-from connect_labs.hqdata.models import HQCase, HQForm, HQProject, HQProjectMember, HQSource
-from connect_labs.hqdata.tests.conftest import make_hq_user, make_pipeline
+from connect_labs.hqdata.counts import refresh_counts
+from connect_labs.hqdata.models import HQCase, HQForm, HQProjectKey, HQProjectMember, HQSource
+from connect_labs.hqdata.tests.conftest import add_key, make_hq_user, make_pipeline
 from connect_labs.mcp import server as mcp_server
 from connect_labs.mcp import token_scopes
 from connect_labs.mcp.models import MCPAccessToken
@@ -34,6 +35,7 @@ def project(me):
     project = create_project(me, "demo", hq_host=HOST, can_read_domain=lambda: True)
     HQSource.objects.create(project=project, kind="forms")
     HQSource.objects.create(project=project, kind="cases")
+    add_key(project)
     return project
 
 
@@ -149,10 +151,13 @@ def test_list_and_get_describe_my_projects_only(me, project):
     other = create_project(UserFactory(), "theirs", hq_host=HOST, can_read_domain=lambda: True)
     stored_form(project, "f1", "ann")
     HQCase.objects.create(project_id=project.pk, case_id="c1", case_type="child")
+    refresh_counts(project.pk)
     listed = call("commcare_project_list", me)["projects"]
     assert [p["domain"] for p in listed] == ["demo"] and other.domain not in str(listed)
     got = call("commcare_project_get", me, project_id=project.pk)
-    assert got["stored"] == {"forms": 1, "cases": 1} and {s["kind"] for s in got["sources"]} == {"forms", "cases"}
+    assert got["stored"].pop("counted_at") and got["stored"] == {"forms": 1, "cases": 1}
+    assert got["has_api_key"] is True and "kkkk" not in str(got)
+    assert {s["kind"] for s in got["sources"]} == {"forms", "cases"}
 
 
 # -- reading ---------------------------------------------------------------------------------
@@ -345,8 +350,8 @@ def test_any_member_can_sync_but_a_full_read_needs_an_admin(me, project):
             call("commcare_project_sync", me, project_id=project.pk, mode="bogus")
 
 
-def test_the_person_whose_sign_in_syncs_the_project_may_run_it_after_their_membership_has_lapsed(me, project):
-    """The schedule runs as that person. CommCare checks their sign-in on every call, not a 24 hour stamp."""
+def test_the_person_the_schedule_runs_as_may_run_it_after_their_membership_has_lapsed(me, project):
+    """The schedule runs as that person. CommCare checks the project's key on every call, not a 24 hour stamp."""
     HQProjectMember.objects.filter(project=project, user=me).update(
         verified_at=datetime(2020, 1, 1, tzinfo=timezone.utc)
     )
@@ -359,11 +364,13 @@ def test_the_person_whose_sign_in_syncs_the_project_may_run_it_after_their_membe
     assert caught.value.code == "NOT_FOUND" and not sync.called
 
 
-def test_a_project_with_nobodys_sign_in_cannot_be_synced(me, project):
-    HQProject.objects.filter(pk=project.pk).update(sync_owner=None)
+def test_a_project_with_no_api_key_cannot_be_synced(me, project):
+    HQProjectKey.objects.all().delete()
     with ran() as sync:
-        with pytest.raises(MCPToolError):
+        with pytest.raises(MCPToolError, match="API key"):
             call("commcare_project_sync", me, project_id=project.pk)
+        with pytest.raises(MCPToolError, match="API key"):
+            call("commcare_project_set_storage", me, project_id=project.pk, storage_mode="persistent")
     assert not sync.called
 
 

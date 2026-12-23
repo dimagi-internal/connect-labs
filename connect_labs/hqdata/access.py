@@ -105,7 +105,8 @@ def create_project(
     ``can_read_domain`` is the proof: it must return True only if the person's own token can
     read forms in the domain right now (``CommCareDataAccess.verify_hq_access``, which needs
     HQ's Edit Data permission). Nothing is created or granted without it. The first person
-    in becomes the project's admin and its sync owner (whose token scheduled syncs use).
+    in becomes the project's admin and its sync owner (the person scheduled syncs run
+    as; they read CommCare with the project's API key).
     """
     domain = domain.strip().lower()
     if not DOMAIN_RE.match(domain):

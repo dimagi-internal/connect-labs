@@ -14,6 +14,7 @@ from connect_labs.hqdata.jobs import queue_sync, run_sync, sync_budget_seconds
 from connect_labs.hqdata.models import HQForm, HQProject, HQSource, HQSyncRun
 from connect_labs.hqdata.projects import Refused
 from connect_labs.hqdata.tasks import sync_due_projects
+from connect_labs.hqdata.tests.conftest import add_key
 from connect_labs.hqdata.tests.test_sync import T0, FakeBackend, form
 from connect_labs.mcp.models import MCPJob
 from connect_labs.users.tests.factories import UserFactory
@@ -32,6 +33,7 @@ def project(owner):
     project = create_project(owner, "demo", hq_host=HOST, can_read_domain=lambda: True)
     HQSource.objects.create(project=project, kind="forms")
     HQProject.objects.filter(pk=project.pk).update(storage_mode="persistent")
+    add_key(project)
     project.refresh_from_db()
     return project
 
@@ -79,7 +81,7 @@ def test_the_schedule_and_a_continuation_run_as_the_person_whose_sign_in_syncs(p
 def test_nobody_to_run_it_as_is_refused(project):
     HQProject.objects.filter(pk=project.pk).update(sync_owner=None)
     project.refresh_from_db()
-    with pytest.raises(Refused, match="CommCare sign-in"):
+    with pytest.raises(Refused, match="Nobody runs"):
         queue_sync(project)
 
 
@@ -96,6 +98,7 @@ def test_a_sync_already_queued_or_running_is_returned_not_doubled(project, owner
     assert MCPJob.objects.count() == 1
     other = create_project(owner, "other", hq_host=HOST, can_read_domain=lambda: True)
     HQSource.objects.create(project=other, kind="forms")
+    add_key(other)
     with mock.patch("connect_labs.hqdata.jobs.sync_project", return_value={}):
         assert "already_running" not in queue_sync(other)  # another project's sync is not this one's
 

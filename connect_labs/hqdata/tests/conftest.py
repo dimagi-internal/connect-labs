@@ -45,6 +45,15 @@ def make_hq_user(client, *, domains=("demo",), username="simon@example.org", **u
     return user
 
 
+def add_key(project, *, by=None):
+    """Give a project a CommCare API key, as if CommCare had accepted it."""
+    from connect_labs.hqdata.models import HQProjectKey
+
+    return HQProjectKey.objects.create(
+        project=project, hq_username="reader@example.org", api_key="k" * 40, added_by=by or project.sync_owner
+    )
+
+
 # -- a second, real PostgreSQL database standing in for a customer's -------------------------
 
 
