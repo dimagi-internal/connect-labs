@@ -717,6 +717,11 @@ class TestThePublicPage:
         document = receipt.documents.get()
         assert (document.kind, document.content_type) == ("photo", "image/jpeg")
 
+    def test_the_photo_is_shown_back_before_it_is_sent(self, client, issued):
+        body = client.get(_url(issued["token"])).content.decode()
+        assert "data-photo-preview" in body
+        assert "supply_chain/photo_preview" in body
+
     def test_a_file_that_is_not_a_picture_is_refused_and_nothing_is_received(self, client, issued, world):
         fake = SimpleUploadedFile("cartons.jpg", b"<html>", content_type="image/jpeg")
         self._sign(client, issued, world, received_by="Test Receiver", photo=fake)

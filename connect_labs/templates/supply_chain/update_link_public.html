@@ -1,9 +1,10 @@
 {% extends 'supply_chain/_update_link_shell.html' %}
-{% load crispy_forms_tags supply_chain_extras %}
+{% load crispy_forms_tags static supply_chain_extras %}
 
 {% comment %}
 No icon font here: base.html gets Font Awesome from the vendors JS bundle, and
-this page loads no script at all.
+the one script this page loads is its own small one, which shows a delivery photo
+back before it is sent. Every form works without it.
 
 What an organisation sees behind its update link. Only what the link covers:
 its orders (with their dispatches) and its supply points. Nothing else in the
@@ -179,4 +180,5 @@ own prefix so seven of them cannot collide.
   keep it to the people who need it.
 </p>
 
+<script src="{% static 'supply_chain/photo_preview.js' %}" defer></script>
 {% endblock %}
