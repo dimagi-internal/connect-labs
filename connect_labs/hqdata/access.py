@@ -1,7 +1,8 @@
 """Who may use a CommCare project.
 
 The rule is one function, ``may_use_project``, and everything that reads a project's data
-(pipelines, queries, MCP tools, pages) goes through it, cached reads included.
+(pipelines, queries, MCP tools, pages) goes through it, cached reads included. The project's own page
+(its state, counts and settings, none of CommCare's data) asks ``may_manage_project`` instead.
 
 Membership comes from CommCare itself: when a person signs in (or proves access again) the
 domains their HQ account lists are written here with a timestamp; a membership older than
@@ -14,6 +15,7 @@ import re
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from connect_labs.hqdata.models import HQIdentity, HQProject, HQProjectMember
@@ -38,6 +40,29 @@ def may_use_project(user, project: HQProject, now: datetime | None = None) -> bo
 def is_project_admin(user, project: HQProject) -> bool:
     """Whether the person is an admin of the project (the one who added it, or one made so)."""
     return HQProjectMember.objects.filter(project=project, user=user, role=HQProjectMember.ROLE_ADMIN).exists()
+
+
+def may_manage_project(user, project: HQProject) -> bool:
+    """Whether the person may open the project's own page: a verified member, or an admin on labs' record.
+
+    An admin needs no current proof from CommCare, so someone who has disconnected CommCare can still stop
+    the sync and delete what labs stores. It gives no way to CommCare's data: whatever shows or could move
+    that asks ``may_use_project``. An admin whose project CommCare did not list when last asked is refused.
+    """
+    return manageable_projects(user).filter(pk=project.pk).exists()
+
+
+def manageable_projects(user, now: datetime | None = None):
+    """The projects whose own page the person may open (``may_manage_project``)."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return HQProject.objects.none()
+    now = now or timezone.now()
+    as_admin = Q(role=HQProjectMember.ROLE_ADMIN)
+    identity = HQIdentity.objects.filter(user=user).first()
+    if identity is not None:
+        as_admin &= Q(project__domain__in=[d.strip().lower() for d in identity.domains])
+    mine = HQProjectMember.objects.filter(Q(verified_at__gt=now - MEMBERSHIP_TTL) | as_admin, user=user)
+    return HQProject.objects.filter(pk__in=mine.values("project_id"))
 
 
 def require_project(user, project: HQProject, now: datetime | None = None) -> None:

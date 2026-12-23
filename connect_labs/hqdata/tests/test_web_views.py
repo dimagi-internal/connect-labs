@@ -44,14 +44,63 @@ def test_a_connect_person_without_commcare_is_asked_not_sent_to_commcare(client,
     settings.COMMCARE_OAUTH_CLIENT_ID = "client"
     connect_user = UserFactory()
     client.force_login(connect_user)
-    resp = client.get("/commcare/")
+    resp = client.get("/commcare/projects/7/workflows/")
     assert resp.status_code == 403
-    assert 'href="/labs/commcare/initiate/?next=%2Fcommcare%2F"' in resp.content.decode()
+    assert 'href="/labs/commcare/initiate/?next=%2Fcommcare%2Fprojects%2F7%2Fworkflows%2F"' in resp.content.decode()
     # A form post cannot be come back to, so that goes to the list of projects.
-    assert '?next=%2Fcommcare%2F"' in client.post("/commcare/projects/7/act/").content.decode()
+    assert '?next=%2Fcommcare%2F"' in client.post("/commcare/projects/new/").content.decode()
     # Connecting brings them back to the page they asked for.
     client.get("/labs/commcare/initiate/", {"next": "/commcare/projects/7/"})
     assert client.session["commcare_oauth_next"] == "/commcare/projects/7/"
+
+
+@pytest.fixture
+def disconnected_admin(client):
+    """A Connect person who added a project long ago and has since disconnected CommCare."""
+    user = UserFactory()
+    project = add_project(user, storage_mode="persistent")
+    HQProjectMember.objects.filter(project=project).update(verified_at=timezone.now() - timedelta(days=30))
+    client.force_login(user)
+    return project
+
+
+def test_an_admin_manages_their_project_without_a_commcare_connection(client, disconnected_admin):
+    project = disconnected_admin
+    home = client.get("/commcare/")
+    assert home.status_code == 200 and f"/commcare/projects/{project.pk}/" in home.content.decode()
+    assert client.get(f"/commcare/projects/{project.pk}/").status_code == 200
+    with mock.patch("connect_labs.hqdata.purge._begin"):
+        post(client, project, "delete_data", confirm_domain="demo")
+    project.refresh_from_db()
+    assert project.is_purging and not project.is_persistent
+
+
+def test_that_admin_reaches_no_commcare_data_and_cannot_send_it_elsewhere(client, disconnected_admin):
+    project = disconnected_admin
+    for page in ("workflows/", "pipelines/", "workflows/1/", "workflows/1/pipeline-data/", "pipelines/1/"):
+        assert client.get(f"/commcare/projects/{project.pk}/{page}").status_code == 403, page
+    with mock.patch("connect_labs.hqdata.web.views.switch_store") as switch:
+        post(client, project, "use_database")
+    post(client, project, "save_database", host="db.example.org", dbname="d", username="u", password="p")
+    from connect_labs.hqdata.models import HQExternalDatabase
+
+    assert not switch.called and not HQExternalDatabase.objects.exists()
+
+
+def test_a_plain_member_or_a_stranger_without_a_connection_is_asked_to_connect(client, disconnected_admin):
+    project = disconnected_admin
+    member = UserFactory()
+    HQProjectMember.objects.create(
+        project=project, user=member, role="member", verified_at=timezone.now() - timedelta(days=2)
+    )
+    for person in (member, UserFactory()):
+        client.force_login(person)
+        for pk in (project.pk, 987654):  # the same answer whether or not the project exists
+            assert b"hq-connect-first" in client.get(f"/commcare/projects/{pk}/").content
+        assert f"/commcare/projects/{project.pk}/" not in client.get("/commcare/").content.decode()
+        post(client, project, "delete_data", confirm_domain="demo")
+    project.refresh_from_db()
+    assert not project.is_purging
 
 
 def test_a_commcare_session_whose_token_is_gone_is_signed_out(client):

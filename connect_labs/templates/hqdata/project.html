@@ -43,6 +43,7 @@
   <p class="mb-8 flex flex-wrap gap-3 text-sm">
     <a class="rounded border border-gray-400 bg-white px-3 py-2 font-semibold" href="{% url 'hq:workflow_list' project.pk %}">Workflows</a>
     <a class="rounded border border-gray-400 bg-white px-3 py-2 font-semibold" href="{% url 'hq:pipeline_list' project.pk %}">Pipelines</a>
+    {% if not connected %}<span class="self-center text-gray-600">These show CommCare data, so they ask you to connect CommCare.</span>{% endif %}
   </p>
 
   {% if not project.is_purging %}
@@ -231,7 +232,9 @@
       {% if project.store == "external" %}
         <p class="mt-3">In <strong>{{ external.host }}</strong> (database {{ external.dbname }}, schema {{ external.schema }}). Labs keeps none of this project's data.</p>
       {% endif %}
-      {% if is_admin %}
+      {% if is_admin and not proven %}
+        <p class="mt-3 text-gray-600">To change this, connect CommCare first.</p>
+      {% elif is_admin %}
         <p class="mt-3 font-semibold">Use a database you host</p>
       <form method="post" action="{% url 'hq:project_action' project.pk %}" class="mt-3 grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2 text-sm">
         {% csrf_token %}<input type="hidden" name="action" value="save_database">

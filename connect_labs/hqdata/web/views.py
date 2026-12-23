@@ -14,7 +14,7 @@ from django.shortcuts import render as django_render
 from django.views.decorators.http import require_POST
 
 from connect_labs.hqdata import purge
-from connect_labs.hqdata.access import is_project_admin, may_use_project, visible_projects
+from connect_labs.hqdata.access import is_project_admin, manageable_projects, may_manage_project, may_use_project
 from connect_labs.hqdata.audit import project_denied
 from connect_labs.hqdata.counts import count_in_background
 from connect_labs.hqdata.external import SECURE_SSLMODES, check_connection
@@ -43,7 +43,7 @@ from connect_labs.hqdata.pipelines import (
 from connect_labs.hqdata.projects import Refused, register_project, set_storage
 from connect_labs.hqdata.store_schema import SCHEMA_NAME_RE
 from connect_labs.hqdata.store_switch import SwitchRefused, switch_store
-from connect_labs.hqdata.web.decorators import ProjectNotYours, hq_login_required
+from connect_labs.hqdata.web.decorators import ConnectFirst, ProjectNotYours, hq_login_required
 from connect_labs.labs.integrations.commcare.oauth_views import disconnect_commcare
 from connect_labs.labs.models import UserCCHQToken, WorkflowSchedule
 
@@ -70,9 +70,20 @@ def _project_for(request: HttpRequest, project_id: int) -> HQProject:
     return project
 
 
-@hq_login_required
+def _managed_project(request: HttpRequest, project_id: int) -> HQProject:
+    """The project for its own page, which an admin may open without a CommCare connection."""
+    project = HQProject.objects.filter(pk=project_id).first()
+    if project is not None and may_manage_project(request.user, project):
+        return project
+    if request.hq_token is None:
+        raise ConnectFirst  # the same answer whether or not the project exists
+    project_denied(project_id, request.user, kind="page")
+    raise ProjectNotYours
+
+
+@hq_login_required(connected=False)
 def home(request: HttpRequest) -> HttpResponse:
-    projects = visible_projects(request.user).order_by("domain")
+    projects = manageable_projects(request.user).order_by("domain")
     identity = HQIdentity.objects.filter(user=request.user).first()
     # Every project CommCare lists for the person that they are not a member of here yet: ones nobody has
     # added AND ones someone else already added (adding one of those joins it; register_project proves
@@ -80,7 +91,16 @@ def home(request: HttpRequest) -> HttpResponse:
     # to reach a project a colleague had added.
     mine = {p.domain.lower() for p in projects}
     joinable = sorted(d for d in (identity.domains if identity else []) if d.lower() not in mine)
-    return render(request, "hqdata/home.html", {"projects": projects, "identity": identity, "unregistered": joinable})
+    return render(
+        request,
+        "hqdata/home.html",
+        {
+            "projects": projects,
+            "identity": identity,
+            "unregistered": joinable,
+            "connected": request.hq_token is not None,
+        },
+    )
 
 
 @hq_login_required
@@ -121,9 +141,9 @@ def _sync_state(project: HQProject, key: HQProjectKey | None) -> dict:
     return {"word": "Not syncing", "tone": "gray", "text": text}
 
 
-@hq_login_required
+@hq_login_required(connected=False)
 def project_detail(request: HttpRequest, project_id: int) -> HttpResponse:
-    project = _project_for(request, project_id)
+    project = _managed_project(request, project_id)
     sources = list(project.sources.order_by("kind", "app_id", "xmlns", "case_type"))
     count_in_background(project)
     # Only what the page shows about the key: the key itself is never read here.
@@ -142,6 +162,8 @@ def project_detail(request: HttpRequest, project_id: int) -> HttpResponse:
             "sources": sources,
             "runs": runs,
             "is_admin": is_admin,
+            "connected": request.hq_token is not None,
+            "proven": may_use_project(request.user, project),
             "members": project.members.select_related("user").order_by("role", "user__name"),
             "key": key,
             "other_keys": reusable_keys(request.user, project).defer("api_key") if is_admin else [],
@@ -179,14 +201,21 @@ _ADMIN_ONLY = {
     "use_labs",
     "remove_database",
 }
+# These decide where CommCare's data goes, so labs' record of who is an admin is not enough for them.
+_NEEDS_PROOF = {"save_database", "check_database", "use_database", "use_labs", "remove_database"}
 _CONNECTION_FIELDS = ("host", "port", "dbname", "schema", "username")
 
 
-@hq_login_required
+@hq_login_required(connected=False)
 @require_POST
 def project_action(request: HttpRequest, project_id: int) -> HttpResponse:
-    project = _project_for(request, project_id)
+    project = _managed_project(request, project_id)
     action = request.POST.get("action", "")
+    # A sync job runs as the person who asked, and refuses one who is neither verified nor the sync owner.
+    runs_as_them = action in ("sync_now", "full_resync") and project.sync_owner_id != request.user.pk
+    if (action in _NEEDS_PROOF or runs_as_them) and not may_use_project(request.user, project):
+        messages.error(request, "Connect CommCare first: labs has to check you still belong to this project.")
+        return redirect("hq:project_detail", project_id=project.pk)
     if action in _ADMIN_ONLY and not is_project_admin(request.user, project):
         messages.error(request, "Only a project admin can do that.")
         return redirect("hq:project_detail", project_id=project.pk)

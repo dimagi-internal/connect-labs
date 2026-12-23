@@ -22,13 +22,15 @@
       </table>
       </div>
     {% else %}
-      <p class="text-sm text-gray-600">You have not added a project yet.</p>
+      <p class="text-sm text-gray-600">{% if connected %}You have not added a project yet.{% else %}Projects you are an admin of show here. To see any others, connect CommCare.{% endif %}</p>
     {% endif %}
   </section>
 
   <section>
     <h2 class="mb-3 text-lg font-semibold">Add or join a project</h2>
-    {% if unregistered %}
+    {% if not connected %}
+      <p class="text-sm text-gray-600">To add or join a project, <a class="underline" href="{% url 'labs:commcare_initiate' %}?next=/commcare/">connect CommCare</a>: labs asks it which projects you belong to.</p>
+    {% elif unregistered %}
       <form method="post" action="{% url 'hq:project_create' %}" class="flex items-end gap-3">
         {% csrf_token %}
         <label class="text-sm">CommCare project

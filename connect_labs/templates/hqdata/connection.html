@@ -16,10 +16,10 @@
       <form method="post" class="mt-4">{% csrf_token %}
         <button class="cursor-pointer rounded bg-red-700 px-3 py-2 font-semibold text-white">Disconnect CommCare</button>
       </form>
-      <p class="mt-2 text-gray-700">Cancels the sign-in at CommCare and deletes labs' copy.{% if present_mode %} It also signs you out.{% endif %} CommCare projects here stay closed to you until you connect again.</p>
+      <p class="mt-2 text-gray-700">Cancels the sign-in at CommCare and deletes labs' copy.{% if present_mode %} It also signs you out.{% endif %} You can still open and manage projects you are an admin of. Pages that show CommCare data ask you to connect again.</p>
     {% else %}
       <p><strong>Not connected.</strong> Labs holds no CommCare sign-in for you.</p>
-      <p class="mt-2 text-gray-700">Opening <a class="underline" href="{% url 'hq:home' %}">CommCare projects</a> asks you to connect.</p>
+      <p class="mt-2 text-gray-700">You can still open and manage <a class="underline" href="{% url 'hq:home' %}">projects you are an admin of</a>. Pages that show CommCare data ask you to connect.</p>
     {% endif %}
     <p class="mt-4 text-gray-700">You can see every app that can use your CommCare account <a class="underline" href="{{ hq_apps_url }}" target="_blank" rel="noopener">in CommCare<span class="sr-only"> (opens a new tab)</span></a>.</p>
   </section>
