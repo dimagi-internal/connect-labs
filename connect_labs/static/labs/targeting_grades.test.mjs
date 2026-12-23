@@ -43,7 +43,7 @@ test('an area graded last time starts with that grade, and says so', () => {
   const previous = {
     'b-baidoa': {
       grade: 'not_confident',
-      grade_label: 'Not confident',
+      grade_label: 'Willing, not confident',
       note: 'roads',
     },
   };

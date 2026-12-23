@@ -3,7 +3,7 @@
 These pin (solicitations/targeting.py, geography_views.AreaAnswersView):
   * a targeting link can ask for a call: what is saved is that call's answer, and stays simulated when the link is;
   * the page an organisation fills in shows the call's need map, ranked, and each place's rank beside its grade;
-  * the combined page orders places by need, one column per organisation, and counts who could work there now;
+  * the combined page orders places by need, one column per organisation, and counts who could work there;
   * the preview of the entry page opens signed in and saves nothing;
   * only the call's managers and Dimagi staff read the combined page; a private or internal map is never shown.
 """
@@ -28,7 +28,7 @@ def _square(x, y, d=0.2):
     return {"type": "Polygon", "coordinates": [[[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]]]}
 
 
-SHAPES = {"d-high": _square(43, 2), "d-mid": _square(44, 2), "d-low": _square(45, 2)}
+SHAPES = {"d-high": _square(43, 2), "d-mid": _square(44, 2), "d-low": _square(45, 2), "d-ken": _square(40, 1)}
 
 
 def area(name, bid, **extra):
@@ -184,9 +184,34 @@ def test_answers_are_listed_by_need_with_who_could_work_there(client, world):
     page = client.get(reverse("solicitations:area_answers", args=[world["call"].public_id]))
     assert page.status_code == 200 and 'data-testid="aa-simulated"' in page.content.decode()
     table = page.context["table"]
-    assert [(r["name"], r["ready"]) for r in table["rows"]] == [("Hightown", 2), ("Midtown", 0), ("Lowtown", 1)]
-    assert [bool(c) for c in table["rows"][1]["cells"]] == [False, True]
-    assert table["ready_places"] == 2
+    assert [(r["name"], r["could_work"]) for r in table["rows"]] == [("Hightown", 2), ("Lowtown", 1)]
+    assert [bool(c) for c in table["rows"][1]["cells"]] == [True, False]
+
+
+def test_willing_but_not_confident_counts_and_a_place_nobody_could_work_in_is_never_a_zero(client, world):
+    _answer(world, world["a"], ("Hightown", "d-high", "not_confident"), ("Midtown", "d-mid", "unsafe"))
+    _answer(world, world["b"], ("Hightown", "d-high", "no_access"), ("Lowtown", "d-low", "could_expand"))
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answers", args=[world["call"].public_id]))
+    table = page.context["table"]
+    assert [(r["name"], r["could_work"]) for r in table["rows"]] == [("Hightown", 1), ("Lowtown", 1)]
+    assert [r["name"] for r in table["nobody"]] == ["Midtown"]
+    assert [item["label"] for item in page.context["ready_legend"]] == ["1", "2", "3 or more"]
+    drawn = next(la for la in page.context["picker"]["layers"] if la["id"] == "ready")["areas"]
+    assert [(a["name"], a["tip"]) for a in drawn] == [
+        ("Hightown", "1 organisation could work here"),
+        ("Lowtown", "1 organisation could work here"),
+    ]
+    body = page.content.decode()
+    assert "Said they can't work:" in body and "Midtown" in body[body.index('data-testid="aa-nobody"') :]
+    assert "Willing, unsure" in body and "Willing, not confident" in body
+
+
+def test_when_nobody_could_work_anywhere_the_page_still_says_who_answered(client, world):
+    _answer(world, world["a"], ("Midtown", "d-mid", "unsafe"))
+    client.force_login(world["manager"])
+    body = client.get(reverse("solicitations:area_answers", args=[world["call"].public_id])).content.decode()
+    assert 'data-testid="aa-nobody"' in body and 'data-testid="aa-empty"' not in body
 
 
 def test_a_place_without_its_own_figure_takes_that_of_the_area_it_lies_in():
@@ -245,7 +270,7 @@ def test_the_tools_set_the_need_map_and_read_the_answers(world):
         "need_rank": 1,
         "need": None,
         "grades": ["working"],
-        "could_work_now": 1,
+        "could_work": 1,
     }
 
 
@@ -272,4 +297,30 @@ def test_the_entry_page_opens_on_the_country_need_is_given_for(client, world):
     page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
     assert page.context["picker"]["start_countries"] == ["SOM"]
     assert page.context["tg_config"]["places_only"] is True
-    assert "Where you could work</h1>" in page.content.decode()
+
+
+def test_need_for_one_country_puts_the_map_first_and_asks_for_no_country(client, world):
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
+    body = page.content.decode()
+    assert page.context["picker"]["one_country"] == "SOM" and page.context["tg_config"]["compact"] is True
+    assert "Where could you work in Somalia?</h1>" in body
+    assert "Click a district or search for it" in body
+    assert body.index('id="sap-geo-search"') < body.index('data-testid="tg-need-map"') < body.index('id="sap-geo-map"')
+    # The list and the paste box are there, closed, under the map; what is picked is listed once.
+    assert body.index('id="sap-geo-map"') < body.index('data-testid="sap-more"') < body.index('id="sap-geo-tree"')
+    assert '<details class="mt-3' in body and 'id="sap-geo-paste"' in body
+    assert 'id="sap-geo-list"' not in body and "Highest:" not in body
+    assert "Source" not in body[body.index("tg-need-map") : body.index("sap-geo-map")]
+    assert "A public survey, 2026" in body[body.index("tg-need-source") :]
+
+
+def test_need_for_two_countries_keeps_the_country_question(client, world):
+    layer = {**NEED, "areas": NEED["areas"] + [area("Elsewhere", "d-ken", value=0.4, country="KEN")]}
+    service.save(world["manager"], "need-map", title="Need", country="SOM", layers=[layer])
+    client.force_login(world["manager"])
+    page = client.get(reverse("solicitations:area_answer_form", args=[world["call"].public_id]))
+    body = page.content.decode()
+    assert "one_country" not in page.context["picker"]
+    assert page.context["picker"]["start_countries"] == ["KEN", "SOM"]
+    assert "Where you could work</h1>" in body and "Highest:" in body and 'id="sap-geo-list"' in body

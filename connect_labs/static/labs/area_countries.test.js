@@ -621,6 +621,45 @@ describe('which countries, then where in each', () => {
   });
 });
 
+describe('about one country (oneCountry)', () => {
+  const place = (key, name, country) => ({
+    key,
+    name,
+    level: 2,
+    source: 'labs',
+    country,
+    ref: { boundary_id: key },
+  });
+  it('asks for no country or level, and shows the list and the paste box together', async () => {
+    await page({ oneCountry: 'UGA', startCountries: ['UGA'], level: 2 });
+    expect(q('sap-country-box')).toBe(null);
+    expect(byId('countries').hidden).toBe(true);
+    expect(q('sap-levels')).toBe(null);
+    expect(q('sap-paste-toggle')).toBe(null);
+    expect(q('sap-paste').hidden).toBe(false);
+    expect(q('sap-search').placeholder).toBe('Search in Uganda');
+    expect(q('sap-tree').textContent).toContain('Uganda');
+    expect(byId('tools').textContent).toBe('No places added yet.');
+    expect(JSON.parse(byId('input').value)).toEqual([]);
+  });
+
+  it('keeps a saved place in another country, and drops one by its key', async () => {
+    const picker = await page({
+      oneCountry: 'UGA',
+      level: 2,
+      initial: [place('u1', 'Gulu', 'UGA'), place('n1', 'Gwale', 'NGA')],
+    });
+    expect(byId('countries').hidden).toBe(false);
+    expect(byId('countries').textContent).toContain('Nigeria');
+    expect(byId('tools').textContent).toBe('2 places added.');
+    picker.remove('u1');
+    expect(JSON.parse(byId('input').value).map((a) => a.name)).toEqual([
+      'Gwale',
+    ]);
+    expect(byId('tools').textContent).toBe('1 place added.');
+  });
+});
+
 // The map and its boundary layer, stood in for: what they are told, and what a click does.
 describe('with the map beside the list', () => {
   const clicks = {};

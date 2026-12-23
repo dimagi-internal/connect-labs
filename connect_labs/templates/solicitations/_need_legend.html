@@ -1,0 +1,7 @@
+{% comment %} The call's map of need, explained in one line above the map (targeting_link.html, need for one country). {% endcomment %}
+<div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700" data-testid="tg-need-map">
+  <span><span class="font-semibold">Need</span> (a guide only): {{ need.ranking.value_label|default:need.title|lower }}</span>
+  <ul class="flex flex-wrap gap-x-3 gap-y-1" data-testid="tg-need-legend">
+    {% for item in need.legend %}<li class="inline-flex items-center gap-1"><span class="inline-block h-3 w-3 rounded-sm border border-black/10" style="background: {{ item.colour }}"></span>{{ item.label }}</li>{% endfor %}
+  </ul>
+</div>

@@ -290,7 +290,8 @@ def targeting_compare(user, submission_id: int, against_id=None) -> dict:
     name="targeting_call_answers",
     description=(
         "What every organisation answered one call about where it could work, as one table: each place, its rank on "
-        "the call's need map, and each organisation's grade there, with how many could work there now. Reads the "
+        "the call's need map, and each organisation's grade there, with how many could work there (every grade but "
+        "no_access and unsafe). Reads the "
         "newest answer each organisation gave THIS call (targeting_submit with solicitation_id, or a "
         "geography_link_issue link with answers_solicitation_id). `page_url` is the same table with a map; "
         "`form_url` is the page an organisation fills in, to look at."
@@ -322,9 +323,9 @@ def targeting_call_answers(user, solicitation_id, synthetic: bool = False) -> di
                 "need_rank": r["need"]["rank"] if r["need"] else None,
                 "need": r["need"]["value"] if r["need"] else None,
                 "grades": [c["grade"].get("key") if c else None for c in r["cells"]],
-                "could_work_now": r["ready"],
+                "could_work": r["could_work"],
             }
-            for r in table["rows"]
+            for r in table["rows"] + table["nobody"]
         ],
         "need_map": call.need_map,
         "page_url": base,

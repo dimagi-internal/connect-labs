@@ -7,8 +7,27 @@
   then where in each, the list and the map side by side (labs/area_countries.js).
   With `reach` it then asks how easy each place is to reach (labs/area_reach.js),
   posted as `picker.reach.name`.
+  With `country_first` and `one_country` the page is about that one country: a search
+  box and one large map, with the list and the paste box closed under it. The page
+  lists what is picked itself. `above_map` is a template drawn directly above the map.
 {% endcomment %}
-{% if picker.country_first %}
+{% if picker.country_first and picker.one_country %}
+<div id="sap-{{ picker.id }}-countries" class="mb-3"></div>
+<div id="sap-{{ picker.id }}-search" class="mb-3"></div>
+{% if above_map %}{% include above_map %}{% endif %}
+<div id="sap-{{ picker.id }}-wrap" class="relative w-full rounded-lg overflow-hidden border border-gray-200"
+     style="height: min(31rem, 60vh); min-height: 18rem; max-height: 90vh; resize: vertical;">
+  <div id="sap-{{ picker.id }}-map" class="w-full h-full"></div>
+</div>
+<div id="sap-{{ picker.id }}-tools" class="mt-2" data-testid="sap-tools"></div>
+<details class="mt-3 rounded-lg border border-gray-200 px-4 py-2" data-testid="sap-more">
+  <summary class="cursor-pointer text-sm font-medium text-gray-700">Choose from a list, or paste one</summary>
+  <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div id="sap-{{ picker.id }}-tree" class="flex flex-col max-h-72"></div>
+    <div id="sap-{{ picker.id }}-paste" class="min-w-0"></div>
+  </div>
+</details>
+{% elif picker.country_first %}
 <div id="sap-{{ picker.id }}-countries" class="mb-6 scroll-mt-4"></div>
 <h3 id="sap-{{ picker.id }}-where" class="text-base font-semibold text-gray-900 mb-3"></h3>
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-3">
@@ -50,8 +69,8 @@
   <div id="sap-{{ picker.id }}-map" class="w-full h-full"></div>
 </div>
 {% endif %}
-<div id="sap-{{ picker.id }}-list" aria-live="polite"></div>
-{% if picker.country_first %}<div id="sap-{{ picker.id }}-remind"></div>{% endif %}
+{% if not picker.one_country %}<div id="sap-{{ picker.id }}-list" aria-live="polite"></div>{% endif %}
+{% if picker.country_first and not picker.one_country %}<div id="sap-{{ picker.id }}-remind"></div>{% endif %}
 {% if picker.reach %}
 <div id="sap-{{ picker.id }}-reach" data-testid="reach"></div>
 <input type="hidden" name="{{ picker.reach.name }}" id="sap-{{ picker.id }}-reach-input" value="">

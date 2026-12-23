@@ -146,10 +146,17 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
         picker["level"] = max((r["level"] or 0 for r in need["ranking"]["rows"]), default=0) or None
         # And on the country it is given for, so need is in view before anything is typed.
         picker["start_countries"] = need["countries"]
+    one_country = need["countries"][0] if need and len(need["countries"]) == 1 else ""
+    if one_country:
+        # Need is for one country, so the page asks about that one: no country to choose, no level to pick by.
+        picker["one_country"] = one_country
     return {
         "call": call,
         "need": need,
         "need_top": need["ranking"]["rows"][:8] if need else [],
+        "one_country": _country_name(one_country) if one_country else "",
+        # What the map's areas are called in the instruction.
+        "place_word": {1: "region", 2: "district"}.get(picker["level"], "place") if one_country else "",
         "programme_label": targeting.programme_label(programme_key, vocab),
         "any_programme": not programme_key,
         "picker": picker,
@@ -175,6 +182,7 @@ def _grading_context(*, call, now, initial, vocab, programme_key, picker, need) 
             "need_label": need["ranking"]["value_label"] if need else "",
             "need_of": need["ranking"]["of"] if need else 0,
             "places_only": bool(need),
+            "compact": bool(one_country),
         },
     }
 
@@ -724,8 +732,8 @@ class AreaAnswersView(_CallAnswersPage):
     """Every organisation's answer to a call: places by need, organisations across, a grade in each cell."""
 
     template_name = "solicitations/area_answers.html"
-    #: How many organisations could work in a place now -> its colour on the map.
-    READY_COLOURS = ("#d1d5db", "#a7d7c5", "#4fae8f", "#0f766e")
+    #: One organisation could work in a place, two, or three or more -> its colour on the map.
+    COULD_WORK_COLOURS = ("#a7d7c5", "#4fae8f", "#0f766e")
 
     def get(self, request, pk):
         call = self._call(pk)
@@ -735,7 +743,7 @@ class AreaAnswersView(_CallAnswersPage):
         for org in table["orgs"]:
             # The page says once that it is simulated, so a column need not say it again.
             org.column_name = org.name.replace("(simulated)", "").strip() if synthetic else org.name
-        top = len(self.READY_COLOURS) - 1
+        colours = self.COULD_WORK_COLOURS
         ready_layer = {
             "id": "ready",
             "visible": True,
@@ -745,9 +753,9 @@ class AreaAnswersView(_CallAnswersPage):
             "areas": [
                 {
                     "geometry": r["geometry"],
-                    "colour": self.READY_COLOURS[min(r["ready"], top)],
+                    "colour": colours[min(r["could_work"], len(colours)) - 1],
                     "name": r["name"],
-                    "tip": f"{r['ready']} could work here now",
+                    "tip": f"{r['could_work']} organisation{'' if r['could_work'] == 1 else 's'} could work here",
                 }
                 for r in table["rows"]
                 if r["geometry"]
@@ -763,8 +771,8 @@ class AreaAnswersView(_CallAnswersPage):
             synthetic=synthetic,
             grades=targeting.vocabulary()["grades"],
             ready_legend=[
-                {"colour": c, "label": f"{i} or more" if i == top else str(i)}
-                for i, c in enumerate(self.READY_COLOURS)
+                {"colour": c, "label": f"{n} or more" if n == len(colours) else str(n)}
+                for n, c in enumerate(colours, start=1)
             ],
             picker=picker,
             present_mode=is_present_mode(request),

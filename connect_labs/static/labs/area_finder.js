@@ -28,6 +28,8 @@
  *     countryFirst: false,           // the country is chosen elsewhere (area_countries.js) and given
  *                                    // by setCountry: the search and the list are of that one alone
  *     addCountries: ([alpha3]) => {}, // countryFirst: pasted countries with no places in them
+ *     only: [alpha3],                // countryFirst: the countries it is about, when they are fixed. The
+ *                                    // list and the paste box are then shown together, not swapped.
  *     added: () => [alpha3],         // countryFirst: every country added, to read a pasted list in
  *   })  ->  { refresh(), setCountry(alpha3), country() }
  *
@@ -189,7 +191,8 @@
     const { urls, picks } = opts;
     const minLevel = Number(opts.minLevel) || 0;
     const limits = opts.limits || [];
-    const limited = limits.map((l) => l.country);
+    const fixed = opts.only || [];
+    const limited = fixed.length ? fixed : limits.map((l) => l.country);
     const countries = (opts.countries || []).filter(
       (c) => !limited.length || limited.indexOf(c.alpha3) !== -1,
     );
@@ -612,8 +615,9 @@
       );
       area.rows = 4;
       area.maxLength = 6000;
-      area.placeholder =
-        'Nigeria - Borno - MMC, Jere, Konduga\nUganda - Gulu, Lira';
+      area.placeholder = fixed.length
+        ? 'Paste names, one per line or with commas between them'
+        : 'Nigeria - Borno - MMC, Jere, Konduga\nUganda - Gulu, Lira';
       area.setAttribute('aria-label', 'A list of places');
       box.appendChild(area);
       go = button(
@@ -627,7 +631,7 @@
       found.setAttribute('data-testid', 'sap-paste-found');
       box.appendChild(found);
       opts.pasteEl.appendChild(box);
-      if (first) opts.pasteEl.appendChild(swapper(box));
+      if (first && !fixed.length) opts.pasteEl.appendChild(swapper(box));
     }
     const added = () => (opts.added ? opts.added() : []);
     // A country it was read in has been removed: adding what it found would bring that back.
