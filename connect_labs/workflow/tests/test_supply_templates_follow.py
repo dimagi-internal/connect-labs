@@ -44,7 +44,7 @@ def test_stock_review_course_tile_uses_the_forecasts_expected_course_and_names_i
     # Both estimates are named, and which one the plan uses.
     assert "low estimate of" in render and "protocol (high) estimate of" in render
     # The setting is only the last resort, and the tile never divides by it when the forecast has a course.
-    assert render.index("forecastSize > 0") < render.index("Number(cfg.course_size) > 0")
+    assert render.index("forecastSize > 0") < render.index("Number(picked.course_size || cfg.course_size) > 0")
     assert "totals.on_hand / courseSize" in render and "courseNote" in render
 
 
