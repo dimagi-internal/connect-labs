@@ -15,10 +15,6 @@ module.exports = {
       __dirname,
       '../connect_labs/static/js/tomselect.js',
     ),
-    'chat-widget': path.resolve(
-      __dirname,
-      '../connect_labs/static/js/chat-widget.tsx',
-    ),
     'workflow-runner': path.resolve(
       __dirname,
       '../connect_labs/static/js/workflow-runner.tsx',
