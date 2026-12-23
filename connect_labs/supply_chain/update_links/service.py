@@ -505,9 +505,9 @@ def _attach_answer_document(link, data, result):
 
 def _receive_stock(scope, data):
     """A partner signs for stock another store sent it, through `consignment_receive`."""
-    from connect_labs.supply_chain.update_links.forms import _arriving
+    from connect_labs.supply_chain.update_links.forms import arriving
 
-    consignment = _require(_arriving(scope), data.get("consignment"), "delivery")
+    consignment = _require(arriving(scope), data.get("consignment"), "delivery")
     payload = {
         "consignment_id": consignment.pk,
         "data": _drop_empty(
