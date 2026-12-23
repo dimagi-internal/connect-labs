@@ -739,6 +739,21 @@ describe('with the map beside the list', () => {
     expect(saved()).toEqual(['Western']);
   });
 
+  it('opens a country at the level the page asks for', async () => {
+    arrive();
+    const picker = await page({
+      level: 2,
+      mapEl: document.createElement('div'),
+      token: 't',
+    });
+    picker.map().load();
+    await flush();
+    await type('Uganda');
+    await press(qa('sap-country-result')[0]);
+    await flush();
+    expect(hooks.getLevel()).toBe(2);
+  });
+
   it('says so when the map cannot be loaded, and the list still works', async () => {
     window.mapboxReady = Promise.resolve(false);
     const mapEl = document.createElement('div');
