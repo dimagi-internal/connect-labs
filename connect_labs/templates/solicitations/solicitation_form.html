@@ -10,8 +10,6 @@
 {% block title %}{% if is_create %}New call{% else %}Edit: {{ solicitation.title }}{% endif %} · Solicitations{% endblock %}
 
 {% block content %}
-<!-- AI Chat Mount Point -->
-<div id="solicitation-chat-root"></div>
 <div class="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-6">
 
     <!-- Breadcrumb -->
@@ -527,7 +525,6 @@
 
 {% block javascript %}
   {{ block.super }}
-  <script src="{% static 'bundles/js/solicitation-chat-bundle.js' %}" defer></script>
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
   <script src="{% static 'solicitations/coverage_map.js' %}"></script>
   <script src="{% static 'solicitations/question_grids.js' %}"></script>
