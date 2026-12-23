@@ -434,9 +434,13 @@ def _execute_push_notification(ctx: WorkerContext) -> None:
         return
     token = get_valid_access_token(ctx.execution.user)
     # Two deliveries of one execution can overlap, each with its own copy of the results, so
-    # the right to send is claimed atomically. ``is False``: None means the cache is down.
+    # the right to send is claimed atomically. None means the cache is down: without a claim
+    # a second copy could go out, so nothing is sent and the person can try again.
     claim = f"workflow-push:{ctx.execution.pk}:{ctx.item['key']}"
-    if cache.add(claim, "sending", PUSH_CLAIM_SECONDS) is False:
+    claimed = cache.add(claim, "sending", PUSH_CLAIM_SECONDS)
+    if claimed is None:
+        raise connect_messages.ConnectMessageError("Labs could not start the send, so nothing was sent. Try again.")
+    if not claimed:
         if cache.get(claim) == "sent":
             ctx.record["sent"] = True
             return

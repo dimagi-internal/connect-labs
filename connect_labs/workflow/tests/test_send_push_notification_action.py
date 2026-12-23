@@ -238,6 +238,14 @@ def test_two_overlapping_deliveries_send_once(user):  # noqa: F811
     assert execution.status == "completed" and execution.results["10::a10"]["sent"] is True
 
 
+def test_nothing_is_sent_while_the_claim_cannot_be_taken(user):  # noqa: F811
+    execution = _execution(user)
+    with patch.object(cache, "add", return_value=None):  # what a cache that is down answers
+        assert _run(execution) == []
+    rec = execution.results["10::a10"]
+    assert "nothing was sent" in rec["error"] and not rec.get("maybe_sent")
+
+
 def test_a_preview_says_which_workers_are_on_synthetic_data(user, monkeypatch):  # noqa: F811
     monkeypatch.setattr(actions, "_all_synthetic", lambda args: args["workers"] == [{"key": "10::b10"}])
     out = _preview(user, workers=[{"key": "10::a10"}, {"key": "10::b10"}], **TEXT)

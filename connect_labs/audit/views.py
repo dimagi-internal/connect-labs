@@ -76,6 +76,23 @@ LEGACY_DUPLICATE_FAKE_RESULTS = ("duplicate", "fake")
 # non-AI audit on a filter that hides every image in it. An explicit ?status= always wins.
 AI_FLAGGED_DEFAULT_PROGRAM_ID = 217
 
+# Program 60 (Mother Baby Wellness, Solina) checks photos of documents, and its reviewers
+# pick what is wrong with a photo from a fixed list, so the same problem is always written
+# the same way. (label, what it means). A choice is saved in the photo's ordinary ``notes``,
+# as "<label>" or "<label>: <what the reviewer typed>". Other programs keep the free note only.
+PHOTO_NOTE_REASONS_BY_PROGRAM = {
+    60: (
+        ("Not a document", "Photo of an irrelevant object (floor, door, window, tree)"),
+        ("Handwritten note / Unofficial document", "Names on blank paper instead of an official document"),
+        ("Blank photo", "No visible content"),
+        ("Partial document", "Only a portion is visible, with no identifiable name"),
+        ("Document page without name", "No mother's or baby's name is visible"),
+        ("Irrelevant document", "Does not correspond to the required verification"),
+        ("Mother or baby's photo", "Photo of the person instead of the document"),
+        ("Blurry / Dark photo", "Unclear due to blur, poor focus or low light"),
+    ),
+}
+
 
 def _non_duplicate_ai_label(ai_notes: str) -> str:
     """ai_notes with the duplicate-detector's own label removed, so the
@@ -459,6 +476,10 @@ class ExperimentBulkAssessmentView(LoginRequiredMixin, DetailView):
                 # hand it back as a fallback scope (see workflow.views._run_program_hint).
                 "owning_program_id": program_id,
                 "pass_threshold": self.request.GET.get("threshold", "80"),
+                "photo_note_reasons": [
+                    {"label": label, "help": help_text}
+                    for label, help_text in PHOTO_NOTE_REASONS_BY_PROGRAM.get(program_id, ())
+                ],
                 # The review screen renders a stored "duplicate" or "fake" as
                 # Duplicate/Fake rather than as unreviewed -- see
                 # LEGACY_DUPLICATE_FAKE_RESULTS above.
