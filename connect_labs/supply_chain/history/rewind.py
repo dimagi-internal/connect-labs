@@ -203,12 +203,40 @@ class _Batch:
                 waiting.remove(model)
                 break
             else:
+                if self._keep_named(waiting):
+                    waiting = [m for m in waiting if self.creates[m]]
+                    continue
                 # What is left protects each other's rows: undo it in recorded order.
                 for model, pk in self.rows:
                     if model in waiting:
                         model._base_manager.filter(pk=pk).delete()
                 break
         self.__init__()
+
+    def _keep_named(self, waiting):
+        """Leave in place the rows a row that stays still names; True if there were any.
+
+        On a synthetic program a row counts from its evidence day (`_when`), so
+        a delivery dated the 4th can name a store that was only written down on
+        the 22nd. The delivery had happened by the 4th, so its store existed by
+        then too: keep it, rather than fail the whole page on the PROTECT.
+        """
+        kept = False
+        for model in waiting:
+            going = self.creates[model]
+            named = set()
+            for key in _named_by(model)[0]:
+                if key.remote_field.on_delete not in (PROTECT, RESTRICT):
+                    continue
+                naming = key.model._base_manager.filter(**{f"{key.name}__in": going})
+                if key.model in waiting:
+                    naming = naming.exclude(pk__in=self.creates[key.model])
+                named.update(str(pk) for pk in naming.values_list(key.attname, flat=True))
+            if named:
+                kept = True
+                self.creates[model] = [pk for pk in going if str(pk) not in named]
+                self.rows = [(m, pk) for m, pk in self.rows if m is not model or str(pk) not in named]
+        return kept
 
 
 @cache
