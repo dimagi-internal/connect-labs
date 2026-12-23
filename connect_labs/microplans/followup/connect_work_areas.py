@@ -349,6 +349,31 @@ def move_days(access_token: str, opportunity_id, changes: dict[int, dict]) -> in
     return len(items)
 
 
+def leftovers(expected: dict[str, str], connect_rows) -> list[dict]:
+    """The study's own work areas (``expected``: slug -> its centroid) an enumerator still holds and
+    never visited. Another study's area under the same slug (``foreign_slugs``) is not ours."""
+    foreign = set(foreign_slugs(expected, connect_rows))
+    return [
+        w
+        for w in connect_rows
+        if str(w.get("slug")) in expected
+        and str(w.get("slug")) not in foreign
+        and w.get("username")
+        and str(w.get("status") or "").upper() == "NOT_VISITED"
+    ]
+
+
+def take_back(access_token: str, opportunity_id, expected: dict[str, str]) -> int:
+    """Unassign the study's unvisited work areas, which takes them off the enumerators' phones.
+
+    Connect puts every opportunity's work areas in the worker's one CommCare case list, untagged, so
+    whatever a finished study leaves assigned turns up in the list of the next one."""
+    left = leftovers(expected, list_work_areas(access_token, opportunity_id))
+    if left:
+        bulk_update(access_token, opportunity_id, [{"id": w["id"], "opportunity_access": None} for w in left])
+    return len(left)
+
+
 def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
     """Send the work areas Connect does not have yet, move the ones it holds under another visit day
     (their group) to the day ``items`` give, then read back what it holds for them.
