@@ -29,6 +29,12 @@ Strategies
                        railway, so a cluster's border stops at the barrier while
                        it keeps growing in every other direction. Barriers
                        absent → identical to ``bfs_adjacency``.
+- ``balanced``       — exactly ``n_groups`` groups with near-equal expected visits,
+                       one per worker. Cuts the plan in two again and again, each
+                       time along the straight line that divides the visits fairly
+                       and, among those, runs through the widest empty land. No
+                       building cap and no adjacency promise: a far settlement joins
+                       the group on its side of the line.
 
 The grouping operation mutates the ``work_area_group`` field on each work area
 in place; nothing else changes (counts, CHW assignment, status all unaffected).
@@ -110,7 +116,7 @@ DEFAULT_BUFFER_DISTANCE_M = 100
 # planning artifact regardless of the user's own target.
 TINY_WAG_THRESHOLD = 50
 
-VALID_STRATEGIES = ("bbox", "bfs_adjacency", "barrier_aware")
+VALID_STRATEGIES = ("bbox", "bfs_adjacency", "barrier_aware", "balanced")
 
 
 def _ward_prefix(ward: str | None) -> str:
@@ -218,6 +224,8 @@ class GroupingConfig:
     max_buildings: int | None = None
     min_buildings: int = 0
     max_reach_m: float | None = None
+    # balanced only, and required there: how many groups to make (one per worker).
+    n_groups: int | None = None
 
     @property
     def effective_max_buildings(self) -> int:
@@ -243,8 +251,13 @@ class GroupingConfig:
         max_buildings = max(target_buildings, int(raw_max)) if raw_max is not None else None
         raw_reach = d.get("max_reach_m")
         max_reach_m = max(0.0, float(raw_reach)) if raw_reach is not None else None
+        raw_groups = d.get("n_groups")
+        n_groups = int(raw_groups) if raw_groups not in (None, "") else None
+        if strategy == "balanced" and (n_groups is None or n_groups < 1):
+            raise ValueError("the balanced strategy needs n_groups: how many groups to make (at least 1)")
         return cls(
             strategy=strategy,
+            n_groups=n_groups,
             target_size=max(1, int(d.get("target_size", DEFAULT_TARGET_SIZE))),
             target_buildings=target_buildings,
             buffer_distance_m=max(0, int(d.get("buffer_distance_m", DEFAULT_BUFFER_DISTANCE_M))),
@@ -264,6 +277,8 @@ def group_work_areas(work_areas: list[dict], config: GroupingConfig, barriers=No
         return work_areas
     if config.strategy == "bbox":
         return _bbox_bucket(work_areas, config.target_size)
+    if config.strategy == "balanced":
+        return _balanced(work_areas, config.n_groups or 1)
     if config.strategy in ("barrier_aware", "bfs_adjacency"):
         useful = None
         if config.strategy == "barrier_aware":
@@ -318,6 +333,81 @@ def _bbox_bucket(work_areas: list[dict], target_size: int) -> list[dict]:
     labels = _ward_numbered_labels(bucket_keys, ward_lga, ward_state)
     for w, key in zip(work_areas, bucket_keys):
         w["work_area_group"] = labels[key]
+    return work_areas
+
+
+# ---- balanced: N groups of near-equal expected visits --------------------------
+
+_BALANCED_ANGLES = range(0, 180, 15)
+# How far either side of the fair cut to look for empty land, in work areas.
+_BALANCED_SEARCH = 6
+# An imbalance up to this share of one group's visits costs nothing; past it, balance
+# outweighs any gap (gaps count only up to the 1.2 km cap).
+_BALANCED_SLACK = 0.12
+_BALANCED_GAP_CAP_KM = 1.2
+_BALANCED_WEIGHT = 9
+
+
+def _balanced_loads(work_areas: list[dict]) -> list[float]:
+    """What is shared out: expected visits, else buildings, else the areas themselves."""
+    for key in ("expected_visit_count", "building_count"):
+        loads = [float(w.get(key) or 0) for w in work_areas]
+        if sum(loads) > 0:
+            return loads
+    return [1.0] * len(work_areas)
+
+
+def _balanced(work_areas: list[dict], n_groups: int) -> list[dict]:
+    """``n_groups`` groups of near-equal load (one per work area if there are fewer)."""
+    loads = _balanced_loads(work_areas)
+    lat0 = math.radians(sum(w["centroid"][1] for w in work_areas) / len(work_areas))
+    kx, ky = 111.32 * math.cos(lat0), 110.57
+    xy = [(w["centroid"][0] * kx, w["centroid"][1] * ky) for w in work_areas]
+
+    def cut(members: list[int], n: int) -> list[list[int]]:
+        if n == 1:
+            return [members]
+        a = n // 2
+        total = sum(loads[i] for i in members)
+        # A part with no load left is shared out by number of work areas.
+        load = {i: loads[i] if total else 1.0 for i in members}
+        total = total or float(len(members))
+        fair = total * a / n
+        best = None
+        for angle in _BALANCED_ANGLES:
+            c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            order = sorted(members, key=lambda i: (xy[i][0] * c + xy[i][1] * s, i))
+            before = [0.0]
+            for i in order:
+                before.append(before[-1] + load[i])
+            # Each side must keep at least one work area per group it still has to make.
+            low, high = a, len(order) - (n - a)
+            at = min(range(low, high + 1), key=lambda j: abs(before[j] - fair))
+            for j in range(max(low, at - _BALANCED_SEARCH), min(high, at + _BALANCED_SEARCH) + 1):
+                (x1, y1), (x0, y0) = xy[order[j]], xy[order[j - 1]]
+                gap = (x1 - x0) * c + (y1 - y0) * s
+                off = abs(before[j] - fair) / total * n
+                score = min(gap, _BALANCED_GAP_CAP_KM) - _BALANCED_WEIGHT * max(0.0, off - _BALANCED_SLACK)
+                if best is None or score > best[0]:
+                    best = (score, order[:j], order[j:])
+        return cut(best[1], a) + cut(best[2], n - a)
+
+    parts = cut(list(range(len(work_areas))), min(max(1, n_groups), len(work_areas)))
+    keys, ward_lga, ward_state = [], {}, {}
+    for number, part in enumerate(parts):
+        # A group may cross a ward border; it is named after the ward with most of its load.
+        share: dict[str, float] = {}
+        for i in part:
+            props = work_areas[i].get("properties") or {}
+            ward = props.get("ward") or ""
+            share[ward] = share.get(ward, 0) + loads[i]
+            if ward and ward not in ward_lga:
+                ward_lga[ward], ward_state[ward] = props.get("lga") or "", props.get("state") or ""
+        keys.append((max(share, key=lambda w: (share[w], w)), number))
+    labels = _ward_numbered_labels(keys, ward_lga, ward_state)
+    for key, part in zip(keys, parts):
+        for i in part:
+            work_areas[i]["work_area_group"] = labels[key]
     return work_areas
 
 

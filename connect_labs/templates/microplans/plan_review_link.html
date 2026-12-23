@@ -1,0 +1,80 @@
+{% load static %}<!DOCTYPE html>
+{% comment %}
+A partner's page for one microplan, opened from a private link with no login, and the
+signed-in planner's preview of it. Standalone rather than on base.html: the reader has
+no account, and the page's URL is a credential, so no navigation and no analytics.
+{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="same-origin">
+  <title>{{ plan.name }} · Check this plan · Connect</title>
+  {% include 'favicon.html' %}
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css">
+  <link rel="stylesheet" href="{% static 'microplans/plan_review.css' %}">
+</head>
+<body>
+  {% if preview %}
+  <div class="pr-preview">This is what the partner sees. Nothing you do here is saved. <a href="{{ back_url }}">Back to the plan</a></div>
+  {% endif %}
+  <main class="pr-page">
+    <section class="pr-map-wrap" aria-label="Map of the plan">
+      <div id="pr-map"></div>
+      <div class="pr-map-bar">
+        <div class="pr-seg" role="group" aria-label="Background">
+          <button type="button" data-style="satellite" class="is-on">Satellite</button>
+          <button type="button" data-style="streets">Map</button>
+        </div>
+        <button type="button" class="pr-map-btn" id="pr-whole">Whole plan</button>
+      </div>
+      <div class="pr-map-note" id="pr-map-note" hidden></div>
+    </section>
+
+    <aside class="pr-side">
+      <div class="pr-scroll">
+        <header class="pr-head">
+          <p class="pr-brand">Connect{% if link.label %} · for {{ link.label }}{% endif %}</p>
+          <h1>{{ plan.name }}</h1>
+          <p class="pr-lead" id="pr-lead"></p>
+        </header>
+        <div id="pr-banner"></div>
+        <dl class="pr-figures" id="pr-figures"></dl>
+        <p class="pr-typical" id="pr-typical"></p>
+        <section id="pr-pick" class="pr-card" aria-live="polite"></section>
+        <details class="pr-workers" id="pr-workers"><summary></summary><div></div></details>
+        <section class="pr-comments">
+          <h2>Comments <span id="pr-count"></span></h2>
+          <ol id="pr-list"></ol>
+        </section>
+      </div>
+      <footer class="pr-actions" id="pr-actions">
+        <button type="button" class="pr-btn pr-btn-main" id="pr-approve">Approve this plan</button>
+        <button type="button" class="pr-btn" id="pr-changes">Ask for changes</button>
+      </footer>
+    </aside>
+  </main>
+
+  <dialog id="pr-dialog" class="pr-dialog" aria-labelledby="pr-dialog-title">
+    <form method="dialog" id="pr-dialog-form">
+      <h2 id="pr-dialog-title"></h2>
+      <p id="pr-dialog-text"></p>
+      <label>Your name<input type="text" id="pr-dialog-name" maxlength="120" autocomplete="name" required></label>
+      <label><span id="pr-dialog-note-label"></span><textarea id="pr-dialog-note" rows="3" maxlength="1000"></textarea></label>
+      <p class="pr-error" id="pr-dialog-error" role="alert"></p>
+      <div class="pr-dialog-actions">
+        <button type="button" class="pr-btn" id="pr-dialog-cancel">Cancel</button>
+        <button type="submit" class="pr-btn pr-btn-main" id="pr-dialog-send"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="hidden" id="pr-csrf" value="{{ csrf_token }}">
+  {{ config|json_script:"pr-config" }}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  <script src="{% static 'maps/connect_map.js' %}"></script>
+  <script src="{% static 'microplans/plan_review.js' %}"></script>
+</body>
+</html>

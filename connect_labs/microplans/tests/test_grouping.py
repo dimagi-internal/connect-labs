@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from connect_labs.microplans.core.grouping import (
     GroupingConfig,
     _absorb_enclosed_clusters,
@@ -1494,3 +1496,78 @@ class TestMergeTinyWagsIntoNearestWag:
         )
         assert len(result) == 1
         assert set(result[0][1]) == {"T1", "S1"}
+
+
+# ---- balanced ----
+
+
+def _balanced_areas(points, visits=10, ward="Kano"):
+    return [
+        {
+            "id": f"B{i}",
+            "centroid": [x, y],
+            "building_count": 1,
+            "expected_visit_count": visits,
+            "properties": {"ward": ward},
+        }
+        for i, (x, y) in enumerate(points)
+    ]
+
+
+def _loads(areas):
+    out = {}
+    for a in areas:
+        out[a["work_area_group"]] = out.get(a["work_area_group"], 0) + a["expected_visit_count"]
+    return out
+
+
+def _group_balanced(areas, n):
+    return group_work_areas(areas, GroupingConfig.from_payload({"strategy": "balanced", "n_groups": n}))
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 5, 7, 12])
+def test_balanced_makes_exactly_n_groups_of_near_equal_visits(n):
+    areas = _balanced_areas([(8 + 0.002 * i, 9 + 0.002 * j) for i in range(20) for j in range(12)])
+    loads = _loads(_group_balanced(areas, n))
+    fair = 2400 / n
+    assert len(loads) == n
+    assert max(loads.values()) <= fair * 1.25
+    assert min(loads.values()) >= fair * 0.75
+
+
+def test_balanced_cuts_through_the_empty_land():
+    west = [(8 + 0.001 * i, 9 + 0.001 * j) for i in range(5) for j in range(4)]
+    east = [(8.1 + 0.001 * i, 9 + 0.001 * j) for i in range(5) for j in range(4)]
+    areas = _group_balanced(_balanced_areas(west + east), 2)
+    assert len({a["work_area_group"] for a in areas[:20]}) == 1
+    assert len({a["work_area_group"] for a in areas[20:]}) == 1
+
+
+def test_balanced_never_makes_an_empty_group():
+    areas = _balanced_areas([(8 + 0.01 * i, 9) for i in range(4)])
+    areas[0]["expected_visit_count"] = 1000  # one area outweighs the rest
+    assert len(_loads(_group_balanced(areas, 4))) == 4
+    assert len(_loads(_group_balanced(_balanced_areas([(8, 9), (8.1, 9)]), 9))) == 2
+
+
+def test_balanced_without_visits_shares_out_buildings_then_areas():
+    areas = _balanced_areas([(8 + 0.01 * i, 9) for i in range(8)], visits=0)
+    groups = [a["work_area_group"] for a in _group_balanced(areas, 2)]
+    assert sorted(groups.count(g) for g in set(groups)) == [4, 4]
+    for a in areas:
+        a["building_count"] = 0
+    groups = [a["work_area_group"] for a in _group_balanced(areas, 2)]
+    assert sorted(groups.count(g) for g in set(groups)) == [4, 4]
+
+
+def test_a_balanced_group_across_two_wards_stays_one_group():
+    areas = _balanced_areas([(8 + 0.01 * i, 9) for i in range(6)])
+    for a in areas[4:]:
+        a["properties"]["ward"] = "Doka"
+    assert set(_loads(_group_balanced(areas, 1))) == {"KAN-group-1"}
+
+
+@pytest.mark.parametrize("n", [None, 0, -1])
+def test_balanced_needs_the_number_of_groups(n):
+    with pytest.raises(ValueError, match="n_groups"):
+        GroupingConfig.from_payload({"strategy": "balanced", "n_groups": n})

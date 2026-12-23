@@ -178,7 +178,7 @@ def test_coverage_param_schema_reflects_dataclasses(user):
         "min_buildings",
         "max_reach_m",
     } <= group_fields
-    assert set(out["grouping"]["strategies"]) == {"bbox", "bfs_adjacency", "barrier_aware"}
+    assert set(out["grouping"]["strategies"]) == {"bbox", "bfs_adjacency", "barrier_aware", "balanced"}
     assign_fields = {f["name"] for f in out["assignment"]["fields"]}
     assert {"strategy", "workers", "restarts", "seed"} <= assign_fields
     # Defaults + help are present so the surface is self-describing.

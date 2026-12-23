@@ -29,6 +29,7 @@ from . import labsdata  # noqa: F401  -- registers data_* (and the explorer_* na
 from . import marketplace  # noqa: F401  -- registers marketplace_* (orgs_get, rounds_list, round_responses)
 from . import microplans  # noqa: F401  -- list/work_areas/delete_plan/delete_group/transition_plan
 from . import microplans_create  # noqa: F401  -- registers microplans_bulk_create_plans/_status/coverage_param_schema
+from . import microplans_review  # noqa: F401  -- registers microplans_review_link*/_links, microplans_feasibility*
 from . import microplans_study  # noqa: F401  -- registers microplans_study_ensure, microplans_study_reset_round
 from . import page_context  # noqa: F401  -- registers page_context (a page, for its agent panel)
 from . import personal_pages  # noqa: F401  -- personal_page_* (a page one person owns and shares)

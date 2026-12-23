@@ -476,6 +476,7 @@
           <select id="grp-strategy" class="base-input mt-0.5 text-xs">
             <option value="bfs_adjacency" selected>Walkable clusters (recommended)</option>
             <option value="barrier_aware">Barrier-aware clusters (roads &amp; rivers)</option>
+            <option value="balanced">Equal shares (one per worker)</option>
             <option value="bbox">Uniform grid (fast)</option>
           </select>
         </label>
@@ -506,6 +507,13 @@
           <span class="text-gray-600">Target work areas per group</span>
           <input id="grp-target-size" type="number" value="30" min="1" class="base-input mt-0.5 text-xs">
         </label>
+        <div id="grp-balanced-params" class="hidden">
+          <label class="block">
+            <span class="text-gray-600">Number of groups (your workers)</span>
+            <input id="grp-n-groups" type="number" value="10" min="1" class="base-input mt-0.5 text-xs">
+          </label>
+          <p class="text-[10px] text-gray-500 leading-snug mt-1">Makes exactly this many groups with close to the same expected visits, cutting through empty land where it can.</p>
+        </div>
         <p id="grp-barrier-note" class="hidden text-[10px] text-gray-500 leading-snug">Same as walkable clusters, but a cluster's border stops at a <b>major road, river, or railway</b> (from Overture) — it keeps growing in every other direction up to the max buildings, and the top-up pass respects the same barrier. Where road/river data is sparse it falls back to plain walkable clusters.</p>
         <button type="button" id="btn-regroup" class="button button-sm primary-dark" disabled>Apply grouping</button>
         <p class="text-[10px] text-gray-400">Re-groups every active work area. Audited per work area.</p>
@@ -797,6 +805,55 @@
       </div>
     </section>
 
+    {% if feasibility_url %}
+    <!-- Filled by review/partner_panels.js; shown for coverage plans only. -->
+    <section id="walk-section" class="hidden border-t border-gray-200 bg-white px-3 py-2.5 text-xs">
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <h2 class="font-semibold text-gray-700 uppercase tracking-wide">Can this be walked?</h2>
+        <span id="walk-verdict"></span>
+        <label class="ml-auto flex items-center gap-1.5 text-gray-600">Working days in the campaign
+          <input id="walk-days" type="number" min="1" max="366" class="base-input text-xs" style="width:4.5rem">
+        </label>
+        <span id="walk-status" role="status" class="text-gray-500"></span>
+      </div>
+      <div id="walk-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.5rem"></div>
+      <p id="walk-density" class="mt-2 text-gray-500 leading-snug"></p>
+      <p class="mt-1"><a href="{% url 'microplans:metric_glossary' %}#walked" class="text-brand-cornflower-blue">How each figure is measured</a></p>
+    </section>
+
+    <section id="partner-section" class="hidden border-t border-gray-200 bg-white px-3 py-2.5 text-xs">
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <h2 class="font-semibold text-gray-700 uppercase tracking-wide">Partner review</h2>
+        <span id="partner-state" class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold"></span>
+        <a href="{{ partner_preview_url }}" class="ml-auto text-brand-cornflower-blue">See what the partner sees</a>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem">
+        <div>
+          <form id="partner-form" class="flex items-end gap-2">
+            <label class="flex-1 text-gray-600">Who is it for?
+              <input id="partner-label" type="text" maxlength="255" class="base-input mt-0.5 text-xs" placeholder="Name of the organisation">
+            </label>
+            <button id="partner-issue" type="submit" class="button button-sm primary-dark">Make a private link</button>
+          </form>
+          <p class="mt-1 text-gray-500 leading-snug">They open it without signing in, comment on the map, then approve the plan or ask for changes. A draft plan moves to In review.</p>
+          <p id="partner-status" role="alert" class="text-red-700"></p>
+          <div id="partner-new" class="hidden mt-2 rounded-lg bg-indigo-50 p-2.5">
+            <label class="font-semibold text-gray-800">Copy it now. It is shown once.
+              <input id="partner-url" readonly class="base-input mt-1 text-xs font-mono">
+            </label>
+            <button id="partner-copy" type="button" class="mt-1.5 text-brand-cornflower-blue underline">Copy</button>
+          </div>
+          <ul id="partner-links" class="mt-2"></ul>
+        </div>
+        <div>
+          <div id="partner-answer" class="mb-2"></div>
+          <h3 id="partner-count" class="font-semibold text-gray-700"></h3>
+          <ol id="partner-comments" class="max-h-60 overflow-auto"></ol>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
     {% comment %}
       The per-ward "Summary" panel was removed — its headline numbers live in Plan
       metrics above, and its by-ward breakdown is the planning table (below the map).
@@ -885,6 +942,9 @@
     followup_firm_url: "{{ followup_firm_url|default:''|escapejs }}",
     followup_key_url: "{{ followup_key_url|default:''|escapejs }}",
     followup_batch_url_template: "{{ followup_batch_url_template|default:''|escapejs }}",
+    feasibility_url: "{{ feasibility_url|default:''|escapejs }}",
+    partner_review_url: "{{ partner_review_url|default:''|escapejs }}",
+    transition_url: "{{ transition_url|default:''|escapejs }}",
     program_url: "{{ program_url|default:''|escapejs }}",
     plan_id: "{{ plan_id|default:''|escapejs }}",
     map_center_lng: {{ map_center_lng|default:"8.6753" }},
@@ -896,5 +956,6 @@
 <script src="{% static 'maps/plan_layers.js' %}"></script>
 <script src="{% static 'microplans/review/sample_details.js' %}"></script>
 <script src="{% static 'microplans/review/footprints.js' %}"></script>
+<script src="{% static 'microplans/review/partner_panels.js' %}"></script>
 <script src="{% static 'microplans/review.js' %}"></script>
 {% endblock %}

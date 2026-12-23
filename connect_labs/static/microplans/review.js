@@ -790,8 +790,17 @@
     }
     btn.disabled = !(planningRows().length > 0 && !!SETUP_COUNTS);
   }
+  // review/partner_panels.js saved something on this plan: carry its new version on.
+  window.addEventListener('microplans:revision', (e) => {
+    planRevision = e.detail.revision;
+  });
   function render(data, opts) {
     if (data && data.revision !== undefined) planRevision = data.revision;
+    window.dispatchEvent(
+      new CustomEvent('microplans:plan', {
+        detail: { revision: planRevision, mode: data && data.mode },
+      }),
+    );
     WAS = data.work_areas || [];
     if (data && data.area_populations) AREA_POPS = data.area_populations;
     if (data && data.area_targets) AREA_TARGETS = data.area_targets;
@@ -1747,6 +1756,7 @@
       s !== 'bfs_adjacency' && s !== 'barrier_aware',
     );
     $('grp-bbox-params').classList.toggle('hidden', s !== 'bbox');
+    $('grp-balanced-params')?.classList.toggle('hidden', s !== 'balanced');
     $('grp-barrier-note')?.classList.toggle('hidden', s !== 'barrier_aware');
   });
   on('btn-regroup', 'click', async () => {
@@ -1762,6 +1772,8 @@
       body.buffer_distance_m = +$('grp-buffer-m').value;
       body.min_buildings = +$('grp-min-buildings').value;
       body.max_reach_m = +$('grp-reach-m').value;
+    } else if (strategy === 'balanced') {
+      body.n_groups = +$('grp-n-groups').value;
     } else {
       body.target_size = +$('grp-target-size').value;
     }
@@ -1944,6 +1956,7 @@
     if (g.min_buildings) $('grp-min-buildings').value = g.min_buildings;
     if (g.max_reach_m) $('grp-reach-m').value = g.max_reach_m;
     if (g.target_size) $('grp-target-size').value = g.target_size;
+    if (g.n_groups) $('grp-n-groups').value = g.n_groups;
     if (a.strategy) {
       $('asg-strategy').value = a.strategy;
       $('asg-strategy').dispatchEvent(new Event('change'));
@@ -1983,6 +1996,7 @@
     'grp-min-buildings',
     'grp-reach-m',
     'grp-target-size',
+    'grp-n-groups',
   ];
   const ASG_FIELDS = ['asg-strategy', 'asg-workers', 'asg-restarts'];
   function snapshotFields(ids) {
@@ -2495,6 +2509,7 @@
             buffer_distance_m: +grpBuf.value,
             min_buildings: +grpMin.value,
             max_reach_m: +grpReach.value,
+            n_groups: +$('grp-n-groups').value || null,
           }
         : {};
       if (PLAN_ID) {
