@@ -82,8 +82,9 @@ stylesheet being rebuilt.
       {% include "supply_chain/_delivery_steps.html" %}
       <ul class="dl-lines">
         {% for line in leg.lines %}<li><span class="text-gray-700">{{ line.product|short_product }}</span><span class="font-medium tabular-nums whitespace-nowrap">{% if line.received is not None %}{{ line.received|qty:line.unit }}{% else %}{{ line.quantity|qty:line.unit }}{% endif %}</span></li>
-        {% if line.short %}<li class="text-amber-800" data-testid="short"><span>Missing on arrival</span><span class="tabular-nums">{{ line.short|qty:line.unit }}</span></li>{% endif %}{% endfor %}
+        {% if line.short %}<li class="text-amber-800" data-testid="short"><span>Missing on arrival{% if line.reason %}: {{ line.reason }}{% endif %}</span><span class="tabular-nums">{{ line.short|qty:line.unit }}</span></li>{% endif %}{% endfor %}
       </ul>
+      {% if leg.signed_by %}<p class="text-sm text-gray-700" data-testid="signed-by">Signed for by {{ leg.signed_by|join:", " }}</p>{% endif %}
       {% if not supply_as_of %}<div class="mt-auto flex flex-wrap gap-4 text-sm">
         {% if not leg.arrived %}<a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:consignment_receive' leg.id %}">Record that it arrived</a>{% endif %}
         <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:consignment_photo' leg.id %}">Add a photo</a>

@@ -131,6 +131,7 @@ def partner_legs(consignments, points, partner_of, items, documents, today) -> l
                 "days_late": _late(c.get("expected_on"), c.get("received_on"), today),
                 "lines": [],
                 "short": False,
+                "signed_by": [],
                 "photos": [],
             },
         )
@@ -143,9 +144,13 @@ def partner_legs(consignments, points, partner_of, items, documents, today) -> l
                 "unit": c["quantity_unit"],
                 "received": received,
                 "short": short if short > 0 else None,
+                "reason": c.get("shortfall_reason") or "",
             }
         )
         trip["short"] = trip["short"] or short > 0
+        signer = c.get("received_by") or ""
+        if signer and signer not in trip["signed_by"]:
+            trip["signed_by"].append(signer)
         trip["photos"].extend(photos.get(c["id"], []))
     return list(trips.values())
 

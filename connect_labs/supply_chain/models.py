@@ -1946,6 +1946,9 @@ class Consignment(SourcedModel):
     expected_on = models.DateField(null=True, blank=True)
     received_on = models.DateField(null=True, blank=True)
     quantity_received = models.DecimalField(null=True, blank=True, **QTY)
+    # The person who counted it in and signed for it, and why any of it was missing.
+    received_by = models.CharField(max_length=120, blank=True, default="", db_default="")
+    shortfall_reason = models.CharField(max_length=255, blank=True, default="", db_default="")
     status = models.CharField(
         max_length=16, default="dispatched", choices=_choices(records.CONSIGNMENT_STATUSES), db_index=True
     )

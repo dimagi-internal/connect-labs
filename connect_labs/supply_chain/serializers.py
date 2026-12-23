@@ -729,6 +729,8 @@ def consignment(obj) -> dict:
         "expected_on": _date(obj.expected_on),
         "received_on": _date(obj.received_on),
         "quantity_received": _num(obj.quantity_received),
+        "received_by": obj.received_by,
+        "shortfall_reason": obj.shortfall_reason,
         "dispatch_movement_id": obj.dispatch_movement_id,
         "receipt_movement_id": obj.receipt_movement_id,
         "opportunity_id": obj.opportunity_id,

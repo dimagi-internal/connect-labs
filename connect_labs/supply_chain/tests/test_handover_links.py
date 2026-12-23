@@ -12,6 +12,7 @@ from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
 from connect_labs.supply_chain.models import DistributionLine, Movement
 from connect_labs.supply_chain.operations import call_operation
+from connect_labs.supply_chain.update_links.models import UpdateLinkSubmission
 
 pytestmark = pytest.mark.django_db
 
@@ -164,6 +165,9 @@ class TestTheReceiverConfirms:
         line.refresh_from_db()
         assert line.quantity_received == Decimal("9") and line.quantity_given == Decimal("12")
         assert line.received_by == "CBI"
+        # What this place said, not how far the whole handout has got.
+        said = UpdateLinkSubmission.objects.get().summary
+        assert said == "9 cartons received at Wuse PHC (Monday handout). 12 were recorded as given"
         # offered once only: it has been said
         assert "Confirm what you received" not in client.get(url(issued)).content.decode()
 

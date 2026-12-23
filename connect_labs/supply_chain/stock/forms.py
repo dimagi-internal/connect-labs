@@ -744,12 +744,19 @@ class ConsignmentReceiveForm(ScopedForm):
 
     class Meta:
         model = Consignment
-        fields = ["received_on", "quantity_received"]
+        fields = ["received_on", "quantity_received", "shortfall_reason", "received_by"]
         widgets = {
             "received_on": forms.DateInput(attrs=DATE),
             "quantity_received": forms.NumberInput(attrs={**INPUT, "step": "any", "min": "0"}),
+            "shortfall_reason": forms.TextInput(attrs=INPUT),
+            "received_by": forms.TextInput(attrs=INPUT),
         }
-        labels = {"received_on": _("Arrived on"), "quantity_received": _("Quantity that arrived")}
+        labels = {
+            "received_on": _("Arrived on"),
+            "quantity_received": _("Quantity that arrived"),
+            "shortfall_reason": _("Why any was missing"),
+            "received_by": _("Received and checked by"),
+        }
         help_texts = {
             "quantity_received": _(
                 "Leave as sent if it all arrived. Anything less is written off as lost on the way, "
@@ -769,11 +776,15 @@ class ConsignmentReceiveForm(ScopedForm):
                 "It left with %(quantity)s %(unit)s. Anything less is written off as lost on the way."
             ) % {"quantity": plain_number(self.instance.quantity), "unit": self.instance.quantity_unit}
         self.helper.layout = Layout(
-            Row(Column("received_on"), Column("quantity_received"), css_class="grid md:grid-cols-2 gap-x-6")
+            Row(Column("received_on"), Column("quantity_received"), css_class="grid md:grid-cols-2 gap-x-6"),
+            Row(Column("shortfall_reason"), Column("received_by"), css_class="grid md:grid-cols-2 gap-x-6"),
         )
 
     def payload(self) -> dict:
         data = {"received_on": self.cleaned_data["received_on"].isoformat()}
+        for name in ("shortfall_reason", "received_by"):
+            if self.cleaned_data.get(name):
+                data[name] = self.cleaned_data[name]
         if self.cleaned_data.get("quantity_received") is not None:
             data["quantity_received"] = str(self.cleaned_data["quantity_received"])
         return data

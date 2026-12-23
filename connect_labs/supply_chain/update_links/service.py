@@ -24,6 +24,7 @@ hold it: who it was SENT to, not who is proven to have used it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from django.db import transaction
 from django.db.models import Q
@@ -502,8 +503,27 @@ def _attach_answer_document(link, data, result):
     )
 
 
-def _attach_receipt_photo(link, data, result):
-    """The photo taken when the goods were signed for, held against the order they arrived on."""
+def _receive_stock(scope, data):
+    """A partner signs for stock another store sent it, through `consignment_receive`."""
+    from connect_labs.supply_chain.update_links.forms import _arriving
+
+    consignment = _require(_arriving(scope), data.get("consignment"), "delivery")
+    payload = {
+        "consignment_id": consignment.pk,
+        "data": _drop_empty(
+            {
+                "received_on": _iso(data.get("received_on") or timezone.localdate()),
+                "quantity_received": str(data["quantity_received"]),
+                "received_by": (data.get("received_by") or "").strip(),
+                "shortfall_reason": (data.get("shortfall_reason") or "").strip(),
+            }
+        ),
+    }
+    return "consignment_receive", payload, Action.UPDATE
+
+
+def _attach_delivery_photo(link, data, result, *, held_by):
+    """The photo taken when the goods were signed for, held against the record of their arrival."""
     content = data.get("photo_content_base64") or ""
     if not content or not isinstance(result, dict):
         return
@@ -517,7 +537,7 @@ def _attach_receipt_photo(link, data, result):
                 "filename": (data.get("photo_filename") or "photo.jpg")[:255],
                 "content_type": data.get("photo_content_type") or "application/octet-stream",
                 "content_base64": content,
-                "receipt_id": result["id"],
+                held_by: result["id"],
                 **_provenance(scope_for(link)),
             }
         },
@@ -526,7 +546,11 @@ def _attach_receipt_photo(link, data, result):
 
 # What an action does after its one operation, when it has a second record to
 # keep. Separate from the handlers because those only describe a write.
-AFTER = {"record_answer": _attach_answer_document, "record_receipt": _attach_receipt_photo}
+AFTER = {
+    "record_answer": _attach_answer_document,
+    "record_receipt": partial(_attach_delivery_photo, held_by="receipt_id"),
+    "receive_stock": partial(_attach_delivery_photo, held_by="consignment_id"),
+}
 
 
 ACTIONS = {
@@ -536,6 +560,7 @@ ACTIONS = {
     "record_shipment": _record_shipment,
     "update_shipment": _update_shipment,
     "record_receipt": _record_receipt,
+    "receive_stock": _receive_stock,
     "record_stock_count": _record_stock_count,
     "record_release": _record_release,
     "confirm_handout": _confirm_handout,
@@ -567,6 +592,22 @@ def _describe_receipt(rid):
     ref = f"{receipt.reference}: " if receipt.reference else ""
     signed = f", signed for by {receipt.received_by}" if receipt.received_by else ""
     return ref + "; ".join(parts) + f" at {receipt.supply_point.name}{signed}"
+
+
+def _describe_consignment(rid):
+    from connect_labs.supply_chain.models import Consignment
+
+    c = Consignment.objects.filter(pk=rid).select_related("from_supply_point", "to_supply_point", "commodity").first()
+    if c is None or c.quantity_received is None:
+        return ""
+    what = c.item.name if c.item_id else c.commodity.name
+    text = f"{_quantity(c.quantity_received, c.quantity_unit)} of {what} received at {c.to_supply_point.name}"
+    text += f" from {c.from_supply_point.name}"
+    missing = c.quantity - c.quantity_received
+    if missing > 0:
+        text += f", {quantity_digits(missing)} missing"
+        text += f" ({c.shortfall_reason})" if c.shortfall_reason else ""
+    return text + (f", signed for by {c.received_by}" if c.received_by else "")
 
 
 def _describe_movement(rid):
@@ -661,7 +702,22 @@ def _describe_handout(rid):
     return f"{name}: {given} of {len(lines)} places confirmed as given, {received} as received"
 
 
+def _describe_handout_line(line_id):
+    """What one place confirmed: its own quantity. The whole handout's progress is not what the person just said."""
+    from connect_labs.supply_chain.models import DistributionLine
+
+    line = DistributionLine.objects.filter(pk=line_id).select_related("distribution", "to_supply_point").first()
+    if line is None or line.quantity_received is None:
+        return ""
+    name = line.distribution.reference or f"handout {line.distribution_id}"
+    text = f"{_quantity(line.quantity_received, line.quantity_unit)} received at {line.to_supply_point.name} ({name})"
+    if line.quantity_given is not None and line.quantity_given != line.quantity_received:
+        text += f". {quantity_digits(line.quantity_given)} were recorded as given"
+    return text
+
+
 _DESCRIBERS = {
+    "consignment_receive": _describe_consignment,
     "distribution_confirm": _describe_handout,
     "distribution_receipt_confirm": _describe_handout,
     "approval_decide": _describe_approval,
@@ -675,7 +731,10 @@ _DESCRIBERS = {
 }
 
 
-def _read_back(operation, result_id) -> str:
+def _read_back(operation, result_id, payload=None) -> str:
+    if operation == "distribution_receipt_confirm" and payload:
+        # The result is the whole handout; the person confirmed one line of it.
+        return _describe_handout_line(payload["line_id"])
     describer = _DESCRIBERS.get(operation)
     if describer is None or result_id is None:
         return ""
@@ -727,6 +786,7 @@ RECORD_NOUNS = {
     "record_shipment": "Dispatch",
     "update_shipment": "Dispatch update",
     "record_receipt": "Goods received",
+    "receive_stock": "Delivery signed for",
     "record_stock_count": "Stock count",
     "record_release": "Release",
     "confirm_handout": "Handout confirmed",
@@ -746,6 +806,7 @@ HAPPENED_ON_FIELDS = {
     "confirm_payment": "received_on",
     "record_shipment": "dispatched_on",
     "record_receipt": "received_on",
+    "receive_stock": "received_on",
     "record_stock_count": "counted_on",
     "record_release": "occurred_on",
     "confirm_handout": "handed_out_on",
@@ -878,7 +939,7 @@ def submit(link, action, data, *, verified: bool = False, client_id: str = "", d
             operation=operation,
             result_type=operation.split("_", 1)[0],
             result_id=result_id,
-            summary=_read_back(operation, result_id),
+            summary=_read_back(operation, result_id, payload),
             contract_id=_contract_of(operation, result_id),
             submitted_at=now,
             happened_on=happened_on(action, data, now),

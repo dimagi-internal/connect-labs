@@ -294,6 +294,10 @@ class StockRepositoryMixin:
             )
         consignment.received_on = received_on
         consignment.quantity_received = received
+        consignment.received_by = (data.get("received_by") or "").strip()
+        consignment.shortfall_reason = (
+            (data.get("shortfall_reason") or "").strip() if received < consignment.quantity else ""
+        )
         consignment.status = "received"
         consignment.save()
         return _fresh(consignment)
