@@ -218,8 +218,6 @@ def slice_for_opportunity(
             # People flagged across ALL their opportunities: another opportunity's
             # visits are in every figure, so none reaches a slice.
             "dqFlags": {},
-            # Per worker, pooled over every opportunity of their organisation.
-            "visitLocations": {},
             "monthly": top["monthly"],
             "monthlyByScope": top["monthlyByScope"],
             "series": series,
@@ -252,6 +250,7 @@ _REPLACED = frozenset(
         "byFLW",
         "byWorker",
         "dqFlags",
+        # Per worker, pooled over every opportunity of their organisation. Not handed down.
         "visitLocations",
         "monthly",
         "monthlyByScope",
