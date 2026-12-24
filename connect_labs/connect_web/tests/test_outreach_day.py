@@ -1,21 +1,25 @@
 """The Outreach day page's own code against its form: a day, its people and a photo in one submission."""
 
 import base64
+import csv
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import httpx
 import pytest
 
 from connect_labs.connect_web import http
-from connect_labs.workflow.templates.outreach_day import TEMPLATE
+from connect_labs.workflow.templates import outreach_day
 from connect_labs.workspace_core import direct as core
-from connect_labs.workspace_core.tests.oracle.features import CLINICS, FORMS
 
 from .test_direct import acting  # noqa: F401
 from .test_screen_routes import screen  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 FORM = "http://openrosa.org/formdesigner/form-features-outreach"
+#: The form and lookup table to put in a project for this page (docs/CUSTOM_SCREENS.md).
+APP = Path(outreach_day.__file__).parent / "outreach_day_app"
+CLINICS = list(csv.DictReader((APP / "clinic.csv").open()))
 SUITE = f"""<suite version="1"><xform><resource id="f" version="1"><location authority="local">
   ./modules-0/forms-0.xml</location></resource></xform>
   <entry><form>{FORM}</form><command id="m0-f0"><text>r</text></command>
@@ -23,8 +27,9 @@ SUITE = f"""<suite version="1"><xform><resource id="f" version="1"><location aut
   <session><datum id="case_id_new_outreach_day_0" function="uuid()"/></session></entry></suite>"""
 #: HQ adds the meta block as it builds an app.
 XFORM = (
-    FORMS["outreach"]["xml"]
-    .replace("</data></instance>", "<meta><userID/><timeEnd/></meta></data></instance>", 1)
+    (APP / "record_outreach_day.xml")
+    .read_text()
+    .replace("</data>", "<meta><userID/><timeEnd/></meta></data>", 1)
     .replace(
         "</model>",
         '<setvalue event="xforms-ready" ref="/data/meta/userID"'
@@ -38,7 +43,7 @@ JPEG = base64.b64encode(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 64 + b"\
 @pytest.fixture
 def outreach(screen, servers, monkeypatch):  # noqa: F811
     """The page's requests, with the outreach app on HQ. ``outreach.sent``: the raw submissions."""
-    screen.kept["code"] = TEMPLATE["render_code"]
+    screen.kept["code"] = outreach_day.TEMPLATE["render_code"]
     screen.sent = []
     for kept in ("_SUITES", "_CONTRACTS"):  # the same build number holds another app in other tests
         monkeypatch.setattr(core, kept, {})
@@ -87,6 +92,8 @@ def test_a_day_its_people_and_a_photo_are_one_submission(outreach):
     day = next(c for c, t in zip(cases, text) if t["case_type"] == "outreach_day")
     assert {t["parent"] for t in text if "parent" in t} == {day.get("case_id")}
     assert next(t for t in text if t["case_type"] == "outreach_day")["doses"] == "3"
+    (deliver,) = (el for el in form.iter() if el.tag.endswith("}deliver"))
+    assert deliver.findtext("{*}entity_id") == day.get("case_id")
     assert all(c.get("date_modified") and c.get("user_id") for c in cases)
 
 

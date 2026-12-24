@@ -48,7 +48,7 @@ AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is ne
 | Saved ProjectDB query, the same address with `x_commcare_endpoint_id` | Joins and totals over many cases                                     | At most 500 rows and 5 seconds. Needs a project database, which HQ marks as in testing. **Not limited to the caller's cases** (below).                                         |
 | Case API v2, `api/case/v2/`                                           | Back-office screens, for people allowed to edit data and use the API | Not limited to a worker's cases. Never a fallback for a worker.                                                                                                                |
 
-Labs offers the first two to a screen (`search.py`), built but not used by any screen yet:
+Labs offers the first two to a [custom screen](CUSTOM_SCREENS.md) (`search.py`). No screen uses them yet:
 
 - **Remote search:** the route `direct/search`. The answer is `{cases, more}`.
 - **Saved queries:** the route `direct/query`. The answer is `{rows, more}`.
