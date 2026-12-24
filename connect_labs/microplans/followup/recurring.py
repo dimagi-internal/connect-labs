@@ -94,8 +94,15 @@ FACT_QUESTIONS = ("child_under5", "children_under5")
 INTERVIEWED = "interviewed"
 
 #: Households saying nobody interviewed them, at which an enumerator's work stops counting on its own
-#: word. One can be another adult who did not know; two is a pattern.
+#: word IF the phone's own record of their interviews looks wrong too. One, or two behind interviews of a
+#: normal length at the right house, can be another adult who did not know.
 REFUTED_STOP = 2
+
+#: How often a family that WAS interviewed says nobody came: an assumption, and a cautious one (another
+#: adult answers about a quarter of back checks). When denials alone are rarer than ``REFUTED_CHANCE``
+#: at that rate, they mean stop whatever the phone says.
+HONEST_DENIAL = 0.05
+REFUTED_CHANCE = 0.01
 
 #: While somebody is being watched, this share of ALL their interviews is back-checked.
 WATCHED_SHARE = 0.5
@@ -112,11 +119,24 @@ BACKCHECK_FLAG_DISAGREEMENT = 0.10
 BACKCHECK_FEW_ANSWERS = 20
 
 
-def backcheck_next_step(disagreement: float | None, answers: int, refuted: int = 0) -> str | None:
+def refuted_means_stop(refuted: int, asked: int, phone_signs: bool = False) -> bool:
+    """Whether ``refuted`` of ``asked`` families saying nobody came is reason to stop somebody: with
+    ``phone_signs`` (short interviews, or points away from the house) two are enough; without, it takes
+    more than families an honest enumerator visited would say."""
+    if refuted < REFUTED_STOP:
+        return False
+    fewer = sum(math.comb(asked, k) * HONEST_DENIAL**k * (1 - HONEST_DENIAL) ** (asked - k) for k in range(refuted))
+    return phone_signs or 1 - fewer < REFUTED_CHANCE
+
+
+def backcheck_next_step(disagreement: float | None, answers: int, refuted: int = 0, stop: bool = False) -> str | None:
     """What to do about an enumerator's back checks, after IPA's action plan; None below the flag.
-    ``refuted``: households that say nobody came for the interview, which outranks any answer."""
-    if refuted >= REFUTED_STOP:
+    ``refuted``: households that say nobody came for the interview, which outranks any answer.
+    ``stop``: what ``refuted_means_stop`` says of them."""
+    if stop:
         return "Stop them, redo their interviews"
+    if refuted >= REFUTED_STOP:
+        return "Ask those families again with a supervisor"
     if refuted:
         return "Go back with them, check more"
     if disagreement is None or disagreement <= BACKCHECK_FLAG_DISAGREEMENT:
@@ -773,6 +793,7 @@ def backcheck_agreement(
     for name in sorted(stats):
         e = stats[name]
         refuted = e["confirm"]["no"] + e["missed"]["nobody_came"]
+        refuted_of = e["confirm"]["asked"] + e["missed"]["asked"]
         n = sum(v["n"] for v in e["questions"].values())
         agree = sum(v["agree"] for v in e["questions"].values())
         questions = [
@@ -799,8 +820,9 @@ def backcheck_agreement(
                 "confirm": e["confirm"],
                 "missed": e["missed"],
                 "refuted": refuted,
+                "refuted_of": refuted_of,
                 "flag": bool(refuted) or (disagreement is not None and disagreement > BACKCHECK_FLAG_DISAGREEMENT),
-                "next_step": backcheck_next_step(disagreement, n, refuted),
+                "next_step": backcheck_next_step(disagreement, n, refuted, refuted_means_stop(refuted, refuted_of)),
             }
         )
     # A question the people NOT under suspicion also miss is a question to look at again.

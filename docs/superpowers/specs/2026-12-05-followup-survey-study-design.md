@@ -113,8 +113,11 @@ Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`,
     weight, and the analysis shows its estimates beside what they were as first recorded.
 - **What a back check asks** (2026-12-24). First, whether anybody came and interviewed the family
   (`interviewed`), then how many children under five live there (`children_under5`, a fact that cannot
-  be guessed from the group), then the programme questions. Two families who say nobody came mean stop
-  and redo; one means go back. Facts and programme answers are scored apart, and a question that
+  be guessed from the group), then the programme questions. One family who says nobody came means go
+  back with the enumerator. Two mean stop and redo when the phone agrees (over a fifth of the
+  interviews under 10 minutes, or over a fifth of the points away from the house), or when denials are
+  more than honest enumerators would meet (under a 1% chance at an assumed 5% a family); otherwise a
+  supervisor asks those families again. An honest enumerator with enough back checks will meet two. Facts and programme answers are scored apart, and a question that
   families of undoubted enumerators also answer differently is named as one to look at again.
   `missed_share` also re-visits some of the households where the enumerator found nobody.
 - **Simulated fieldwork** (`followup/simulate.py`). Every household has one true story; an honest

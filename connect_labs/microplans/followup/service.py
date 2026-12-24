@@ -599,6 +599,16 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         redone=stands["redone"],
         people=team.status(block),
     )
+    seen = {e["enumerator"]: e for e in result["fieldwork"]["enumerators"]}
+    for e in result["backchecks"]["enumerators"]:
+        if (mine := seen.get(e["enumerator"])) is None:
+            continue
+        if mine["status"] == team.OFF:
+            e["next_step"] = "Taken off the study"
+        else:
+            e["next_step"] = rec.backcheck_next_step(
+                mine["backcheck_disagreement"], mine["backcheck_n"], e["refuted"], mine["backcheck_stop"]
+            )
     result["cadence"] = cfg["cadence"]
     result["analysis"] = final_analysis(block, visits, result["fieldwork"])
     result["source"] = visits["source"]
@@ -637,7 +647,7 @@ def final_dataset(
         for e in fieldwork.get("enumerators") or []
         if e.get("backcheck_disagreement") is not None
         and e["backcheck_disagreement"] > fieldwork_monitor.BACKCHECK_RED_FLAG
-        or int(e.get("backcheck_refuted") or 0) >= rec.REFUTED_STOP
+        or e.get("backcheck_stop")
     }
     keys = {(int(b["quarter"]), int(b["batch"])) for b in issued_batches(block)}
     return analysis.dataset(
