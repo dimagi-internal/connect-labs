@@ -8,6 +8,7 @@ Nothing here can reach a real server.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -200,6 +201,8 @@ class FakeServers:
         self.messaging = fake_messaging.FakeMessaging(self)
         #: The worker's restore (``/a/<domain>/phone/restore/``): work-area cases and others.
         self.restore_xml = WORK_AREA_RESTORE
+        #: HQ's remote search (``/a/<domain>/phone/search/``): its status and body.
+        self.search_answer = (200, '<results id="case"/>')
         self.restore_status = 200
         self.restores_served = 0
         self.valid_hq_tokens: set[str] = set()
@@ -345,6 +348,12 @@ class FakeServers:
                 self.valid_hq_tokens.add(token)
             return httpx.Response(200, json={"access_token": token, "expires_in": self.hq_token_ttl})
         parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[0] == "a" and parts[2:4] == ["phone", "search"]:
+            auth = request.headers.get("Authorization", "")
+            if not auth.startswith("Bearer ") or auth[7:] not in self.valid_hq_tokens:
+                return httpx.Response(401, text="")
+            status, content = self.search_answer
+            return httpx.Response(status, content=content.encode())
         if len(parts) == 4 and parts[0] == "a" and parts[2:4] == ["phone", "restore"]:
             # The worker's OTA restore: the worker's own HQ token, as Formplayer restores.
             auth = request.headers.get("Authorization", "")
@@ -353,7 +362,10 @@ class FakeServers:
             self.restores_served += 1
             if self.restore_status != 200:
                 return httpx.Response(self.restore_status, text="")
-            return httpx.Response(200, content=self.restore_xml.encode(), headers={"Content-Type": "text/xml"})
+            xml = self.restore_xml
+            if request.url.params.get("skip_fixtures") == "true":  # as HQ: the worker's groups go too
+                xml = re.sub(r"<fixture .*?</fixture>", "", xml, flags=re.S)
+            return httpx.Response(200, content=xml.encode(), headers={"Content-Type": "text/xml"})
         if (
             len(parts) == 6
             and parts[0] == "a"

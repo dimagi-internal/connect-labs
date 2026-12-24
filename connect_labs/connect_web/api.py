@@ -572,6 +572,15 @@ class DirectCaseView(_DirectView):
         return direct.case_with_family(self.worker_session, opportunity_id, data.get("case_id"))
 
 
+class DirectSearchView(_DirectView):
+    """``{case_type, filters?: {property: text | [text] | {from, to}}}`` → ``{"cases": [...], "more": bool}``
+    from HQ's remote search, for a caseload too large to download. ``more``: HQ had more than it sent, so
+    this is not the whole list. A project without case search is refused (``SEARCH_NOT_AVAILABLE``)."""
+
+    def handle(self, data, opportunity_id):
+        return direct.search(self.worker_session, opportunity_id, data.get("case_type"), data.get("filters"))
+
+
 class DirectSubmitView(_DirectView):
     """``{form: xmlns, case_id?, answers: {question id: value}, contract?, meta_location?,
     tz_offset_minutes?}`` → ``{submitted, message, form_id, case_transactions}`` or
