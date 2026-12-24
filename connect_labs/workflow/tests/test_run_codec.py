@@ -186,7 +186,7 @@ class TestSnapshotEnvelope:
         assert {k: v for k, v in stored.items() if k != "snapshot"} == {
             k: v for k, v in data.items() if k != "snapshot"
         }
-        assert stored["snapshot"]["$codec"] == CODEC_ID
+        assert stored["snapshot"]["$codec"] == CODEC_ID_CONST
         assert decode_record_data("workflow_run", stored) == data
 
     def test_realistic_case_list_shrinks(self):
@@ -267,7 +267,7 @@ class TestWriteAndReadBoundaries:
         completed = wda.complete_run(run.id, snap, run=run)
 
         stored = server.stored[run.id]["data"]
-        assert stored["snapshot"]["$codec"] == CODEC_ID
+        assert stored["snapshot"]["$codec"] == CODEC_ID_CONST
         assert stored["status"] == "completed"
         assert completed.snapshot == snap
         assert WorkflowRunRecord(server.stored[run.id]).snapshot == snap
@@ -293,7 +293,7 @@ class TestWriteAndReadBoundaries:
         updated = wda.update_run_state(run.id, {"rows": [{"x": 1}, {"x": 2}]}, run=run)
 
         stored = server.stored[run.id]["data"]
-        assert stored["snapshot"]["$codec"] == CODEC_ID
+        assert stored["snapshot"]["$codec"] == CODEC_ID_CONST
         assert stored["state"] == {"a": 1, "rows": [{"x": 1}, {"x": 2}]}
         assert updated.snapshot == snap
 
@@ -302,7 +302,7 @@ class TestWriteAndReadBoundaries:
         wda, server = wda_and_server
         snap = _realistic_snapshot(20)
         rec = wda.labs_api.create_record(experiment="workflow", type="workflow_run", data={"snapshot": snap})
-        assert server.stored[rec.id]["data"]["snapshot"]["$codec"] == CODEC_ID
+        assert server.stored[rec.id]["data"]["snapshot"]["$codec"] == CODEC_ID_CONST
         assert rec.data["snapshot"] == snap
 
     def test_legacy_plain_run_reads_unchanged(self):
@@ -413,10 +413,6 @@ class TestColumnarV2Maps:
 
 class TestConstantColumns:
     """columnar/3 stores a column with one value throughout a long list once."""
-
-    @pytest.fixture(autouse=True)
-    def pack_constants(self, monkeypatch):
-        monkeypatch.setattr("connect_labs.workflow.run_codec.PACK_CONSTANTS", True)
 
     def _cases(self, n=CONST_MIN_ROWS):
         return [{"id": f"c{i}", "opportunity_id": 765, "llo": "Partner", "visits": i % 7} for i in range(n)]

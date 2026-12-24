@@ -30,7 +30,7 @@ import pytest
 from connect_labs.labs.integrations.connect.api_client import LabsRecordAPIClient
 from connect_labs.labs.models import LocalLabsRecord
 from connect_labs.workflow.data_access import WorkflowDataAccess, WorkflowRunRecord
-from connect_labs.workflow.run_codec import CODEC_ID, encode_snapshot
+from connect_labs.workflow.run_codec import CODEC_ID, CODEC_ID_CONST, encode_snapshot
 from connect_labs.workflow.run_snapshot_store import (
     EXTERNALIZE_MIN_BYTES,
     REF_KEY,
@@ -203,7 +203,7 @@ class TestWrite:
         assert child["labs_record_id"] == run.id
         assert child["experiment"] == "workflow"
         assert child["opportunity_id"] == stored_run["opportunity_id"] == 700
-        assert child["data"]["snapshot"]["$codec"] == CODEC_ID
+        assert child["data"]["snapshot"]["$codec"] == CODEC_ID_CONST
         assert stored_run["data"][SUMMARY_KEY] == build_summary(big_snapshot)
         # The returned record carries the snapshot it was given: no fetch.
         assert run.snapshot == big_snapshot
@@ -224,7 +224,7 @@ class TestWrite:
         run = _completed_run(wda, big_snapshot)
         stored = server.stored[run.id]["data"]
         assert stored["status"] == "completed"
-        assert stored["snapshot"]["$codec"] == CODEC_ID
+        assert stored["snapshot"]["$codec"] == CODEC_ID_CONST
         assert REF_KEY not in stored and SUMMARY_KEY not in stored
         assert server.of_type(SNAPSHOT_RECORD_TYPE) == {}
         assert wda.get_run(run.id).snapshot == big_snapshot
