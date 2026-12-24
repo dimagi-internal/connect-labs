@@ -9,6 +9,11 @@ the status and the code, so it is safe to log and to show.
 
 from __future__ import annotations
 
+import contextlib
+
+from connect_labs.commcare_screens import errors as client_errors
+from connect_labs.commcare_screens.errors import NO_RELEASED_BUILD
+
 
 class ConnectWebError(Exception):
     """Anything Connect Web refuses or fails to do. `user_message` is what a person reads."""
@@ -133,6 +138,15 @@ class HQError(ServiceError):
     service = "CommCare HQ"
 
 
+@contextlib.contextmanager
+def hq_errors():
+    """What `commcare_screens` (labs' HQ client) raises, as Connect Web's own `HQError`."""
+    try:
+        yield
+    except client_errors.HQError as exc:
+        raise HQError(str(exc), status=exc.status, error_code=exc.code) from None
+
+
 class FormplayerError(ServiceError):
     """A Formplayer call failed, or Formplayer answered with an exception.
 
@@ -183,10 +197,6 @@ class InvalidInput(ConnectWebError):
 
 #: Our own code for connect-id's "200 with attempts_left" answer.
 INCORRECT_BACKUP_CODE = "INCORRECT_BACKUP_CODE"
-#: Our own code for a form CommCare HQ never confirmed: it may have been saved.
-SAVE_NOT_CONFIRMED = "SAVE_NOT_CONFIRMED"
-#: Our own code for a form CommCare HQ never confirmed: it may have been saved.
-SAVE_NOT_CONFIRMED = "SAVE_NOT_CONFIRMED"
 #: Our own code for a claim refused by the learn-complete guard.
 LEARNING_INCOMPLETE = "LEARNING_INCOMPLETE"
 #: Our own code for a failed start_learn_app (Connect answers a bare 500 when the access has no invite).
@@ -205,16 +215,12 @@ ENGINE_ERROR = "ENGINE_ERROR"
 ENGINE_STARTING = "ENGINE_STARTING"
 SESSION_EXPIRED = "SESSION_EXPIRED"
 SESSION_UNKNOWN = "SESSION_UNKNOWN"
-NO_RELEASED_BUILD = "NO_RELEASED_BUILD"
 INVALID_INPUT = "INVALID_INPUT"
 
 #: Extra fields an error may carry: none of them is secret.
 SAFE_EXTRA = {"attempts_left", "retry_after_seconds"}
 
 PLAIN_LANGUAGE = {
-    SAVE_NOT_CONFIRMED: (
-        "CommCare HQ didn't confirm this, so it may already be saved. Look for it before you send it again."
-    ),
     # PersonalID (connect-id users/const.py ErrorCodes)
     INCORRECT_BACKUP_CODE: (
         "PersonalID didn't accept this worker's backup code. Sign-in is paused for this worker so the "
@@ -261,7 +267,7 @@ PLAIN_LANGUAGE = {
     ENGINE_BUSY: "The form engine is busy with another request for this worker. Try again in a moment.",
     SESSION_EXPIRED: "This form session has expired. Start the form again.",
     SESSION_UNKNOWN: "This form session isn't one labs opened for this worker. Start the form again.",
-    NO_RELEASED_BUILD: "CommCare HQ has no released build of this app, so it can't be run yet.",
+    NO_RELEASED_BUILD: client_errors.PLAIN[NO_RELEASED_BUILD],
     # Messaging (connect-id messaging/const.py ErrorCodes, and messaging.py's own)
     "NO_USER_CONSENT": "This channel is turned off. Turn it on to send messages.",
     "CHANNEL_DOES_NOT_EXIST": "PersonalID doesn't know this channel any more.",

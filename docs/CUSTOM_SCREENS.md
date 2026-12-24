@@ -14,19 +14,20 @@ labs' server routes                     fill in the worker, hold the screen to i
         |
 workspace_core                          reads cases, runs the form's rules, builds the form
         |  one interface: Source
-labs' Source                            HQ's web APIs, as the signed-in worker
+HQClient                                HQ's web APIs, as the signed-in worker
         |
 CommCare HQ
 ```
 
-| Part                 | Where                                                               | Does                                                                            |
-| -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The package          | `connect_labs/workspace_core/`                                      | The rules, with no Django, HQ or labs imports. `__init__.py` lists the modules  |
-| `Source`             | `workspace_core/source.py`                                          | Everything the package asks of HQ. A host implements it once                    |
-| Labs' `Source`       | `connect_web/direct.py`                                             | HQ over HTTP, with the worker's own token                                       |
-| Routes               | `connect_web/api.py`                                                | `…/deliver/direct/<route>/`, listed in [Connect Web](../connect_labs/connect_web/README.md) |
-| Sandbox and versions | `components/workflow/sandbox/`, `workflow/render_code_versions.py`  | Shared with every labs page. Custom screens add no second copy                  |
-| Example              | `workflow/templates/outreach_day.py`, `outreach_day_render.js`      | Lists outreach days, and saves a day, its people and their photos as one form   |
+| Part                 | Where                                                              | Does                                                                                  |
+| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| The package          | `connect_labs/workspace_core/`                                     | The rules, with no Django, HQ or labs imports. `__init__.py` lists the modules        |
+| `Source`             | `workspace_core/source.py`                                         | Everything the package asks of HQ. A host implements it once                          |
+| `HQClient`           | `commcare_screens/client.py`                                       | Labs' `Source`: HQ over HTTP. It is given the server, project, app and token          |
+| The operations       | `commcare_screens/operations.py`                                   | What a screen can ask for, and how a request is read and answered                     |
+| Who and which app    | `connect_web/direct.py`, `api.py`                                  | The worker, their opportunity and its deliver app, at `…/deliver/direct/<operation>/` |
+| Sandbox and versions | `components/workflow/sandbox/`, `workflow/render_code_versions.py` | Shared with every labs page. Custom screens add no second copy                        |
+| Example              | `workflow/templates/outreach_day.py`, `outreach_day_render.js`     | Lists outreach days, and saves a day, its people and their photos as one form         |
 
 ### A read
 
@@ -77,10 +78,10 @@ opportunity, and open `/labs/p/opportunity/<id>/outreach-day/`.
 
 ## Which way to read
 
-| Read with         | When                                                           |
-| ----------------- | -------------------------------------------------------------- |
-| **Restore**       | The default. Complete, the worker's own cases, and shows a save at once |
-| **Remote search** | About 10,000 cases or more, or finding one case by name         |
+| Read with         | When                                                                       |
+| ----------------- | -------------------------------------------------------------------------- |
+| **Restore**       | The default. Complete, the worker's own cases, and shows a save at once    |
+| **Remote search** | About 10,000 cases or more, or finding one case by name                    |
 | **Saved query**   | Joins and totals over many cases, where the project has a project database |
 
 10,000 is where a first restore would take about 7 seconds. That is worked out from measurements at 60, 3,308
@@ -123,15 +124,15 @@ asks a web address, or reads stock levels. `direct/forms` lists a project's form
 
 **What HQ's APIs lack**
 
-| Missing                                                       | What it costs today                                                         |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| A saved query limited to the signed-in user by HQ             | Only the screen is limited, not the person                                  |
-| Saying which case types have no ProjectDB table               | One missing from the data dictionary is left out without a warning          |
-| Totals without a `case_id` column                             | A saved query without one answers "not found", with no reason               |
-| Asking for one version of a saved query                       | A query can change under a screen that was checked with the old one         |
-| "There were more" and a total in search results               | 500 of 1,560 rows looks the same as 500 of 500                              |
-| A worker's own cases by type or filter                        | The only complete answer is the whole restore                               |
-| The form's own rules run on what the receiver gets            | A direct call can save what the form would refuse                           |
+| Missing                                            | What it costs today                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| A saved query limited to the signed-in user by HQ  | Only the screen is limited, not the person                          |
+| Saying which case types have no ProjectDB table    | One missing from the data dictionary is left out without a warning  |
+| Totals without a `case_id` column                  | A saved query without one answers "not found", with no reason       |
+| Asking for one version of a saved query            | A query can change under a screen that was checked with the old one |
+| "There were more" and a total in search results    | 500 of 1,560 rows looks the same as 500 of 500                      |
+| A worker's own cases by type or filter             | The only complete answer is the whole restore                       |
+| The form's own rules run on what the receiver gets | A direct call can save what the form would refuse                   |
 
 ## Where the code comes from
 

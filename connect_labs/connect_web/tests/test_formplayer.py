@@ -8,6 +8,7 @@ import json
 import httpx
 import pytest
 
+from connect_labs.commcare_screens import builds
 from connect_labs.connect_web import formplayer, http
 from connect_labs.connect_web.errors import (
     ENGINE_AUTH_FAILED,
@@ -148,7 +149,7 @@ PROFILE = fake_formplayer.fixture("media_profile").encode()
     ],
 )
 def test_parse_build_id(profile, build_id):
-    assert formplayer.parse_build_id(profile) == build_id
+    assert builds.parse_build_id(profile) == build_id
 
 
 def test_resolve_build_id_reads_the_latest_release_and_caches_it(servers):

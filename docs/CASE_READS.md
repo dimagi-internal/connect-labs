@@ -1,13 +1,13 @@
 # Reading a worker's cases from CommCare HQ
 
 How labs reads cases for a custom screen, why, and what CommCare HQ's APIs do not offer. The code is
-`connect_labs/workspace_core/caseload.py` and `search.py`, and `LabsSource` in
-`connect_labs/connect_web/direct.py`, which makes the requests.
+`connect_labs/workspace_core/caseload.py` and `search.py`, and `HQClient` in
+`connect_labs/commcare_screens/client.py`, which makes the requests.
 
 ## How it works
 
 ```
-screen  ->  labs' routes  ->  LabsSource  ->  HQ's restore API, as the worker
+screen  ->  labs' routes  ->  HQClient  ->  HQ's restore API, as the worker
                                   |
                       the caseload, encrypted, 30 minutes
 ```

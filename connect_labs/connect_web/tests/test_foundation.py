@@ -19,6 +19,7 @@ from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
+from connect_labs.commcare_screens import builds, store
 from connect_labs.connect_web import cache as lcache
 from connect_labs.connect_web import formplayer, http, service
 from connect_labs.connect_web.errors import (
@@ -203,7 +204,7 @@ def test_an_engine_error_forgets_the_target_and_build(acting, servers, staff):
     assert _post(acting, "navigate", {"selections": ["0"]}).status_code == 502
     session = _session(staff)
     assert lcache.lookup(session, lcache.target_name(OPP, "learn")) is None
-    assert lcache.get_build("www.commcarehq.org", "nets-learn", "learnapp123") is None
+    assert store.get(builds._key(fakes.HQ, "nets-learn", "learnapp123")) is None
 
 
 def test_no_released_build_is_remembered_briefly(acting, servers):
@@ -212,7 +213,7 @@ def test_no_released_build_is_remembered_briefly(acting, servers):
         assert _post(acting, "navigate").json()["error"]["code"] == "NO_RELEASED_BUILD"
     assert servers.profiles_served == 1  # the 30-second negative entry
     servers.profile_status = 200
-    cache.delete(lcache._build_key("www.commcarehq.org", "nets-learn", "learnapp123"))  # 30 s later
+    builds.forget(fakes.HQ, "nets-learn", "learnapp123")  # 30 s later
     assert _post(acting, "navigate").status_code == 200
 
 

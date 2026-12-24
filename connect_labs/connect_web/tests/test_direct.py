@@ -21,8 +21,10 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
-from connect_labs.connect_web import direct, service
-from connect_labs.connect_web.errors import HQError
+from connect_labs.commcare_screens import operations, store
+from connect_labs.commcare_screens.client import HQClient
+from connect_labs.commcare_screens.errors import HQError
+from connect_labs.connect_web import direct, formplayer, service
 from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload, contract
 from connect_labs.workspace_core import direct as core
@@ -390,13 +392,13 @@ def test_when_hq_disagrees_everything_is_read_again(acting, servers, large, monk
     _case_ids(acting)
     asked = []
 
-    def fetch(hq_base, domain, token, since="", state=""):
+    def fetch(self, since="", state=""):
         asked.append(since)
         if since:
             raise HQError(status=412)
         return servers.restore_xml.encode()
 
-    monkeypatch.setattr(direct.work_areas, "fetch_restore", fetch)
+    monkeypatch.setattr(HQClient, "restore", fetch)
     assert FOLLOW_UP in _case_ids(acting)
     assert asked == ["0a1b2c3d4e5f", ""]
 
@@ -404,11 +406,11 @@ def test_when_hq_disagrees_everything_is_read_again(acting, servers, large, monk
 @pytest.mark.django_db
 def test_the_kept_caseload_is_ciphertext_and_needs_a_key(acting, servers, large, monkeypatch, settings):
     stored = {}
-    real = direct.lcache._set
+    real = store.put
     monkeypatch.setattr(
-        direct.lcache,
-        "_set",
-        lambda k, v, ttl: (stored.update({k: v}) if ":caseload:" in k else None, real(k, v, ttl)),
+        store,
+        "put",
+        lambda k, v, ttl: (stored.update({k: v}) if k.endswith(":caseload") else None, real(k, v, ttl)),
     )
     _case_ids(acting)
     (value,) = stored.values()
@@ -492,7 +494,8 @@ def test_a_saved_query_runs_as_the_worker(acting, servers):
     )
     screen = Screen({}, (), (), (SavedQuery("visits", 7, "baby", user_param="worker"),))
     session = service.current_session(User.objects.get(pk=acting.session["_auth_user_id"]))
-    assert direct.run_query(session, OPP, screen, "visits") == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
+    caller = direct.caller(session, formplayer.target_for(session, OPP, "deliver"), screen)
+    assert operations.query(caller, {"query": "visits"}) == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
     (call,) = _searches(servers)
     assert parse_qs(call.content.decode())["worker"] == [USER]
 
@@ -510,19 +513,19 @@ def source(acting, servers):
     head, tag, rest = servers.restore_xml.partition("</Registration>")
     servers.restore_xml = head + tag + LOOKUPS + rest
     session = service.current_session(User.objects.get(pk=acting.session["_auth_user_id"]))
-    return lambda: direct._source(session, OPP, "deliver")
+    return lambda: direct.hq_client(session, formplayer.target_for(session, OPP, "deliver"))
 
 
 @pytest.mark.django_db
 def test_a_lookup_table_comes_from_the_workers_restore_and_is_kept_encrypted(source, servers, monkeypatch):
     stored = {}
-    real = direct.lcache._set
-    monkeypatch.setattr(direct.lcache, "_set", lambda k, v, ttl: (stored.update({k: v}), real(k, v, ttl)))
+    real = store.put
+    monkeypatch.setattr(store, "put", lambda k, v, ttl: (stored.update({k: v}), real(k, v, ttl)))
     assert source().outside("jr://fixture/item-list:town").findtext("{*}town/{*}name") == "Abc"
     assert source().outside("jr://fixture/item-list:elsewhere") is None
     (asked,) = _restores(servers)  # once, for both
     assert "skip_fixtures" not in asked
-    (value,) = (v for k, v in stored.items() if ":lookups:" in k)
+    (value,) = (v for k, v in stored.items() if k.endswith(":lookups"))
     assert value.startswith(encrypted_fields.PREFIX) and "Abc" not in value
 
 
@@ -537,7 +540,7 @@ def test_what_labs_does_not_read_for_a_form_is_refused(source):
 @pytest.mark.django_db
 def test_a_forms_own_search_and_claim_go_to_hq_as_the_worker(source, servers):
     servers.search_answer = (200, '<results id="case"><case case_id="far" case_type="baby"/></results>')
-    app = source().target.cc_app_id
+    app = source().app_id
     found = source().form_search("nets-deliver", "search", app, {"case_type": ["baby"], "name": ["Mateo", "Ana"]})
     assert [c.get("case_id") for c in found] == ["far"]
     source().claim(["far", "far"])
