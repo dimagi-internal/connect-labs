@@ -1,8 +1,8 @@
 """What a screen can ask for, and how a request for it is read and answered: one set, for every caller.
 
-A caller (``connect_web/api.py``) signs the person in, works out which app they may
-use, and hands `respond` a `Caller`. The request itself names forms, cases, answers and searches, never a user, a
-project, an app or a build: anything else in it is ignored.
+A caller signs the person in, works out which app they may use, and hands `respond` a `Caller`: ``connect_web/api.py``
+for a Connect worker, ``hqdata/web/screen_views.py`` for a person on a CommCare project. The request itself names
+forms, cases, answers and searches, never a user, a project, an app or a build: anything else in it is ignored.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.http import JsonResponse
+from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.debug import sensitive_variables
 
 from connect_labs.workspace_core import direct as core
@@ -43,6 +44,22 @@ class Caller:
 
     source: Source
     screen: Screen | None
+
+
+def screen_in(code: str) -> Screen:
+    """What a screen's own code names. A screen that names nothing may ask for nothing."""
+    try:
+        found = screens.parse(code)
+    except screens.BlockError as exc:
+        raise core.InvalidInput(
+            f"This screen's labs-screen block isn't right: {exc.message}.", error_code=NOT_DECLARED
+        ) from None
+    if found is None:
+        raise core.InvalidInput(
+            "This screen doesn't say what it uses of CommCare HQ (a labs-screen block at the top of its code).",
+            error_code=NOT_DECLARED,
+        )
+    return found
 
 
 def _form(caller: Caller, data: dict) -> str:
@@ -187,6 +204,17 @@ def refused(code: str, message: str, status: int, *, retryable: bool = False, ac
     """A failure, as every caller answers one. ``action``: ``{label, url}``, what the person can do about it."""
     error = {"code": code, "message": message, "retryable": retryable}
     return JsonResponse({"error": {**error, "action": action} if action else error}, status=status)
+
+
+_csrf = CsrfViewMiddleware(lambda request: None)
+
+
+def csrf_refused(request) -> JsonResponse | None:
+    """Django's own CSRF check, with a refusal in JSON, for a view that is ``csrf_exempt`` so that it can refuse a
+    request too large to accept before the body is read (Django's middleware reads it)."""
+    if _csrf.process_view(request, None, (), {}) is None:
+        return None
+    return refused("CSRF_FAILED", "Labs refused the request. Reload the page and try again.", 403)
 
 
 def _limit(name: str) -> int:

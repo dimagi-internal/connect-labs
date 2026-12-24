@@ -21,7 +21,7 @@ def test_a_200_with_an_unreadable_body_is_a_token_error():
     response = MagicMock(status_code=200, json=not_json, text="<html>proxy error</html>")
     with patch.object(cchq_tokens.httpx, "post", return_value=response):
         with pytest.raises(cchq_tokens.CCHQTokenError, match="invalid JSON") as caught:
-            cchq_tokens._exchange_refresh_token("refresh-token")
+            cchq_tokens.exchange_refresh_token("refresh-token")
 
     assert isinstance(caught.value.__cause__, ValueError)
 
@@ -31,4 +31,4 @@ def test_a_200_with_json_is_returned_unchanged():
     body = {"access_token": "a", "refresh_token": "r", "expires_in": 900}
     response = MagicMock(status_code=200, json=lambda: body, text=str(body))
     with patch.object(cchq_tokens.httpx, "post", return_value=response):
-        assert cchq_tokens._exchange_refresh_token("refresh-token") == body
+        assert cchq_tokens.exchange_refresh_token("refresh-token") == body

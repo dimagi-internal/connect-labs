@@ -234,6 +234,9 @@ export const NAVIGATE_PATTERNS = [
   // buttons POST); never connect-web's API, claim, release or payment pages.
   /^\/connect-web\/workers\/$/,
   /^\/connect-web\/inbox\/$/,
+  // Where a custom screen on a CommCare project sends the viewer to let it act as them:
+  // a GET that goes on to CommCare HQ, which asks them.
+  /^\/commcare\/projects\/\d+\/workflows\/\d+\/allow\/$/,
   // labs Messaging's staff screens (the program team's side of a demo): the inbox, one
   // conversation, and "message someone directly". GET screens; sending is their own POST.
   /^\/labs\/messaging\/$/,

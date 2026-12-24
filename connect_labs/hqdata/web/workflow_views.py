@@ -1,7 +1,8 @@
 """A CommCare project's workflows, drawn under /commcare/ for a person with no Connect login.
 
-Only the page kind (no runs) and only GET: a page is drawn by the workflow runner in page mode, in
-the sandbox (``workflow/sandbox.py``), and reads the one endpoint below as the viewer. The project
+Only the page kind (no runs): a page is drawn by the workflow runner in page mode, in the sandbox
+(``workflow/sandbox.py``), and reads the one endpoint below as the viewer. A page whose code starts with a
+labs-screen block can also reach the operations in ``screen_views``, which are held to that block. The project
 comes from the URL and is checked by ``hqdata.workflows.project_dao`` on every request; nothing
 here reads ``labs_context``, ``?opportunity_id`` or a Connect token.
 """
@@ -16,7 +17,9 @@ from django.views.decorators.http import require_GET, require_http_methods
 from connect_labs.hqdata.access import is_project_admin
 from connect_labs.hqdata.computed import ComputedWarming
 from connect_labs.hqdata.models import HQProject
+from connect_labs.hqdata.screens import is_screen
 from connect_labs.hqdata.web.decorators import hq_login_required
+from connect_labs.hqdata.web.screen_views import screen_url
 from connect_labs.hqdata.web.views import _project_for, render
 from connect_labs.hqdata.workflows import (
     PageNotFound,
@@ -69,12 +72,22 @@ def _instance_for(definition, run) -> dict:
 
 
 def build_workflow_data(
-    request: HttpRequest, project: HQProject, definition, render_code: str, *, data_url: str | None, run=None
+    request: HttpRequest,
+    project: HQProject,
+    definition,
+    render_code: str,
+    *,
+    data_url: str | None,
+    run=None,
+    commcare_url: str | None = None,
 ) -> dict:
     """The ``workflow-data`` the runner reads to draw one of a project's pages.
 
     ``data_url`` is the ONE endpoint the page reads; every other ``apiEndpoints`` entry is ``None``, so
     nothing reaches a ``/labs/...`` route. Shared by the ``/commcare/`` page and the embed frame.
+
+    ``commcare_url`` is where a custom screen's operations are (``screen_views``), for the ``/commcare/`` page only:
+    an embedded page and a saved run have none.
 
     With ``run`` (a saved run) the page is drawn from the data that run froze: it arrives with the page
     (``pipeline_data``, and the run as ``instance`` with its snapshot, completed), nothing is read live, so
@@ -102,7 +115,7 @@ def build_workflow_data(
         "links": {"auditUrlBase": "", "taskUrlBase": ""},
         "apiEndpoints": api,
         "viewer_is_staff": False,
-        "scope": scope_prop("project", str(project.pk), user),
+        "scope": scope_prop("project", str(project.pk), user, commcare_url=commcare_url),
         "config": {},
         "sandbox": {**host_payload(request), "readable_definitions": []},
         "mapboxToken": settings.MAPBOX_TOKEN or "",
@@ -154,6 +167,7 @@ def workflow_page(request: HttpRequest, project_id: int, definition_id: int) -> 
         render_code,
         data_url=None if run else f"/commcare/projects/{project.pk}/workflows/{definition.id}/pipeline-data/",
         run=run,
+        commcare_url=None if run or not is_screen(render_code) else screen_url(project.pk, definition.id),
     )
     response = render(
         request,

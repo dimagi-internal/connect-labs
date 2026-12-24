@@ -254,6 +254,32 @@ class HQIdentity(models.Model):
         indexes = [models.Index(fields=["hq_host", "hq_username"], name="hqidentity_host_username")]
 
 
+class HQScreenPermission(models.Model):
+    """A person's leave for custom screens to read cases and save forms as them, in one project (`hqdata/screens.py`).
+
+    Its own sign-in, with the scopes HQ's mobile addresses ask for, limited by HQ to the one project. The person's
+    ordinary sign-in (``UserCCHQToken``) never has them. Giving leave again makes a new row, so nothing kept under
+    an old row's id is ever read for another CommCare account.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="hq_screen_permissions")
+    project = models.ForeignKey(HQProject, on_delete=models.CASCADE, related_name="screen_permissions")
+    #: The CommCare account that gave it.
+    hq_username = models.CharField(max_length=255)
+    access_token = EncryptedTextField()
+    refresh_token = EncryptedTextField(blank=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        app_label = "hqdata"
+        constraints = [models.UniqueConstraint(fields=["user", "project"], name="uniq_hqscreenpermission")]
+
+    @property
+    def is_expired(self) -> bool:
+        return self.expires_at <= timezone.now() + timedelta(seconds=60)
+
+
 class HQSource(models.Model):
     """What is pulled from a project (forms or cases, optionally narrowed) and how far it has got."""
 

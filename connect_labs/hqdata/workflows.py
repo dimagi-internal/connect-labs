@@ -20,12 +20,19 @@ from pathlib import Path
 
 from django.db import transaction
 
+from connect_labs.commcare_screens import builds
+from connect_labs.commcare_screens.errors import NO_RELEASED_BUILD, HQError
 from connect_labs.hqdata import computed
 from connect_labs.hqdata.access import require_project
+from connect_labs.hqdata.identity import hq_base_url, hq_host
 from connect_labs.hqdata.models import HQProject
 from connect_labs.hqdata.pipelines import find_pipeline, save_pipeline
 from connect_labs.hqdata.scope import hq_scope_id
 from connect_labs.workflow.data_access import PipelineDataAccess, WorkflowDataAccess
+from connect_labs.workspace_core.screen import BlockError
+from connect_labs.workspace_core.screen import parse as parse_screen_block
+
+_APP_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 
 class ProjectWorkflowsUnavailable(Exception):
@@ -406,7 +413,28 @@ def _check_render_code(render_code) -> str:
     problem = render_code_problem(render_code)
     if problem:
         raise PageProblem(problem)
+    try:
+        parse_screen_block(render_code)
+    except BlockError as exc:
+        raise PageProblem(f"The labs-screen block at the top of the code isn't right: {exc.message}.") from exc
     return render_code
+
+
+def _check_app(project: HQProject, app_id) -> str:
+    """The CommCare app a page's screen uses: one of this project's, with a released build. "" is none."""
+    if app_id == "":
+        return ""
+    if not isinstance(app_id, str) or not _APP_ID.match(app_id):
+        raise PageProblem("commcare_app_id is the app's id: the long code in its address on CommCare HQ.")
+    if project.hq_host != hq_host():
+        raise PageProblem(f"This project is on {project.hq_host}, which labs can't use a custom screen with.")
+    try:
+        builds.released(hq_base_url(), project.domain, app_id)
+    except HQError as exc:
+        if exc.code == NO_RELEASED_BUILD:
+            raise PageProblem(f"The project {project.domain} has no app {app_id} with a released build.") from exc
+        raise PageProblem(str(exc)) from exc
+    return app_id
 
 
 def _slug(name: str) -> str:
@@ -414,14 +442,24 @@ def _slug(name: str) -> str:
 
 
 def create_page(
-    user, project: HQProject, *, name, description="", render_code=None, pipeline_sources=None, config=None
+    user,
+    project: HQProject,
+    *,
+    name,
+    description="",
+    render_code=None,
+    pipeline_sources=None,
+    config=None,
+    commcare_app_id=None,
 ):
-    """Make a page over this project for a member. Always the page kind: sandboxed, read-only, no runs."""
+    """Make a page over this project for a member. Always the page kind: sandboxed, no runs, and read-only but for
+    a custom screen's forms. ``commcare_app_id``: the app such a screen uses."""
     name = (name or "").strip() if isinstance(name, str) else ""
     if not name or len(name) > 200:
         raise PageProblem("A page needs a name (at most 200 characters).")
     sources, flags = clean_sources(user, project, pipeline_sources), clean_config(config)
     code = _check_render_code(render_code) if render_code is not None else None
+    app = _check_app(project, commcare_app_id) if commcare_app_id is not None else ""
     dao = workflow_dao(user, project)
     try:
         with transaction.atomic():
@@ -435,7 +473,8 @@ def create_page(
                 pipeline_sources=sources,
                 opportunity_ids=[],
             )
-            dao.update_definition(definition.id, {**definition.data, "created_by": user.pk})
+            uses = {"commcare_app_id": app} if app else {}
+            dao.update_definition(definition.id, {**definition.data, "created_by": user.pk, **uses})
             if code is not None:
                 dao.save_render_code(definition.id, code)
             return definition
@@ -443,15 +482,20 @@ def create_page(
         dao.close()
 
 
+#: What `update_page` can change.
+PAGE_FIELDS = frozenset({"name", "description", "render_code", "pipeline_sources", "config", "commcare_app_id"})
+
+
 def update_page(user, project: HQProject, workflow_id: int, **changes):
-    """Change a page's name, description, pipeline sources, flags or render code. ``None`` leaves a field alone.
+    """Change a page's name, description, pipeline sources, flags, CommCare app or render code. ``None`` leaves a
+    field alone; an empty ``commcare_app_id`` takes the app away.
 
     Serialised per page and re-read under the lock, so two people changing different fields of one page both
     land. ``config`` is merged onto what the page has, not substituted for it.
     """
     from django.db import connection
 
-    unknown = sorted(set(changes) - {"name", "description", "render_code", "pipeline_sources", "config"})
+    unknown = sorted(set(changes) - PAGE_FIELDS)
     if unknown:
         raise PageProblem(f"Cannot change {unknown}.")
     if load_page(user, project, workflow_id) is None:
@@ -469,6 +513,7 @@ def update_page(user, project: HQProject, workflow_id: int, **changes):
     )
     flags = clean_config(changes["config"]) if changes.get("config") is not None else None
     code = _check_render_code(changes["render_code"]) if changes.get("render_code") is not None else None
+    app = _check_app(project, changes["commcare_app_id"]) if changes.get("commcare_app_id") is not None else None
     dao = workflow_dao(user, project)
     try:
         with transaction.atomic():
@@ -490,6 +535,8 @@ def update_page(user, project: HQProject, workflow_id: int, **changes):
                 data["pipeline_sources"] = sources
             if flags is not None:
                 data["config"] = {**(data.get("config") or {}), **flags}
+            if app is not None:
+                data["commcare_app_id"] = app
             dao.update_definition(definition.id, data)
             if code is not None:
                 from connect_labs.workflow.render_code_versions import author_of

@@ -110,8 +110,9 @@ def token_to_session_oauth(token: UserCCHQToken) -> dict:
 
 
 @contextmanager
-def cchq_refresh_lock(user_id: int):
-    """Serialize CCHQ refreshes for one user across processes. Yields whether the lock was taken.
+def cchq_refresh_lock(user_id: int | str):
+    """Serialize CCHQ refreshes for one user (or one other token chain) across processes. Yields whether the lock
+    was taken.
 
     A page load fires several requests that can each find the token expired at
     once (the auth-status check and the pipeline SSE stream, at least), and a
@@ -188,7 +189,7 @@ def refresh_cchq_token(
         rejection: CCHQReLoginRequired | None = None
         for _, refresh_token in sorted(candidates, key=lambda c: c[0], reverse=True):
             try:
-                refreshed = _exchange_refresh_token(
+                refreshed = exchange_refresh_token(
                     refresh_token, token_id=token.pk if token else None, username=user.username
                 )
             except CCHQReLoginRequired as exc:
@@ -226,12 +227,14 @@ def forget_cchq_token(user, *, session_oauth: dict | None = None) -> bool:
         ]
         # Revoking a refresh token revokes its access token with it.
         to_revoke = {(refresh or access, "refresh_token" if refresh else "access_token") for refresh, access in held}
-        confirmed = all([_revoke(value, hint) for value, hint in to_revoke if value])
+        confirmed = all([revoke_token(value, hint) for value, hint in to_revoke if value])
         UserCCHQToken.objects.filter(user=user).delete()
-    return confirmed
+    from connect_labs.hqdata.screens import withdraw_all
+
+    return withdraw_all(user) and confirmed
 
 
-def _revoke(value: str, hint: str) -> bool:
+def revoke_token(value: str, hint: str) -> bool:
     """Revoke one token at CommCare HQ (RFC 7009: 200 also for one it no longer knows)."""
     client_id = getattr(settings, "COMMCARE_OAUTH_CLIENT_ID", "")
     client_secret = getattr(settings, "COMMCARE_OAUTH_CLIENT_SECRET", "")
@@ -257,7 +260,7 @@ def _revoke(value: str, hint: str) -> bool:
     return response.status_code == 200
 
 
-def _exchange_refresh_token(refresh_token: str, *, token_id: int | None = None, username: str | None = None) -> dict:
+def exchange_refresh_token(refresh_token: str, *, token_id: int | None = None, username: str | None = None) -> dict:
     """Exchange a refresh_token for a new access_token at CommCare HQ.
 
     Retries transient failures (timeouts, connection errors, 5xx) up to

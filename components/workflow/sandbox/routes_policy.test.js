@@ -49,6 +49,25 @@ describe('a custom screen over CommCare HQ', () => {
     expect(save.sandboxFor).toBe('7');
   });
 
+  it("does the same on a CommCare project's page, for this page only", () => {
+    const on = (page, what) =>
+      `/commcare/projects/3/workflows/${page}/screen/${what}/`;
+    expect(checkFetch(on(7, 'cases'), 'POST', CTX, '{}').gate).toBe('read');
+    const save = checkFetch(on(7, 'submit'), 'POST', CTX, '{}');
+    expect(save.gate).toBe('effect');
+    expect(save.label).toBe('save a form to CommCare HQ');
+    for (const url of [
+      on(8, 'cases'),
+      on(8, 'submit'),
+      on(7, 'anything'),
+      '/commcare/projects/3/workflows/7/allow/',
+      '/commcare/projects/3/act/',
+    ]) {
+      expect(() => checkFetch(url, 'POST', CTX, '{}')).toThrow(RouteError);
+    }
+    expect(() => checkFetch(on(7, 'cases'), 'GET', CTX)).toThrow(RouteError);
+  });
+
   it("reaches no other opportunity, app or part of Connect Web's API", () => {
     for (const url of [
       to(2, 'cases'),

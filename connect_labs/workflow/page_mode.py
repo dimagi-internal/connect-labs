@@ -187,8 +187,10 @@ def run_instance(run, definition_id, *, opportunity_ids, opportunity_name=None) 
     }
 
 
-def scope_prop(scope_type, key, user, *, settings_url=None) -> dict:
-    """The ``scope`` prop with nothing in it but who is looking: the shape every render receives, whatever owns it."""
+def scope_prop(scope_type, key, user, *, settings_url=None, commcare_url=None) -> dict:
+    """The ``scope`` prop with nothing in it but who is looking: the shape every render receives, whatever owns it.
+
+    ``commcare_url``: what a custom screen's operations are under here (docs/CUSTOM_SCREENS.md), or None."""
     return {
         "type": scope_type,
         "key": key,
@@ -199,6 +201,7 @@ def scope_prop(scope_type, key, user, *, settings_url=None) -> dict:
         "programs": [],
         "opportunities": [],
         "settings_url": settings_url,
+        "commcare_url": commcare_url,
     }
 
 
@@ -249,6 +252,11 @@ def page_scope(request, scope: Scope | None) -> dict:
         scope.key if scope else None,
         user,
         settings_url=f"/labs/settings/{scope.type}/{scope.key}/" if scope and scope.type != "user" else None,
+        commcare_url=(
+            f"/connect-web/api/opportunities/{scope.key}/deliver/direct/"
+            if scope and scope.type == "opportunity"
+            else None
+        ),
     )
     if scope is None:
         return out

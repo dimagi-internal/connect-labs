@@ -105,6 +105,12 @@ ROUTES: tuple[Route, ...] = (
         r"(project|forms|contract|cases|case|search|query|form-search|check)/$",
         "read",
     ),
+    Route(
+        POST,
+        r"^/commcare/projects/(\d+)/workflows/(?<def>\d+)/screen/"
+        r"(project|forms|contract|cases|case|search|query|form-search|check)/$",
+        "read",
+    ),
     Route(GET, r"^/labs/workflow/api/available-pipelines/$", "read"),
     Route(GET, r"^/labs/workflow/api/pipeline/(?<pipe>\d+)/$", "read"),
     Route(GET, r"^/labs/workflow/$", "read"),
@@ -115,6 +121,7 @@ ROUTES: tuple[Route, ...] = (
     Route(POST, r"^/labs/workflow/api/job/(?<job>[A-Za-z0-9_.:-]+)/cancel/$", "own"),
     # Effect: past this run; the host asks first
     Route(POST, r"^/connect-web/api/opportunities/(?<opp>\d+)/deliver/direct/submit/$", "effect"),
+    Route(POST, r"^/commcare/projects/(\d+)/workflows/(?<def>\d+)/screen/submit/$", "effect"),
     Route(POST, r"^/microplans/program/(?<prog>\d+)/plan/(\d+)/followup/action/run/$", "effect"),
     Route(POST, r"^/labs/workflow/api/run/(?<run>\d+)/job/start/$", "effect"),
     Route(POST, r"^/labs/workflow/api/run/(?<xrun>\d+)/state/$", "effect"),

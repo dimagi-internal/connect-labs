@@ -225,7 +225,7 @@ class WorkflowKind(EmbedKind):
 
     def allowed(self, session, method, path):
         found = sandbox_route(method, path)
-        if found is None:
+        if found is None or path.startswith("/commcare/"):  # a project's page has a kind of its own (hq_kind.py)
             return False
         route, match = found
         if route.gate != "read":

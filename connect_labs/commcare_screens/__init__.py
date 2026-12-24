@@ -11,6 +11,6 @@
 =================  ==================================================================
 
 Nothing here knows who the user is or which app they may use. A caller answers that, then hands over
-an `HQClient`: ``connect_web/direct.py`` does for a Connect worker. ``docs/CUSTOM_SCREENS.md`` has the whole
-picture.
+an `HQClient`: ``connect_web/direct.py`` for a Connect worker, ``hqdata/screens.py`` for a person signed in with
+CommCare HQ. ``docs/CUSTOM_SCREENS.md`` has the whole picture.
 """

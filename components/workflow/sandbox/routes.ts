@@ -549,14 +549,22 @@ export const ROUTES: readonly Route[] = [
     ownJob: true,
   },
 
-  // A custom screen over CommCare HQ (connect_web/direct.py), as the worker the viewer has
-  // checked out. The server holds each request to what the screen's own code names: its
-  // forms, cases and saved queries (workspace_core/screen.py).
+  // A custom screen over CommCare HQ (docs/CUSTOM_SCREENS.md): in an opportunity, as the
+  // worker the viewer has checked out; on a CommCare project's page, as the viewer. The
+  // server holds each request to what the screen's own code names: its forms, cases and
+  // saved queries (workspace_core/screen.py).
   {
     methods: POST,
     gate: 'read',
     path: p(
       `/connect-web/api/opportunities/${OPP}/deliver/direct/(project|forms|contract|cases|case|search|query|form-search|check)/`,
+    ),
+  },
+  {
+    methods: POST,
+    gate: 'read',
+    path: p(
+      `/commcare/projects/${ID}/workflows/${DEF}/screen/(project|forms|contract|cases|case|search|query|form-search|check)/`,
     ),
   },
 
@@ -613,7 +621,14 @@ export const ROUTES: readonly Route[] = [
     methods: POST,
     gate: 'effect',
     path: p(`/connect-web/api/opportunities/${OPP}/deliver/direct/submit/`),
-    label: 'save a form to CommCare HQ as the worker you are using',
+    label: 'save a form to CommCare HQ for the worker you are using',
+  },
+  // The same, as the viewer, from a CommCare project's page.
+  {
+    methods: POST,
+    gate: 'effect',
+    path: p(`/commcare/projects/${ID}/workflows/${DEF}/screen/submit/`),
+    label: 'save a form to CommCare HQ',
   },
   // A follow-up study's fieldwork action (issue a batch, assign work areas, draw or
   // assign back checks): asked every time, naming the action.
