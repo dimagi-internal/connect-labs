@@ -41,10 +41,10 @@ list of `CONST_MIN_ROWS` or more, such a column is stored once, beside the rows:
 That is columnar/3. A snapshot with no such column is still written as columnar/2,
 which any code since November 2026 reads.
 
-columnar/3 is READ here but not yet written (`PACK_CONSTANTS`). Code that does not know
-an envelope's version returns the raw envelope as the snapshot, and re-saving the run
-then wraps it a second time, for good. So a new version ships in two deploys: every
-running task must read it before any task writes it. The same holds for a rollback past
+Code that does not know an envelope's version returns the raw envelope as the snapshot,
+and re-saving the run then wraps it a second time, for good. So a new version ships in
+two deploys: every running task must read it before any task writes it (`PACK_CONSTANTS`
+is that switch for columnar/3, on since the release after #3938). Do not roll back past
 the release that reads it.
 """
 
@@ -62,9 +62,9 @@ _READABLE = frozenset(("columnar/1", CODEC_ID, CODEC_ID_CONST))
 # Shorter lists keep every column in their rows: there is little to save, and it keeps
 # small snapshots on columnar/2.
 CONST_MIN_ROWS = 100
-# Whether constant columns are packed on write. Turn on only once a release that reads
-# columnar/3 is running everywhere (web and workers).
-PACK_CONSTANTS = False
+# Whether constant columns are packed on write. Off is safe at any time: columnar/3 is
+# read either way.
+PACK_CONSTANTS = True
 RUN_RECORD_TYPE = "workflow_run"
 
 _COLS = "$cols"
