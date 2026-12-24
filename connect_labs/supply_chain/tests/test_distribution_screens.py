@@ -325,7 +325,8 @@ class TestEveryWriteOperationHasAScreen:
     ALREADY_HAD_SCREENS = {"quote_record", "award_create", "tender_set_duty_terms", "distribution_receipts_confirm"}
     # Pinning a workflow into the supply tabs is done by whoever built the workflow,
     # through the MCP tool, for now; a screen waits until people pin from the page.
-    NO_SCREEN_YET = {"view_pin", "view_unpin"}
+    # Reading visits again is a simulation tool: whoever runs the simulation corrects the rule through the MCP tool.
+    NO_SCREEN_YET = {"view_pin", "view_unpin", "visit_consumption_reread"}
 
     def test_no_write_operation_is_left_without_one(self):
         from django.urls import get_resolver

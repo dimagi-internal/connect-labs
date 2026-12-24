@@ -13,6 +13,7 @@ Per point, in the item's single unit:
   dispensed     consumption out, net of reversals
     unapproved  of which on visits whose status is not (yet) approved
     estimated   of which from protocol lines -- both shown, never netted
+  returned      stock handed back (or on) as a return
   on hand       the ledger balance
   reported      the latest on-hand count (never a reported receipt) and its day
   variance      reported MINUS the ledger ON THE COUNT DAY (the grouped form
@@ -125,6 +126,7 @@ class Belief:
     unapproved: object
     estimated: object
     no_answer_visits: int
+    returned: object
     on_hand: object
     reported: Quantity | None
     reported_on: date | None
@@ -165,6 +167,7 @@ def _raw():
         "in_after_count": {},
         "out_after_count": {},
         "issued_from": {},
+        "returned": {},
         # {window days: {unit: total}}: demand inside each window a point here
         # is rated over (resupply.window_for) -- a worker's 14 days, a store's 90.
         "c_by": {},
@@ -243,8 +246,11 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
 
     outbound = (
         moves.filter(from_supply_point_id__in=ids)
-        .annotate(counted_later=_counted_later(program_id, item, on_date, "from_supply_point_id"))
-        .values("from_supply_point_id", "kind", "quantity_unit", "counted_later")
+        .annotate(
+            counted_later=_counted_later(program_id, item, on_date, "from_supply_point_id"),
+            removed=Exists(Movement.objects.filter(reverses=OuterRef("pk"), kind="adjustment")),
+        )
+        .values("from_supply_point_id", "kind", "quantity_unit", "counted_later", "removed")
         .annotate(total=Sum("quantity"), by_end=Count("id", filter=by_end))
     )
     for row in outbound:
@@ -252,6 +258,8 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
         _add(bucket["out"], unit, total)
         if not row["counted_later"]:
             _add(bucket["out_after_count"], unit, total)
+        if row["kind"] == "return" and not row["removed"]:
+            _add(bucket["returned"], unit, total)
         # resupply.demand_basis: any consumption by the end, reversed or not.
         if row["kind"] == "consumption" and row["by_end"]:
             bucket["dispenses"] = True
@@ -383,6 +391,7 @@ def _belief(point, raw, count, unmatched, item, unit, end, window_days) -> Belie
         unapproved=ledger.collapse(raw["unapproved"], item, unit),
         estimated=ledger.collapse(raw["estimated"], item, unit),
         no_answer_visits=raw["no_answer"],
+        returned=ledger.collapse(raw["returned"], item, unit),
         on_hand=on_hand,
         reported=reported,
         reported_on=count.counted_on if count else None,
@@ -668,6 +677,7 @@ def wire(b: Belief) -> dict:
         "unapproved": figure(b.unapproved),
         "estimated": figure(b.estimated),
         "no_answer_visits": b.no_answer_visits,
+        "returned": figure(b.returned),
         "on_hand": figure(b.on_hand),
         "reported": maybe(b.reported),
         "reported_on": b.reported_on.isoformat() if b.reported_on else None,

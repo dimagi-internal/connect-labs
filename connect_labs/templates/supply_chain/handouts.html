@@ -45,7 +45,7 @@ supply_chain/handouts.py. The layout is plain CSS here, so nothing waits on the 
 {% if totals %}
 <section class="ho-card" data-testid="handout-totals"><div class="ho-wrap" tabindex="0" role="region" aria-label="Totals by product, scrolls sideways">
 <table class="ho-table">
-  <thead><tr><th>Product</th><th>Handed out</th><th>Confirmed by the FLW</th><th>Used at visits</th><th>Should be left</th><th>FLW's own count</th></tr></thead>
+  <thead><tr><th>Product</th><th>Handed out</th><th>Confirmed by the FLW</th><th>Used at visits</th><th>Returned</th><th>Should be left</th><th>FLW's own count</th></tr></thead>
   <tbody>
   {% for t in totals %}
     <tr data-testid="handout-total">
@@ -55,6 +55,7 @@ supply_chain/handouts.py. The layout is plain CSS here, so nothing waits on the 
         <div class="ho-bar" aria-hidden="true"><i style="width: {{ t.signed_percent }}%"></i></div>
         {% if t.missing > 0 %}<small class="off">{{ t.missing|qty:t.unit }} did not arrive</small>{% elif t.differs %}<small class="off">{{ t.differs }} differ{{ t.differs|pluralize:"s," }}</small>{% elif t.signed %}<small class="ok">all as given</small>{% endif %}{% endif %}</td>
       <td>{% if t.used is None %}<span class="wait">not read from visits</span>{% else %}{{ t.used|qty:t.unit }}{% endif %}</td>
+      <td>{% if t.returned %}{{ t.returned|qty:t.unit }}{% else %}<span class="wait">none yet</span>{% endif %}</td>
       <td>{% if t.left is None %}—{% else %}{{ t.left|qty:t.unit }}{% endif %}</td>
       <td>{% if not t.counted %}<span class="wait">nobody has counted</span>{% else %}{{ t.counted }} of {{ t.people }} counted
         {% if t.count_differs %}<small class="off">{{ t.count_differs }} differ{{ t.count_differs|pluralize:"s," }} from the records</small>{% else %}<small class="ok">matches the records</small>{% endif %}{% endif %}</td>

@@ -270,3 +270,65 @@ def test_the_scheduled_run_skips_a_rule_on_a_real_opportunity_without_fetching_i
     assert "not a registered labs-only opportunity" in results["2230"]["skipped"]
     assert results[str(OPP)]["posted"] == 1
     assert [c.args[0] for c in fetch.call_args_list] == [OPP]
+
+
+REREAD_TASK = "connect_labs.supply_chain.tasks.ingest_visit_consumption.delay"
+
+
+def _half_the_answer(rule):
+    """Correct the rule: every answer now means one sachet, whatever it says."""
+    lines = [{"kind": "protocol", "given_paths": [PATH], "quantity": "1", "unit": "sachet"}]
+    DispensingRule.objects.filter(pk=rule.pk).update(lines=validate_lines(lines, rule.item))
+
+
+def test_a_corrected_rule_reaches_visits_already_read_only_when_they_are_read_again(
+    da, rule, django_capture_on_commit_callbacks
+):
+    rows = [export_record(9001, 14), export_record(9002, 6)]
+    with patch(FETCH, return_value=rows):
+        visit_reader.run_scheduled()
+        rows[1] = export_record(9002, 6, status="rejected")
+        visit_reader.run_scheduled()
+        _half_the_answer(rule)
+        visit_reader.run_scheduled()
+        assert Movement.objects.get(visit_id="9001").quantity == 14
+
+        with patch(REREAD_TASK) as start, django_capture_on_commit_callbacks(execute=True):
+            done = call_operation("visit_consumption_reread", da, {"opportunity_id": OPP, "item_ids": [rule.item_id]})
+        start.assert_called_once_with()
+        assert done["cleared"] == 2
+        assert not Movement.objects.filter(kind="consumption").exists()
+
+        visit_reader.run_scheduled()
+    # The rejected visit is not posted at all this time, so there is nothing to put back.
+    (movement,) = Movement.objects.filter(kind="consumption")
+    assert (movement.visit_id, movement.quantity) == ("9001", 1)
+
+
+def test_reading_again_keeps_what_somebody_removed_and_what_nothing_would_post(da, rule):
+    with patch(FETCH, return_value=[export_record(v, 14) for v in (9001, 9002, 9003)]):
+        visit_reader.run_scheduled()
+    removed = Movement.objects.get(visit_id="9001")
+    call_operation("movement_remove", da, {"movement_id": removed.pk, "reason": "Never happened"})
+    # 9003 is no longer in the export.
+    with patch(FETCH, return_value=[export_record(v, 14) for v in (9001, 9002)]), patch(REREAD_TASK):
+        done = call_operation("visit_consumption_reread", da, {"opportunity_id": OPP, "item_ids": [rule.item_id]})
+    assert done["cleared"] == 1
+    left = Movement.objects.filter(kind="consumption", reverses__isnull=True).values_list("visit_id", flat=True)
+    assert sorted(left) == ["9001", "9003"]
+
+
+def test_reading_again_is_refused_where_nothing_would_post_the_stock_back(da, rule):
+    with patch(FETCH, return_value=[export_record(9001, 14)]):
+        visit_reader.run_scheduled()
+        DispensingRule.objects.filter(pk=rule.pk).update(status="inactive")
+        with pytest.raises(ValueError, match="no active dispensing rule"):
+            call_operation("visit_consumption_reread", da, {"opportunity_id": OPP, "item_ids": [rule.item_id]})
+    assert Movement.objects.filter(kind="consumption").count() == 1
+
+
+def test_a_real_programmes_visits_are_never_read_again(rule):
+    real = SupplyDataAccess(program_id=263, opportunity_id=2230, caller=SYSTEM)
+    with patch(FETCH) as fetch, pytest.raises(ValueError, match="only labs-only programs"):
+        call_operation("visit_consumption_reread", real, {"opportunity_id": 2230, "item_ids": [rule.item_id]})
+    fetch.assert_not_called()
