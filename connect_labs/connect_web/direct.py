@@ -271,6 +271,12 @@ class LabsSource:
     @sensitive_variables("params")
     def _searched(self, path: str, params: case_search.Params) -> bytes:
         status, body = self._ask(path, params)
+        if status == 404 and body.lstrip().startswith(b"<") and any(n == "x_commcare_endpoint_id" for n, _ in params):
+            # HQ's error page, not its "search is off" text: it reads `case_id` from every row.
+            raise core.InvalidInput(
+                "This saved query doesn't work in CommCare HQ. Every row needs a column named case_id.",
+                error_code=case_search.SEARCH_REFUSED,
+            )
         if status == 404:
             raise core.InvalidInput(
                 "This project doesn't have case search turned on in CommCare HQ.",
