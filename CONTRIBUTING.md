@@ -43,6 +43,17 @@ Every labs app follows the same three-layer pattern:
 
 ## Testing Conventions
 
+What earns a test, what may block a merge and how a suite runs is the same in all our repos:
+canopy's `agent-core/testing.md` ([testing standard](https://github.com/dimagi-internal/canopy/blob/main/plugins/canopy/agent-core/testing.md)).
+What is specific here:
+
+- **Advisory tests:** mark a check on wording, docs or styling `@pytest.mark.advisory`. In CI a failure is a
+  warning on the PR, not a red check; run by hand it fails as usual. Never for behaviour, access, money or migrations.
+- **Workflow renders** (`*_render.js`): test what the page draws and fetches by mounting it with
+  `workflow/templates/__tests__/mount_render.js`, not by searching its source text from Python.
+- **Dates and order:** freeze the clock (`time_machine`) when a test depends on it. CI runs the suite nightly on
+  another day (`--clock-shift`) and in random order (`--random-order-seed`).
+- **Slow setup:** seed a world once per module, as `supply_chain/tests/test_phones_seed.py` does.
 - **Framework:** pytest with `@pytest.mark.django_db` for tests needing database access
 - **Config:** `pyproject.toml` — settings: `--ds=config.settings.test --reuse-db`
 - **Factories:** factory-boy for Django model fixtures (see `connect_labs/conftest.py` for shared fixtures)

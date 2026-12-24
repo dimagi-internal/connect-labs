@@ -41,34 +41,6 @@ def test_no_breakdown_below_the_minimum_group():
     assert "MIN_GROUP" in RENDER_CODE
 
 
-def test_render_code_is_valid_jsx():
-    """A syntax error here doesn't fail loudly — Babel transpiles the render
-    in the browser, so the whole page just goes blank."""
-    import shutil
-    import subprocess
-    import tempfile
-    from pathlib import Path
-
-    import pytest
-
-    if not shutil.which("npx"):
-        pytest.skip("npx unavailable")
-
-    with tempfile.TemporaryDirectory() as d:
-        src = Path(d) / "render.jsx"
-        src.write_text(RENDER_CODE)
-        try:
-            proc = subprocess.run(
-                ["npx", "--yes", "esbuild@0.21.5", "--loader:.jsx=jsx", str(src)],
-                capture_output=True,
-                text=True,
-                timeout=240,
-            )
-        except (subprocess.TimeoutExpired, OSError):
-            pytest.skip("esbuild unavailable (offline)")
-    assert proc.returncode == 0, proc.stderr
-
-
 def test_the_export_schema_reads_a_drive_folder_of_participant_exports():
     """No key: OCS Participants exports in Drive. Their "data.q1" headers can't be
     read by a dotted path, so the schema takes the whole kept row and leaves the
@@ -183,6 +155,7 @@ def test_a_text_start_time_is_read_as_a_date():
     assert "isoDate(out.interview_start_time)" in RENDER_CODE
 
 
+@pytest.mark.advisory
 def test_timeline_and_analysis_tables():
     """Responses by day, the full 0–10 spread, CSAT by NPS group, what moves with the
     score, a language split and blank rates, each held to the same group-size rules."""

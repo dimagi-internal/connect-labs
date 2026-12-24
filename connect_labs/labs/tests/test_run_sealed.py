@@ -1,6 +1,7 @@
 """run_sealed: the plaintext never reaches stdout; only the recipient can open it."""
 
 import base64
+import functools
 import io
 import sys
 
@@ -11,16 +12,11 @@ from django.core.management.base import CommandError
 
 from connect_labs.utils import sealed_output as so
 
-_KEYS: list = []
 
-
-def _keypair():
-    """An RSA-4096 (v3) keypair; two are made once and reused, since RSA keygen is slow."""
-    if len(_KEYS) < 2:
-        _KEYS.append(so.generate_keypair())
-        return _KEYS[-1]
-    _KEYS.reverse()
-    return _KEYS[0]
+@functools.cache
+def _keypair(whose="recipient"):
+    """An RSA-4096 (v3) keypair, one per name: made once and reused, since RSA keygen is slow."""
+    return so.generate_keypair()
 
 
 def _classic_recipient():
@@ -61,7 +57,7 @@ def test_traceback_is_sealed_and_exit_code_kept(capsys, monkeypatch):
 
 def test_other_key_cannot_open():
     _, pub = _keypair()
-    other, _ = _keypair()
+    other, _ = _keypair("someone else")
     with pytest.raises(Exception):
         so.unseal(so.seal(b"x", pub), other)
 

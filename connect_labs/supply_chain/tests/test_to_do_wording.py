@@ -7,6 +7,8 @@ is without the moves' "to do" (ours to attach, settle or fill; waiting; to ask).
 THIS REPOSITORY IS PUBLIC. Nothing here names a real company.
 """
 
+import pytest
+
 from connect_labs.supply_chain import moves
 from connect_labs.supply_chain.templatetags.supply_chain_extras import supplies
 
@@ -27,6 +29,7 @@ def test_the_fact_chip_and_the_rails_use_the_same_words():
     assert moves.WAITING_ON_SUPPLIERS == "Waiting on suppliers"
 
 
+@pytest.mark.advisory
 def test_no_supply_screen_says_on_us_as_a_label():
     """The rails' headings and chips: none of the old labels survive on a supply template."""
     import pathlib

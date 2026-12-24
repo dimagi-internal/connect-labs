@@ -6,6 +6,8 @@ THIS REPOSITORY IS PUBLIC. Every name here is invented.
 import re
 from pathlib import Path
 
+import pytest
+
 from connect_labs.supply_chain.templatetags.supply_chain_extras import _fact_text, check_age, day
 
 DATE_KEYS = (
@@ -32,6 +34,7 @@ DATE_KEYS = (
 )
 
 
+@pytest.mark.advisory
 def test_no_supply_template_prints_an_iso_date_for_a_date_it_names():
     root = Path(__file__).resolve().parents[2] / "templates" / "supply_chain"
     offenders = []

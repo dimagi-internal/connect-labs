@@ -9,6 +9,7 @@ test-kit walkthrough films. This closes the set rather than the one instance.
 import re
 from pathlib import Path
 
+import pytest
 from django.urls import get_resolver
 
 from connect_labs.supply_chain.navigation import SUPPLY_TABS, TAB_FOR_VIEW, VIEWS_WITH_PINNED_TABS, VIEWS_WITHOUT_TABS
@@ -125,6 +126,7 @@ class TestTheOneDateRuleReachesEveryScreen:
         root = Path(__file__).resolve().parents[2] / "templates" / "supply_chain"
         return sorted(root.rglob("*.html"))
 
+    @pytest.mark.advisory
     def test_no_supply_template_prints_a_raw_date(self):
         import re
 

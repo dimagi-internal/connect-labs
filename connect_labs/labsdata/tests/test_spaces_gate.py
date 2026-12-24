@@ -39,6 +39,7 @@ A static check on purpose: it runs on code nobody has written yet.
 from __future__ import annotations
 
 import ast
+import functools
 import pathlib
 import re
 
@@ -79,8 +80,20 @@ DATA_JS = LABS / "static" / "labsdata" / "data.js"
 TOOLS = LABS / "mcp" / "tools" / "labsdata.py"
 
 
+@functools.cache
 def _tree(path: pathlib.Path) -> ast.Module:
     return ast.parse(path.read_text(), filename=str(path))
+
+
+@functools.cache
+def _source() -> dict[pathlib.Path, str]:
+    return {p: p.read_text() for p in sorted(LABS.rglob("*.py")) if "tests" not in p.relative_to(LABS).parts}
+
+
+def _modules_naming(*names: str) -> list[pathlib.Path]:
+    """The modules whose text holds one of ``names`` at all: the only ones worth parsing to see
+    how they use it. (Parsing every module took seconds in each test that did.)"""
+    return [path for path, text in _source().items() if any(name in text for name in names)]
 
 
 def _functions(tree: ast.AST):
@@ -124,9 +137,8 @@ def _touches_a_space(fn: ast.AST) -> bool:
 
 def test_dataspace_is_named_only_by_the_gate_module():
     offenders = []
-    for path in LABS.rglob("*.py"):
-        parts = set(path.relative_to(LABS).parts)
-        if "tests" in parts or "migrations" in parts or path in (SPACES, LABSDATA / "models.py"):
+    for path in _modules_naming("DataSpace"):
+        if "migrations" in path.parts or path in (SPACES, LABSDATA / "models.py"):
             continue
         tree = _tree(path)
         for n in ast.walk(tree):
@@ -245,8 +257,8 @@ def test_the_audience_is_asked_after_the_data_rule_and_only_there():
     ), "openable must filter on _holds(...) and _admits(...), in that order"
     # Nothing else asks an audience.
     offenders = []
-    for path in LABS.rglob("*.py"):
-        if "tests" in path.parts or path == SPACES:
+    for path in _modules_naming("AUDIENCES", "_admits"):
+        if path == SPACES:
             continue
         for n in ast.walk(_tree(path)):
             if (isinstance(n, ast.Name) and n.id in {"AUDIENCES", "_admits"}) or (
@@ -410,9 +422,8 @@ def _names_artifact_model(node) -> bool:
 def test_artifacts_are_named_only_by_the_gate_module_and_the_view_that_creates_one():
     allowed = {SPACES, LABSDATA / "models.py", LABSDATA / "views.py"}
     offenders = []
-    for path in LABS.rglob("*.py"):
-        parts = set(path.relative_to(LABS).parts)
-        if "tests" in parts or "migrations" in parts or path in allowed:
+    for path in _modules_naming("SpaceArtifact"):
+        if "migrations" in path.parts or path in allowed:
             continue
         tree = _tree(path)
         if _names_artifact_model(tree) or any(

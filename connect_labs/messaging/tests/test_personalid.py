@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+import time_machine
 
 from connect_labs.messaging import crypto, service
 from connect_labs.messaging.models import Address, DeliveryStatus, Message, Thread, TransportEvent
@@ -398,6 +399,7 @@ def test_consent_is_read_strictly(client, channel, fake_connectid, run_now, valu
     assert channel.consent is expected
 
 
+@time_machine.travel("2026-11-21T10:00:30Z", tick=False)  # the limit is counted per clock minute
 def test_a_forged_forwarded_for_does_not_escape_the_key_rate_limit(client, channel, settings):
     from connect_labs.messaging import personalid_views
 

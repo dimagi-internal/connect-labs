@@ -421,6 +421,7 @@ def test_the_threshold_is_never_written_as_a_literal_in_the_panel_text():
     assert f"with {DUPLICATE_DAY_THRESHOLD}" not in card and f"fewer than {DUPLICATE_DAY_THRESHOLD}" not in card
 
 
+@pytest.mark.advisory
 def test_the_heading_says_the_strip_is_filtered():
     """A strip with gaps in it must not read as a complete history."""
     assert "days with" in _filter_card()

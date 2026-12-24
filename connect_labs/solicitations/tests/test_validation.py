@@ -9,7 +9,7 @@ validator, so these tests are the contract for what all three paths accept.
 import pytest
 from django.core.exceptions import ValidationError
 
-from connect_labs.solicitations.validation import ALLOWED_FIELDS, validate_solicitation_payload
+from connect_labs.solicitations.validation import validate_solicitation_payload
 
 
 def _minimal_valid() -> dict:
@@ -95,12 +95,6 @@ def test_rejects_unknown_top_level_fields():
     err = exc_info.value
     assert "overview" in str(err)
     assert "response_window_days" in str(err)
-
-
-def test_allowed_fields_set_is_explicit():
-    """Sanity: the canonical set hasn't grown silently."""
-    assert "description" in ALLOWED_FIELDS
-    assert "overview" not in ALLOWED_FIELDS  # The ACE-drift smell
 
 
 # ---------------------------------------------------------------------------

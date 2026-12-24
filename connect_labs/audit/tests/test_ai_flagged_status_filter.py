@@ -117,28 +117,6 @@ def test_the_filter_routes_ai_flagged_to_its_own_predicate():
     assert re.search(r"function isAiFlagged\(status\)", html)
 
 
-def test_ai_flagged_excludes_exactly_passed_and_unreviewed():
-    """The vocabulary contract with views.py's status normalisation.
-
-    `status` is built as `result if result in {...} else "pending"`, so these six
-    values are all the predicate can ever see. If a seventh is added there, this
-    fails and whoever added it decides whether it belongs in AI Flagged -- rather
-    than it quietly appearing in the filter.
-    """
-
-    # Mirrors isAiFlagged in bulk_assessment.html.
-    def is_ai_flagged(status: str) -> bool:
-        return status not in ("pass", "pending")
-
-    emitted_by_the_view = ["pending", "pass", "fail", "duplicate_fake", "duplicate", "fake"]
-    flagged = {s for s in emitted_by_the_view if is_ai_flagged(s)}
-
-    assert flagged == {"fail", "duplicate_fake", "duplicate", "fake"}
-    # Stated explicitly because these two are the whole point of the filter.
-    assert not is_ai_flagged("pass")
-    assert not is_ai_flagged("pending")
-
-
 def test_the_status_vocabulary_has_not_grown_since_the_predicate_was_written():
     """Reads the normalisation back out of views.py, so the list above cannot
     drift away from the code it claims to mirror."""

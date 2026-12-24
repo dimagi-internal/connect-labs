@@ -5,14 +5,19 @@
 // indicator_render_guards.test.js: off without the config, and with it one
 // createAudit call per click carrying exactly one worker, a date window ending on
 // their last visit, the configured photo types only, and this run.
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { transformSync } from '@babel/core';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LabsReport } from '../../../../components/workflow/report/index';
+import {
+  click,
+  fetched,
+  mount,
+  settle,
+  unmount,
+  update,
+} from './mount_render.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PAYLOAD = JSON.parse(
@@ -21,77 +26,6 @@ const PAYLOAD = JSON.parse(
 // The fixture's first worker: opportunity 10097, last visit 2026-09-29.
 const WORKER = PAYLOAD.byFLW[0];
 const USERNAME = WORKER.key.split('::')[1];
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-function loadRender(file) {
-  const src = readFileSync(join(HERE, '..', file), 'utf8');
-  const { code } = transformSync(src, {
-    filename: file.replace(/\.js$/, '.jsx'),
-    presets: [['@babel/preset-react', { runtime: 'classic' }]],
-    configFile: false,
-    babelrc: false,
-  });
-  // eslint-disable-next-line no-new-func
-  return new Function('React', code + '\nreturn WorkflowUI;')(React);
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
-async function settle() {
-  for (let i = 0; i < 4; i++)
-    await React.act(async () => {
-      await flush();
-    });
-}
-
-let root = null;
-let host = null;
-let fetched = [];
-afterEach(async () => {
-  if (root)
-    await React.act(async () => {
-      root.unmount();
-    });
-  if (host) host.remove();
-  root = null;
-  host = null;
-  fetched = [];
-});
-
-async function mount(file, { url, props, routes }) {
-  window.happyDOM.setURL('https://labs.example' + url);
-  window.LabsReport = LabsReport;
-  globalThis.fetch = window.fetch = async function (u) {
-    fetched.push(String(u));
-    const key = Object.keys(routes).find((k) => String(u).indexOf(k) >= 0);
-    const body = key ? routes[key] : { error: 'no fixture for ' + u };
-    return {
-      ok: !!key,
-      status: key ? 200 : 404,
-      json: async () => JSON.parse(JSON.stringify(body)),
-    };
-  };
-  const WorkflowUI = loadRender(file);
-  // Kept so a test can re-render the SAME component type (a fresh
-  // loadRender is a new type, so React would mount a new instance).
-  mount.last = WorkflowUI;
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
-  await React.act(async () => {
-    root.render(React.createElement(WorkflowUI, props));
-  });
-  await settle();
-  return host;
-}
-
-async function click(el) {
-  expect(el, 'element to click').toBeTruthy();
-  await React.act(async () => {
-    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-  });
-  await settle();
-}
 
 async function choose(select, value) {
   expect(select, 'select to change').toBeTruthy();
@@ -356,10 +290,7 @@ describe('the indicator report photo audit', () => {
     expect(rowButton(el).textContent).toBe('Building…');
     expect(rowButton(el).disabled).toBe(true);
     expect(rowNote(el).textContent).toContain('Building the photo audit');
-    await React.act(async () => {
-      root.unmount();
-    });
-    root = null;
+    await unmount();
     expect(actions.stopped).toBe(1);
   });
 
@@ -400,12 +331,7 @@ describe('the indicator report photo audit', () => {
         actions,
       );
       await click(rowButton(el));
-      await React.act(async () => {
-        root.unmount();
-      });
-      root = null;
-      host.remove();
-      host = null;
+      await unmount();
       return actions.calls[0].criteria.tag;
     };
     const ab = await tagFor(['group_one/photo_a', 'group_two/photo_b']);
@@ -430,15 +356,7 @@ describe('the indicator report photo audit', () => {
   test('a window is never 0 days when the config arrives after mount', async () => {
     const actions = stubActions(OK);
     const el = await mountReport({}, actions);
-    await React.act(async () => {
-      root.render(
-        React.createElement(
-          mount.last,
-          oppProps({ photo_audit: PHOTO_AUDIT }, actions),
-        ),
-      );
-    });
-    await settle();
+    await update(oppProps({ photo_audit: PHOTO_AUDIT }, actions));
     expect(el.querySelector('[data-photo-audit-window]').value).toBe('30');
     await click(rowButton(el));
     expect(actions.calls[0].criteria.start_date).toBe('2026-08-31');
@@ -581,10 +499,7 @@ describe('the worker review photo audit', () => {
     };
     const el = await mountWorker({ photo_audit: PHOTO_AUDIT }, actions);
     await click(buttonsNamed(el, 'Audit photos')[0]);
-    await React.act(async () => {
-      root.unmount();
-    });
-    root = null;
+    await unmount();
     await React.act(async () => {
       pending.resolve(OK);
     });
@@ -598,10 +513,7 @@ describe('the worker review photo audit', () => {
     const el = await mountWorker({ photo_audit: PHOTO_AUDIT }, actions);
     await click(buttonsNamed(el, 'Audit photos')[0]);
     expect(buttonsNamed(el, 'Building…')[0].disabled).toBe(true);
-    await React.act(async () => {
-      root.unmount();
-    });
-    root = null;
+    await unmount();
     expect(actions.stopped).toBe(1);
   });
 
@@ -646,12 +558,7 @@ describe('photo_audit.image_source', () => {
     const el = await mountFn(config, actions);
     await click(clickFn(el));
     const criteria = actions.calls[0].criteria;
-    await React.act(async () => {
-      root.unmount();
-    });
-    root = null;
-    host.remove();
-    host = null;
+    await unmount();
     return criteria;
   }
   const reportButton = (el) => rowButton(el);

@@ -300,25 +300,31 @@ depend on migration-seeded or fixture-created tables can fail locally while
 passing in CI, which builds a fresh database. Before assuming a failure is yours,
 reproduce it on a clean `origin/main` worktree.
 
-Two more ways a red check is not what it looks like:
+More ways a red check is not what it looks like:
 
-- **CI runs `pytest connect_labs/ -n logical` and nothing else**, split over four
+- **CI runs `pytest connect_labs/ -n logical`**, split over four
   runners (`--shard=1/4` … `4/4`, whole files per slice, balanced by the measured
   times in `connect_labs/testing/shard_durations.json`; refresh with
   `tools/refresh_shard_durations.py`); the required `pytest` check is green only
   when every `pytest (K/4)` slice is. A failure names its slice — reproduce it
-  with the same `--shard` or just run the file. Anything
-  outside that path — `tools/tests/` in particular — can never go red in CI, so a
-  test there passing is not evidence it runs (#1391, #1431). Run it yourself.
-- **`main` can itself fail `pre-commit run --all-files`** (#1520). When it does,
-  every open PR shows a red linter for files nobody on that PR touched. Check
-  whether the failing files are yours before chasing it.
+  with the same `--shard` or just run the file. The first slice also runs the
+  tooling's own tests (`tools/tests`, `automation/tests`, `tools/data_chat_eval/tests`,
+  `tools/walkthrough/tests`); a test directory anywhere else never runs in CI until
+  `ci.yml` names it (#1391, #1431).
+- **The linter checks the files a PR changes**, and every file nightly or when the
+  hook settings change. So a file on `main` can fail a hook for a while and turn red
+  on the next PR that touches it.
 - **`pytest-shifted-clock`** (nightly, or a PR labelled
   `clock-shift`) runs the suite with Python's clock moved 1-400 days forward
   (`pytest --clock-shift=+30d`). Red there means a test depends on the date;
   reproduce with `make test CLOCK_SHIFT=+<N>d` (the job summary gives N). Anchor
   fixture dates to today, or pass `as_of`; never `now()` / `CURRENT_DATE` in
   SQL — Postgres stays on the real clock.
+- **The nightly `pytest` slices run in random order** (so does a PR labelled
+  `random-order`). Red only there means a test needs another to have run before it;
+  repeat it with the header's `--random-order-seed` and the same `--shard`.
+
+What earns a test, and what may block a merge: `CONTRIBUTING.md` § Testing Conventions.
 
 ## Key Commands
 

@@ -164,7 +164,9 @@ def test_every_handover_was_read_into_the_ledger(seeded):
 
 
 @pytest.mark.real_standing
-def test_seeding_again_changes_nothing_unless_reset(seeded):
+def test_seeding_again_changes_nothing_unless_reset(seeded, monkeypatch):
+    handed_over = Movement.objects.filter(program_id=seeded["program_id"], kind="consumption")
+    before = handed_over.count()
     with (
         patch(
             "connect_labs.labs.integrations.connect.factory._get_fixture_store",
@@ -174,9 +176,14 @@ def test_seeding_again_changes_nothing_unless_reset(seeded):
     ):
         again = phones.seed(drive=seeded["drive"], today=TODAY)
         assert again["seeded"] is False
+        assert handed_over.count() == before
+        # A quieter world: enough to tell the rebuilt ledger from the old one, a fraction of the work.
+        monkeypatch.setattr(phones, "HANDOVERS_PER_DAY", 1)
         reset = phones.seed(drive=seeded["drive"], reset=True, today=TODAY)
         assert reset["seeded"] is True and reset["program_id"] == seeded["program_id"]
     assert Tender.objects.filter(program_id=seeded["program_id"]).count() == 1
+    assert 0 < sum(w["posted"] for w in reset["weeks"]) == reset["handovers"] < seeded["summary"]["handovers"]
+    assert 0 < handed_over.count() < before, "the first world's handovers are still in the ledger"
 
 
 def test_quantities_are_whole_phones():

@@ -31,6 +31,7 @@ def test_every_tab_is_in_exactly_one_group():
     assert set(GROUP_OF_TAB) == set(TAB_NAMES)
 
 
+@pytest.mark.advisory
 def test_the_groups_are_the_ones_the_feedback_asked_for():
     assert [g for g, _ in TAB_GROUPS] == ["", "Buying", "Distribution and stock", "Setup"]
     by_group = {g: [label for _, label in tabs] for g, tabs in TAB_GROUPS}

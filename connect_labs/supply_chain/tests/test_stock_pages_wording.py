@@ -35,6 +35,7 @@ def test_the_network_labels_a_stores_own_shelf_against_everything_below_it(scope
     assert "On its own shelf" in html
 
 
+@pytest.mark.advisory
 def test_the_map_says_what_its_colours_and_dots_mean_in_words():
     js = (STATIC / "portfolio_map.js").read_text()
     assert "Overdue, a count mismatch or low stock" in js

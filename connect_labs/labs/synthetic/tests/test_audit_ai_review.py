@@ -5,14 +5,13 @@ photo gets an ``ai_result`` ("match"/"no_match"), an ``ai_notes`` label
 ("Not Hyperzoomed"/"Hyperzoomed") and an ``ai_confidence``, and the session carries
 ``has_ai_reviewer=True``. These tests pin that the synthetic ``build_audit_data``
 reproduces that shape for the AI-reviewed archetypes (so the audit page renders the
-AI badge + reason + confidence, not a bare human fail), and that the suspended-fraud
-audit uses the FRAMING (hyperzoomed) images the agent actually flags.
+AI badge + reason + confidence, not a bare human fail).
 """
 
 from __future__ import annotations
 
 from connect_labs.labs.synthetic.archetypes import build_audit_data
-from connect_labs.labs.synthetic.ensure.ensurers.run_audits import _SUSPENDED_FRAUD_AUDIT_ARCHETYPE
+from connect_labs.labs.synthetic.ensure.ensurers.run_audits import _audit_archetype_for
 
 
 def _all_assessments(data):
@@ -34,12 +33,6 @@ def _build(archetype_name, seed=7):
         rng_seed=seed,
         flw_name="Vida Kargbo",
     )
-
-
-def test_suspended_fraud_uses_the_ai_flaggable_framing_archetype():
-    # The suspension audit must use framing (hyperzoomed) images — the category the
-    # muac_overzoom agent genuinely flags — so the "Hyperzoomed" badge matches the image.
-    assert _SUSPENDED_FRAUD_AUDIT_ARCHETYPE == "completed_fail_framing"
 
 
 def test_fraud_audit_ai_flags_exactly_the_two_framing_photos():
@@ -115,3 +108,10 @@ def test_ai_confidence_is_deterministic_for_same_seed():
     a = _all_assessments(_build("completed_fail_framing", seed=11))
     b = _all_assessments(_build("completed_fail_framing", seed=11))
     assert {k: v["ai_confidence"] for k, v in a.items()} == {k: v["ai_confidence"] for k, v in b.items()}
+
+
+def test_a_worker_suspended_for_fraud_was_flagged_by_the_ai():
+    """The suspension is the auditor confirming the AI, so the seeded audit must hold photos it flagged."""
+    archetype = _audit_archetype_for("w", resolved_flws=set(), investigating_flws=set(), suspended_flws={"w"})
+    flagged = [a for a in _all_assessments(_build(archetype)).values() if a["ai_result"] == "no_match"]
+    assert flagged and all(a["result"] == "fail" for a in flagged)

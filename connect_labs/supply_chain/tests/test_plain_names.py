@@ -17,6 +17,7 @@ da = pinned.da
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "supply_chain"
 
 
+@pytest.mark.advisory
 def test_no_screen_still_calls_asking_for_a_quote_an_invitation():
     # Marketplace access has its own name now; the word "invite" is left to neither.
     offenders = []
@@ -73,6 +74,7 @@ def test_an_editable_value_says_it_can_be_edited():
     assert 'data-edit="' in html and 'title="Click to edit' in html
 
 
+@pytest.mark.advisory
 def test_the_page_styles_every_editable_value_the_same_way():
     css = (TEMPLATES / "base.html").read_text()
     assert ".supply-page [data-edit]" in css and "underline dotted" in css and "::after" in css
