@@ -21,7 +21,7 @@ at 5 km/h; AccessMod 5 uses 4 km/h in low vegetation); the 6-hour field day with
 walking, the 30-minute interview and the 10-minute overhead are ASSUMPTIONS, to be reset from the
 first week's real GPS and durations. Straight-line distance understates the walk.
 
-Back checks are dealt the same way to the back-check team (``assign_backchecks``), never to the
+Back checks are dealt the same way, as a suggestion (``assign_backchecks``), never to the
 enumerator whose interview is being checked.
 
 Everything here is pure.
@@ -205,6 +205,12 @@ def cut_days(ordered: list[dict], thresholds: dict | None = None, max_days: int 
     return out[::-1]
 
 
+def _same(a, b) -> bool:
+    from connect_labs.microplans.followup.recurring import same_person
+
+    return same_person(a, b)
+
+
 def _keep_apart(groups: list[list[dict]], names: list[str]):
     """Take each row out of the hands of the person named on it (``enumerator``), in place: swapped
     with the nearest household of someone else's that they may visit, so nobody's load changes; when
@@ -213,13 +219,13 @@ def _keep_apart(groups: list[list[dict]], names: list[str]):
         return
     groups.extend([] for _ in range(len(names) - len(groups)))
     for i, name in enumerate(names):
-        for row in [r for r in groups[i] if r.get("enumerator") == name]:
-            others = [j for j in range(len(names)) if names[j] != name]
+        for row in [r for r in groups[i] if _same(r.get("enumerator"), name)]:
+            others = [j for j in range(len(names)) if not _same(names[j], name)]
             swaps = [
                 (haversine_km(_pt(row), _pt(r)), r["id"], j)
                 for j in others
                 for r in groups[j]
-                if r.get("enumerator") != name
+                if not _same(r.get("enumerator"), name)
             ]
             groups[i].remove(row)
             if swaps:
@@ -294,7 +300,9 @@ def assign_backchecks(bc_rows: list[dict], backcheckers: list[str], *, threshold
     plan = plan_batch(bc_rows, names, thresholds=thresholds, keep_apart=True)
     by_id = {r["id"]: r for r in bc_rows}
     plan["conflicts"] = [
-        a["household_id"] for a in plan["assignments"] if by_id[a["household_id"]].get("enumerator") == a["enumerator"]
+        a["household_id"]
+        for a in plan["assignments"]
+        if _same(by_id[a["household_id"]].get("enumerator"), a["enumerator"])
     ]
     return plan
 

@@ -2093,14 +2093,17 @@ class ProgramFollowupDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
 class ProgramFollowupBatchDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A recurring follow-up study's monthly batch (``kind=batch``) or back-check draw
     (``kind=backcheck``), as the blinded list (``households``: id, lat, lon) or Connect's work-area
-    import CSV (``work_areas``). Same access as the plan; nothing in either file names a group."""
+    import CSV (``work_areas``), or, for a back-check draw, the organisation's list (``organisation``:
+    each one with the enumerator it must not send and the last day). Same access as the plan; nothing in
+    any of them names a group."""
 
     def get(self, request, program_id, plan_id, kind, number, which):
         from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
         from connect_labs.microplans.followup import recurring as rec
         from connect_labs.microplans.followup import service
 
-        if kind not in ("batch", "backcheck") or which not in ("households", "work_areas"):
+        files = {"batch": ("households", "work_areas"), "backcheck": ("households", "work_areas", "organisation")}
+        if which not in files.get(kind, ()):
             raise Http404("Not found.")
         da = ProgramPlanDataAccess(program_id, request=request)
         plan = da.get_plan(int(plan_id))
@@ -2119,6 +2122,9 @@ class ProgramFollowupBatchDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
             return JsonResponse({"status": "error", "detail": str(e)}, status=404)
         if which == "households":
             text, missing = service.households_csv(rec.firm_rows_for(rows)), []
+        elif which == "organisation":
+            token = (request.session.get("labs_oauth") or {}).get("access_token")
+            text, missing = service.backcheck_org_csv(rows, service.worker_names(block, token)), []
         else:
             text, missing = service.connect_csv(plan, rows)
         response = HttpResponse(text, content_type="text/csv")

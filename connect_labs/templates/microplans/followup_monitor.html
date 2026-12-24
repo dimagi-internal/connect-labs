@@ -130,7 +130,8 @@
 
   <section class="fm-card mt-3" aria-label="Back checks">
     <h2 class="font-semibold text-gray-900">Back checks by enumerator</h2>
-    <p class="text-xs text-gray-500 mb-2">A separate team re-asks the stable questions at {{ backchecks.drawn|default:0 }} drawn household{{ backchecks.drawn|pluralize }} ({{ backchecks.revisited|default:0 }} re-visited). Agreement is over the questions both visits answered; more than 15% disagreement is flagged for a supervisor visit.</p>
+    <p class="text-xs text-gray-500 mb-2">Somebody else from the same organisation, never the enumerator who did the interview, re-asks the stable questions at {{ backchecks.drawn|default:0 }} drawn household{{ backchecks.drawn|pluralize }} ({{ backchecks.revisited|default:0 }} re-visited). Agreement is over the questions both visits answered; more than 15% disagreement is flagged for a supervisor visit.</p>
+    {% if backchecks.same_person %}<p class="text-xs text-red-700 mb-2">{{ backchecks.same_person|length }} done by the enumerator who did the interview, so not counted. The next draw replaces {{ backchecks.same_person|length|pluralize:"it,them" }}: {% for b in backchecks.same_person %}{{ b.id }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
     <div class="overflow-x-auto">
     <table class="fm-table fm-wide">
       <thead><tr><th>Enumerator</th><th>Re-visited</th>{% for q in backchecks.enumerators.0.questions %}<th>{{ q.label }}</th>{% endfor %}<th>Overall</th></tr></thead>

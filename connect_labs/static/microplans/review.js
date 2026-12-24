@@ -1106,8 +1106,8 @@
           )} households</td><td><a class="underline" href="${esc(
             followupBatchUrl('backcheck', d.draw, 'work_areas'),
           )}" download>Connect work areas</a> · <a class="underline" href="${esc(
-            followupBatchUrl('backcheck', d.draw, 'households'),
-          )}" download>list</a></td></tr>`,
+            followupBatchUrl('backcheck', d.draw, 'organisation'),
+          )}" download>list for the organisation</a></td></tr>`,
       )
       .join('');
     box.innerHTML =

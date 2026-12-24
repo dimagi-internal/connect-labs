@@ -82,9 +82,17 @@ Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`,
   household in a cell takes the nearest free one. Connect now accepts work areas added to an
   opportunity that has some, so each batch is its own CSV.
 - **Back checks.** `microplans_followup_draw_backchecks`: a random 10% (at least one) of each
-  issued batch's completed visits (reached = yes), topped up on later draws, never re-drawn. New
+  issued batch's completed visits (reached = yes), topped up on later draws. New
   `BC-` ids and their own grid for the back-check opportunity. The key (BC id → household id,
   original enumerator, batch) stays labs-side; the team's files carry an id and a point only.
+  **Who goes** (2026-12-24): the back-checkers are the survey organisation's own people, and never the
+  enumerator who did the interview. Labs draws; the organisation has no say in which. It gets the draw
+  as a list naming, beside each back check, the one person it must not send and the last day
+  (`organisation.csv`), and assigns in Connect. So that word cannot reach an enumerator still working
+  through a batch, a batch is drawn only once its interviewing is over, with five field days to do it.
+  Labs suggests who could go, refuses a suggestion that needs the original enumerator, can read the
+  organisation's assignment from Connect and take back a wrong one (`check_backcheck_assignment`), and
+  does not count a back check the original enumerator made anyway: the next draw replaces it.
 - **Monitor.** Reads the survey and back-check Connect opportunities (`followup.connect`, set with
   `microplans_followup_set_connect`) as the viewer, joining `form.household_id` (else the work-area
   slug) to the key; labs-recorded (simulated) visits otherwise. Shows the rolling-quarter groups,

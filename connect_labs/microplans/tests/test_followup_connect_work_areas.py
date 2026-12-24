@@ -249,6 +249,8 @@ def test_a_back_check_draw_uploads_to_the_back_check_opportunity(monkeypatch, co
         form = {"household_id": hid, "reached": "yes", "child_under5": "yes", "child_screened": "yes"}
         return [{"username": "enum-a", "visit_date": "2027-01-10", "form_json": {"form": form}}]
 
+    service.issue_next_batch(da, plan)  # the first batch is over: its back checks can be drawn
+    plan = da.plans[plan.id]
     done = actions.run(da, plan, "draw_backchecks", {}, visits_loader=loader, connect=_as_me())
 
     up = done["connect_upload"]
@@ -391,7 +393,7 @@ def test_back_checks_are_assigned_on_the_back_check_opportunity(monkeypatch, con
         da,
         plan,
         "assign_backchecks",
-        {"backcheckers": ["ada", "bo"], "access_ids": {"ada": 101, "bo": 102}},
+        {"backcheckers": ["ada", "bo"], "access_ids": {"ada": 101, "bo": 102}, "assign_in_connect": True},
         connect=_as_me(),
     )
     assert done["connect_assignment"]["assigned_in_connect"] is True

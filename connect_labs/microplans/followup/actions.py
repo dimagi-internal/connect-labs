@@ -16,7 +16,15 @@ READ Connect to say so); ``run`` does it.
 Labs keeps the study: issuing a batch, the work plan (which enumerator visits which household on
 which day, with its distance checks) and the back-check draw are all done here. Connect holds the
 work areas the field team sees, and has a token API for them (``followup/connect_work_areas.py``):
-when the study's Connect opportunity is set, ``run`` uploads an issued batch's (or a back-check
+Back checks are different on purpose. Labs draws them (the organisation has no say in which), and the
+organisation decides who goes: any of its people except the enumerator who did the interview. It gets
+the draw as a list that names the one person not to send (``org_csv``) and assigns in Connect.
+``assign_backchecks`` only suggests who, unless ``assign_in_connect`` asks labs to assign for it, and
+never lets the original enumerator through; ``check_backcheck_assignment`` reads what the organisation
+assigned and takes back any that went to the original enumerator; and a visit they make anyway is not
+counted (``recurring.split_backcheck_visits``) and is drawn again.
+
+When the study's Connect opportunity is set, ``run`` uploads an issued batch's (or a back-check
 draw's) work areas to it and assigns them to the workers' usernames, as the person acting (their
 Connect token). Assigning needs each username's Connect access id: Connect's audit entries give it
 for workers who have one, and the caller supplies the rest (``access_ids``; ACE reads them with
@@ -44,6 +52,7 @@ ACTIONS = (
     "assign",
     "draw_backchecks",
     "assign_backchecks",
+    "check_backcheck_assignment",
     "close_fieldwork",
 )
 
@@ -53,7 +62,8 @@ LABELS = {
     "issue_batch": "Issue the next batch",
     "assign": "Assign work areas to enumerators",
     "draw_backchecks": "Draw back checks",
-    "assign_backchecks": "Assign back checks",
+    "assign_backchecks": "Suggest who goes",
+    "check_backcheck_assignment": "Check who was assigned",
     "close_fieldwork": "Close fieldwork",
 }
 
@@ -249,6 +259,77 @@ def _take_back(plan, block, *, at, connect) -> dict:
         except cwa.ConnectWorkAreaError as e:
             out[which]["error"] = str(e)
     return out
+
+
+def _names_by_username(block, *, at, connect) -> dict[str, str]:
+    """Workers' names, when Connect can be read as the person acting."""
+    _opp, token, reason = _gate(block, "survey", at=at, connect=connect)
+    return {} if reason else service.worker_names(block, token)
+
+
+#: What a person reads beside each back check in ``check_backcheck_assignment``.
+ASSIGNED_OK, ASSIGNED_ORIGINAL, UNASSIGNED, NOT_IN_CONNECT = "ok", "original", "unassigned", "not_in_connect"
+
+
+def _backcheck_assignment(plan, block, args, *, at, connect) -> dict:
+    """Who the organisation assigned each back check to in Connect: ``{opportunity_id, token, rows, take_back}``.
+    Reads only. ``take_back`` are the slugs still to visit that went to the original enumerator."""
+    rows = rec.live_backcheck_rows(service.backcheck_rows(block))
+    if args.get("draw") is not None:
+        rows = [r for r in rows if int(r.get("draw") or 0) == int(args["draw"])]
+    if not rows:
+        raise ActionError("No back checks are drawn yet.")
+    opp, token, reason = _gate(block, "backcheck", at=at, connect=connect)
+    if reason:
+        raise ActionError(f"Cannot read who was assigned: {reason}")
+    try:
+        areas = cwa.list_work_areas(token, opp)
+    except cwa.ConnectWorkAreaError as e:
+        raise ActionError(str(e)) from e
+    expected = _expected_points(plan, block, "backcheck")
+    foreign = set(cwa.foreign_slugs(expected, areas))
+    by_slug = {str(w.get("slug")): w for w in areas if str(w.get("slug")) not in foreign}
+    names = service.worker_names(block, token)
+    shown, take_back = [], []
+    for r, org in zip(rows, service.backcheck_org_rows(rows, names)):
+        area = by_slug.get(r["id"])
+        who = str((area or {}).get("username") or "")
+        state = str((area or {}).get("status") or "").upper()
+        to_visit = state == "NOT_VISITED"
+        if area is None:
+            status = NOT_IN_CONNECT
+        elif not who:
+            status = UNASSIGNED
+        elif rec.same_person(who, r.get("enumerator")):
+            status = ASSIGNED_ORIGINAL
+            if to_visit:
+                take_back.append(r["id"])
+        else:
+            status = ASSIGNED_OK
+        shown.append(
+            {
+                "id": r["id"],
+                "do_not_send": org["do_not_send"],
+                "assigned_to": names.get(who) or who,
+                "visited": state not in ("", "NOT_STARTED", "UNASSIGNED", "NOT_VISITED"),
+                "do_by": org["do_by"],
+                "status": status,
+            }
+        )
+    return {"opportunity_id": opp, "token": token, "rows": shown, "take_back": take_back, "expected": expected}
+
+
+def _assignment_summary(found: dict) -> str:
+    counts = {s: sum(1 for r in found["rows"] if r["status"] == s) for s in (ASSIGNED_OK, UNASSIGNED, NOT_IN_CONNECT)}
+    text = f"{counts[ASSIGNED_OK]} of {len(found['rows'])} back checks are with somebody else, as they should be"
+    if counts[UNASSIGNED]:
+        text += f"; {counts[UNASSIGNED]} not assigned yet"
+    if counts[NOT_IN_CONNECT]:
+        text += f"; {counts[NOT_IN_CONNECT]} not in Connect"
+    wrong = [r["id"] for r in found["rows"] if r["status"] == ASSIGNED_ORIGINAL]
+    if wrong:
+        text += f"; {len(wrong)} went to the enumerator who did the interview ({_listed(wrong)})"
+    return text + "."
 
 
 def _after_close(shown: dict, taken: dict):
@@ -634,14 +715,20 @@ def preview(
                 for v in rec.latest_visits(visits["survey"]).values()
                 if (v.get("answers") or {}).get("reached") == "yes"
             )
+            waiting = service.backchecks_ready(block, visits["survey"], at)[1]
+            wrong = service.same_person_backchecks(block, visits)
             out.update(
                 {
                     "share": share,
                     "completed": done,
                     "already_drawn": len(service.backcheck_rows(block)),
+                    "waiting": waiting,
+                    "to_redraw": len(wrong),
                     "summary": (
-                        f"Draw back checks: a random {round(share * 100)}% of each batch's {done} completed "
-                        "interviews, topping up what was drawn before."
+                        f"Draw back checks: a random {round(share * 100)}% of each batch's completed interviews "
+                        f"({done} so far), topping up what was drawn before."
+                        + (f" {len(wrong)} done by the original enumerator are drawn again." if wrong else "")
+                        + (f" {service.waiting_note(waiting)}" if waiting else "")
                     ),
                     "handoff": "Upload the draw's work areas to the back-check opportunity in Connect.",
                     "connect_pages": connect_pages(block, "backcheck"),
@@ -663,19 +750,19 @@ def preview(
                     "backcheckers": made["backcheckers"],
                     "team": p["enumerators"],
                     "days": _summary_days(p),
-                    "conflicts": p["conflicts"],
                     "assignment_csv": service.assignment_csv(made["connect_rows"]),
+                    "assign_in_connect": bool(args.get("assign_in_connect")),
                     "summary": (
-                        f"Draw {made['draw']}: {len(made['connect_rows'])} back checks to "
-                        f"{len(made['backcheckers'])} back-checkers"
-                        + (f"; {len(p['conflicts'])} would go to the original enumerator" if p["conflicts"] else "")
-                        + "."
+                        f"Draw {made['draw']}: a suggestion for {len(made['connect_rows'])} back checks among "
+                        f"{len(made['backcheckers'])} people, none to the enumerator who did the interview. "
+                        "The organisation decides who goes."
                     ),
-                    "handoff": "Assign each back check to its username in Connect (assignment_csv).",
+                    "handoff": "The organisation assigns its own people. Each back check can go to anyone except "
+                    "the enumerator who did the interview.",
                     "connect_pages": connect_pages(block, "backcheck"),
                 }
             )
-            if check_connect:
+            if check_connect and args.get("assign_in_connect"):
                 out["connect_path"] = _assign_preview(
                     block,
                     "backcheck",
@@ -686,6 +773,26 @@ def preview(
                     expected=_expected_points(plan, block, "backcheck"),
                 )
                 _note_path(out)
+        elif action == "check_backcheck_assignment":
+            found = _backcheck_assignment(plan, block, args, at=at, connect=connect)
+            wrong = found["take_back"]
+            out.update(
+                {
+                    "opportunity_id": found["opportunity_id"],
+                    "assignments": found["rows"],
+                    "take_back": wrong,
+                    "can_run": bool(wrong),
+                    "label": f"Take back {len(wrong)}" if wrong else LABELS[action],
+                    "summary": _assignment_summary(found)
+                    + (
+                        " Taking them back removes them from that person's phone, for the organisation to assign "
+                        "to somebody else."
+                        if wrong
+                        else ""
+                    ),
+                    "connect_pages": connect_pages(block, "backcheck"),
+                }
+            )
         elif action == "close_fieldwork":
             if (block.get("recurring") or {}).get("closed_at"):
                 raise ActionError("Fieldwork is already closed.")
@@ -789,6 +896,15 @@ def run(
             shown["done"] = True
         elif action == "draw_backchecks":
             drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, at=at)
+            shown["waiting"], shown["redrawn"] = drawn["waiting"], drawn["redrawn"]
+            shown["summary"] = (
+                f"{len(drawn['rows'])} back check(s) drawn."
+                + (f" {drawn['redrawn']} of them replace one the original enumerator did." if drawn["redrawn"] else "")
+                + (f" {service.waiting_note(drawn['waiting'])}" if drawn["waiting"] else "")
+            )
+            if drawn["rows"]:
+                names = _names_by_username(block, at=at, connect=connect)
+                shown["org_csv"] = service.backcheck_org_csv(drawn["rows"], names)
             shown["done"] = bool(drawn["rows"])
             shown["draw"] = drawn["draw"]
             shown["drawn"] = len(drawn["rows"])
@@ -796,18 +912,31 @@ def run(
                 rows = service.backcheck_work_rows(block, drawn["rows"])
                 shown["connect_upload"] = _upload(plan, block, "backcheck", rows, at=at, connect=connect)
                 _after_upload(shown)
+                shown["summary"] += (
+                    " Send the organisation the list: it assigns each one in Connect to anybody except the person "
+                    "named beside it."
+                )
         elif action == "assign_backchecks":
             made = service.plan_backcheck_assignment(
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))
             )
-            result = _assign_in_connect(
-                block,
-                "backcheck",
-                made["connect_rows"],
-                supplied,
-                at=at,
-                connect=connect,
-                expected=_expected_points(plan, block, "backcheck"),
+            for_them = bool(args.get("assign_in_connect"))
+            result = (
+                _assign_in_connect(
+                    block,
+                    "backcheck",
+                    made["connect_rows"],
+                    supplied,
+                    at=at,
+                    connect=connect,
+                    expected=_expected_points(plan, block, "backcheck"),
+                )
+                if for_them
+                else {
+                    "assigned_in_connect": False,
+                    "opportunity_id": _opportunity(block, "backcheck"),
+                    "reason": "Kept as a suggestion: the organisation assigns its own people in Connect.",
+                }
             )
             service.save_backcheck_assignment(
                 da,
@@ -828,6 +957,25 @@ def run(
                 shown,
                 at=at,
                 connect=connect,
+            )
+            shown["done"] = True
+        elif action == "check_backcheck_assignment":
+            found = _backcheck_assignment(plan, block, args, at=at, connect=connect)
+            wrong = set(found["take_back"])
+            try:
+                taken = cwa.take_back(
+                    found["token"],
+                    found["opportunity_id"],
+                    {slug: point for slug, point in found["expected"].items() if slug in wrong},
+                )
+            except cwa.ConnectWorkAreaError as e:
+                raise ActionError(str(e)) from e
+            shown["taken_back"] = taken
+            shown["summary"] = (
+                f"{taken} back check(s) taken back from the enumerator who did the interview. The organisation "
+                "has to assign them to somebody else."
+                if taken
+                else _assignment_summary(found)
             )
             shown["done"] = True
         elif action == "close_fieldwork":
