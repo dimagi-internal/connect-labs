@@ -101,11 +101,15 @@ urlpatterns = [
             # Aiki's "Start visit": a Connect family's CommCare case (family_cases.py).
             ("family-case", api.FamilyCaseView, "family_case"),
             # The direct path (direct.py): no Formplayer; the app's XForm compiled to a contract.
+            ("direct/project", api.DirectProjectView, "direct_project"),
             ("direct/forms", api.DirectFormsView, "direct_forms"),
             ("direct/contract", api.DirectContractView, "direct_contract"),
             ("direct/cases", api.DirectCasesView, "direct_cases"),
             ("direct/case", api.DirectCaseView, "direct_case"),
             ("direct/search", api.DirectSearchView, "direct_search"),
+            ("direct/query", api.DirectQueryView, "direct_query"),
+            ("direct/form-search", api.DirectFormSearchView, "direct_form_search"),
+            ("direct/check", api.DirectCheckView, "direct_check"),
             ("direct/submit", api.DirectSubmitView, "direct_submit"),
         )
     ],

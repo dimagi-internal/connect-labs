@@ -4,6 +4,7 @@ CommCare HQ's own web APIs, without Formplayer.
 The rules
 * ``direct.py``: what a screen may ask: the app's forms, one form's questions, a user's cases, checking
   answers, submitting.
+* ``screen.py``: what one screen names in its own code, and holding it to that.
 * ``search.py``: finding cases on HQ when there are too many to download, and running saved queries.
 * ``caseload.py``: keeping a large caseload up to date from what changed.
 

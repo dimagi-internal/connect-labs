@@ -750,9 +750,27 @@ plain-language errors (404 for a menu, form or question the app doesn't have):
 | `cases/` `{module, form?, fresh?}`                                                      | Walks the menus by label to the module's case list (through the follow-up `form` when the module shows forms first), reads every page (100 a page, at most 50) and returns `{title, columns, cases: [{case_id, <header>: value}]}`. `fresh` resyncs from HQ first.                                                                                                                       |
 | `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
 
-A second path saves **without Formplayer** (deliver app only): `direct/forms`, `direct/contract`,
-`direct/cases`, `direct/case`, `direct/search` and `direct/submit` (`api.Direct*View` → `direct.py`). The released
-XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
+A second path reads and saves **without Formplayer** (deliver app only), at
+`…/deliver/direct/<route>/` (`api.Direct*View` → `direct.py`; each view's docstring has its request and answer):
+
+| Route               | Does                                                                            |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `forms`, `contract` | The app's forms; one form's questions, choices and case changes                 |
+| `cases`, `case`     | The worker's cases, from their restore                                          |
+| `search`            | HQ's remote search, for the worker's own cases only                             |
+| `query`             | A saved query the screen names                                                  |
+| `form-search`       | A search the form's own design opens it from                                    |
+| `check`             | What the form makes of the answers so far. Saves nothing                        |
+| `submit`            | Checks the answers, then saves the form, with its photos                        |
+| `project`           | Whether the worker's project has what the screen needs, each thing with why not |
+
+A **custom screen** is a labs page or workflow that calls these from the page sandbox
+(`components/workflow/sandbox/routes.ts`; a save asks the person first). It must start with a `labs-screen`
+block naming its forms, case types, ways of reading and saved queries
+([`workspace_core/screen.py`](../workspace_core/screen.py)). Labs reads the block from the code it keeps, not
+from the browser, and refuses anything else (`NOT_DECLARED`, `QUERY_NOT_ALLOWED`; `screen_requests.py`).
+
+The released XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
 the instance is POSTed to HQ's secure receiver as the worker. The rules and the form engine live in
 `connect_labs/workspace_core/` (its `__init__.py` says what each module does), tested against
 commcare-core without a database; `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
@@ -760,8 +778,6 @@ cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance
 A form that asks a web address, or reads stock levels, is refused (`FORM_NOT_DIRECT`).
 A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
 every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).
-`direct/search` is for a caseload too large to download at all: HQ's remote search, for the worker's own
-cases only.
 
 **Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
 `views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry

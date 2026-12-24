@@ -29,6 +29,7 @@ from connect_labs.workspace_core import direct as core
 from connect_labs.workspace_core import form, xpath
 from connect_labs.workspace_core.casedb import casedb
 from connect_labs.workspace_core.files import File
+from connect_labs.workspace_core.screen import Screen
 from connect_labs.workspace_core.search import SavedQuery
 
 from . import fakes
@@ -481,9 +482,9 @@ def test_a_saved_query_runs_as_the_worker(acting, servers):
         200,
         '<results id="case"><case case_id="v1"><case_id>v1</case_id><n>3</n></case></results>',
     )
-    query = SavedQuery("visits", 7, "baby", user_param="worker")
+    screen = Screen({}, (), (), (SavedQuery("visits", 7, "baby", user_param="worker"),))
     session = service.current_session(User.objects.get(pk=acting.session["_auth_user_id"]))
-    assert direct.run_query(session, OPP, [query], "visits") == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
+    assert direct.run_query(session, OPP, screen, "visits") == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
     (call,) = _searches(servers)
     assert parse_qs(call.content.decode())["worker"] == [USER]
 

@@ -177,6 +177,31 @@ def _reader_definition(request, reader_id: int):
     return _read_definition(request, reader_id, ([stamped] if stamped else []) + [{}])
 
 
+def reader_render_code(request) -> str | None:
+    """The code of the workflow or page a sandboxed request is made for, as labs keeps it (never as the
+    frame sends it); None when it can't be read, or the request isn't the frame's."""
+    from connect_labs.workflow import data_access
+    from connect_labs.workflow.render_source import resolve_render_code
+
+    r = reader(request)
+    if not r:
+        return None
+    stamped = _stamped_scope(request)
+    for scope in ([stamped] if stamped else []) + [{}]:
+        access = None
+        try:
+            access = data_access.WorkflowDataAccess(request=request, **scope)
+            definition = access.get_definition(r)
+            if definition is not None:
+                return resolve_render_code(access, definition)[0]
+        except Exception:  # noqa: BLE001 -- unreadable reads as "names nothing"
+            logger.warning("sandbox: could not read the code of %s in %s", r, scope, exc_info=True)
+        finally:
+            if access is not None:
+                access.close()
+    return None
+
+
 def readable_for(request) -> set[int] | None:
     """What this request may read (``None``: not the frame's, unrestricted). Fails
     closed: a reader whose definition cannot be read may read nothing."""

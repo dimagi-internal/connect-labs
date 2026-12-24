@@ -549,6 +549,17 @@ export const ROUTES: readonly Route[] = [
     ownJob: true,
   },
 
+  // A custom screen over CommCare HQ (connect_web/direct.py), as the worker the viewer has
+  // checked out. The server holds each request to what the screen's own code names: its
+  // forms, cases and saved queries (workspace_core/screen.py).
+  {
+    methods: POST,
+    gate: 'read',
+    path: p(
+      `/connect-web/api/opportunities/${OPP}/deliver/direct/(project|forms|contract|cases|case|search|query|form-search|check)/`,
+    ),
+  },
+
   // The pipelines the viewer may attach (their own and shared ones: names and ids,
   // no rows), and one pipeline's definition -- only one this workflow has or was
   // just offered.
@@ -597,6 +608,13 @@ export const ROUTES: readonly Route[] = [
   },
 
   // --- Effect: past this run; the host asks first --------------------------------
+  // A form saved to CommCare HQ, as the worker the viewer has checked out.
+  {
+    methods: POST,
+    gate: 'effect',
+    path: p(`/connect-web/api/opportunities/${OPP}/deliver/direct/submit/`),
+    label: 'save a form to CommCare HQ as the worker you are using',
+  },
   // A follow-up study's fieldwork action (issue a batch, assign work areas, draw or
   // assign back checks): asked every time, naming the action.
   {

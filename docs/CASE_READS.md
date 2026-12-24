@@ -51,8 +51,11 @@ AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is ne
 Labs offers the first two to a screen (`search.py`), built but not used by any screen yet:
 
 - **Remote search:** the route `direct/search`. The answer is `{cases, more}`.
-- **Saved queries:** `direct.run_query`, with no route yet. It needs the list of queries that a screen's
-  version may call, and no screen has one so far. The answer is `{rows, more}`.
+- **Saved queries:** the route `direct/query`. The answer is `{rows, more}`.
+
+A screen names what it uses in a block at the top of its own code (`screen.py`), so the list is versioned and
+rolled back with the code. `direct/project` says whether the worker's project has each thing, with the reason
+where it doesn't.
 
 The rules they keep:
 
