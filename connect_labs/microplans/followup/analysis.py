@@ -14,7 +14,9 @@ Cleaning rules, all recorded in the codebook: one record per household (the late
 attempts are counted in ``attempts``); answers only for questions that applied (the instrument's
 skip logic); "don't know" kept as a value but left out of every share; interviews the checks flagged
 (too short, GPS far from the household, an enumerator whose back checks disagree) are KEPT and
-marked, so an analyst can run the estimates without them.
+marked, so an analyst can run the estimates without them. Interviews opened to be redone (``team.py``)
+are different: the redone one replaces the first, and one that could not be redone is ``doubtful``. Its
+answers stay in the row, but it is weighted like a household nobody interviewed.
 
 **The analysis**:
 
@@ -81,13 +83,17 @@ def _codebook() -> list[dict]:
             "outcome",
             "Result of the last attempt",
             "category",
-            "completed, not_home, refused, not_found, not_attempted",
+            "completed, not_home, refused, not_found, not_attempted, doubtful (to be redone and not redone)",
         ),
         ("attempts", "Visits recorded for the household", "integer", ""),
         ("enumerator", "Enumerator who made the last attempt", "text", ""),
         ("visit_date", "Date of the last attempt (UTC)", "date", ""),
         ("interview_minutes", "Form opened to form finished", "number", ""),
         ("gps_offset_m", "Distance from the household's point to where the form was finished, metres", "number", ""),
+    ]
+    rows += [
+        ("redone", "This interview replaces an earlier one that was in doubt", "yes/no", ""),
+        ("first_enumerator", "Who made the interview it replaces", "text", ""),
     ]
     for q in survey.QUESTIONS:
         if q["id"] == "reached":
@@ -115,16 +121,23 @@ def dataset(
     backcheck_rows: list[dict],
     backcheck_visits: list[dict],
     enumerator_flags: dict,
+    *,
+    first_visits: list[dict] | None = None,
+    doubtful: set | None = None,
 ) -> dict:
-    """The cleaned final dataset (one row per issued household) and its codebook."""
+    """The cleaned final dataset (one row per issued household) and its codebook. ``survey_visits`` are the
+    ones the results stand on; ``first_visits`` the interviews as first made, which back checks re-asked;
+    ``doubtful`` the households whose interview should have been redone and was not."""
     from connect_labs.microplans.followup import fieldwork_monitor as fm
-    from connect_labs.microplans.followup.recurring import STABLE_QUESTIONS, latest_visits
+    from connect_labs.microplans.followup.recurring import STABLE_QUESTIONS, checked_visit, latest_visits
 
     issued = [r for r in key_rows if (int(r.get("quarter") or 0), int(r.get("batch") or 0)) in issued_keys]
     attempts = defaultdict(int)
     for v in survey_visits:
-        attempts[v.get("household_id")] += 1
+        attempts[v.get("household_id")] += 1 + int(bool(v.get("redone")))
     latest = latest_visits(survey_visits)
+    first = latest_visits(first_visits) if first_visits is not None else latest
+    doubtful = doubtful or set()
     bc_by_hh = {r["household_id"]: r for r in backcheck_rows}
     bc_latest = latest_visits(backcheck_visits)
 
@@ -134,7 +147,7 @@ def dataset(
         w = float(r.get("weight") or 1.0)
         w_all[r["group"]] += w
         v = latest.get(r["id"])
-        if v and (v.get("answers") or {}).get("reached") == survey.YES:
+        if v and (v.get("answers") or {}).get("reached") == survey.YES and r["id"] not in doubtful:
             w_done[r["group"]] += w
     rows = []
     for r in sorted(issued, key=lambda r: r["id"]):
@@ -145,21 +158,27 @@ def dataset(
             if v is None
             else ("completed" if a.get("reached") == survey.YES else (a.get("not_reached") or "not_home"))
         )
+        if outcome == "completed" and r["id"] in doubtful:
+            outcome = "doubtful"
         w = float(r.get("weight") or 1.0)
         final = w * (w_all[r["group"]] / w_done[r["group"]]) if outcome == "completed" and w_done[r["group"]] else 0.0
         minutes = fm._minutes(v) if v else None
         offset = fm._offset_m(v, r) if v else None
         bcr = bc_by_hh.get(r["id"])
         bcv = bc_latest.get(bcr["id"]) if bcr else None
+        checked = checked_visit(bcr, first, latest) if bcr else None
+        if (v or {}).get("redone") and checked is not v:
+            bcv = None  # it re-asked the interview this one replaces
         agrees = ""
-        if bcv and (bcv.get("answers") or {}).get("reached") == survey.YES and outcome == "completed":
+        was = (checked or {}).get("answers") or {}
+        if bcv and (bcv.get("answers") or {}).get("reached") == survey.YES and was.get("reached") == survey.YES:
             compared = [
                 q
                 for q, _ in STABLE_QUESTIONS
-                if q in a and q in bcv["answers"] and survey.DONT_KNOW not in (a[q], bcv["answers"][q])
+                if q in was and q in bcv["answers"] and survey.DONT_KNOW not in (was[q], bcv["answers"][q])
             ]
             if compared:
-                agrees = "yes" if all(a[q] == bcv["answers"][q] for q in compared) else "no"
+                agrees = "yes" if all(was[q] == bcv["answers"][q] for q in compared) else "no"
         enum = (v or {}).get("enumerator") or ""
         row = {
             "household_id": r["id"],
@@ -175,6 +194,8 @@ def dataset(
             "visit_date": str((v or {}).get("visited_at") or "")[:10],
             "interview_minutes": round(minutes, 1) if minutes is not None and outcome == "completed" else "",
             "gps_offset_m": round(offset, 1) if offset is not None else "",
+            "redone": "yes" if (v or {}).get("redone") else "no",
+            "first_enumerator": (first.get(r["id"]) or {}).get("enumerator") or "" if (v or {}).get("redone") else "",
             "backchecked": "yes" if bcv else "no",
             "backcheck_agrees": agrees,
             "flag_short": (
@@ -184,7 +205,7 @@ def dataset(
             "flag_enumerator_backcheck": "yes" if enumerator_flags.get(enum) else "no",
         }
         for q in ANSWER_FIELDS:
-            row[q] = a.get(q, "") if outcome == "completed" or q == "not_reached" else ""
+            row[q] = a.get(q, "") if outcome in ("completed", "doubtful") or q == "not_reached" else ""
         rows.append(row)
     return {"rows": rows, "codebook": _codebook()}
 
@@ -333,6 +354,6 @@ def analyse(rows: list[dict]) -> dict:
             "Shares weighted by final_weight (design weight adjusted for non-response within each group), among "
             "households asked and answering; 95% intervals by Taylor linearisation over clusters (rooftop PSUs; list "
             "households are their own cluster); differences treat the two ward samples as independent. Flagged "
-            "interviews are kept."
+            "interviews are kept; ones that had to be redone and were not are left out."
         ),
     }

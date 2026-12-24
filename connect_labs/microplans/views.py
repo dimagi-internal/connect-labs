@@ -2225,7 +2225,8 @@ class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
 class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
     do and changes nothing; ``run`` does it, in Connect as the viewer when the study's opportunity is
-    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?, "start"?}``.
+    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?, "start"?,
+    "enumerator"?, "note"?, "share"?, "missed_share"?}``.
     The monitor workflow's buttons call these through the sandbox, which asks the person before a
     ``run``."""
 
@@ -2246,9 +2247,9 @@ class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
             if plan is None:
                 raise Http404("No such plan here.")
             action = str(payload.get("action") or "")
-            # A draw samples the interviews completed SO FAR, not the kept copy
-            # of the visits (a forced read is at most five minutes old).
-            loader = monitor_page.visits_loader_for(request=request, refresh=action == "draw_backchecks")
+            # A draw and the steps about one person go by the visits made SO FAR, not the
+            # kept copy of them (a forced read is at most five minutes old).
+            loader = monitor_page.visits_loader_for(request=request, refresh=action in actions.READS_NOW)
             connect = monitor_page.connect_access_for(request, int(program_id))
             try:
                 if step == "preview":

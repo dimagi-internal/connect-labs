@@ -93,6 +93,8 @@ def block_as_of(block: dict, as_of: datetime | None) -> dict:
         recurring["backcheck_draws"] = [
             d for d in recurring.get("backcheck_draws") or [] if at_or_before(d.get("drawn_at"), as_of)
         ]
+        out["redo_key"] = [r for r in out.get("redo_key") or [] if at_or_before(r.get("opened_at"), as_of)]
+        recurring["team_log"] = [e for e in recurring.get("team_log") or [] if at_or_before(e.get("at"), as_of)]
         # The whole-study plan did not exist before it was confirmed.
         if not at_or_before((recurring.get("full_plan") or {}).get("confirmed_at"), as_of):
             recurring.pop("full_plan", None)
@@ -148,7 +150,7 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
     from connect_labs.microplans.models import FollowupVisit
 
     block = generated_block(plan)
-    firm_ids = [row["id"] for row in issued_firm_rows(block)]
+    firm_ids = [row["id"] for row in [*issued_firm_rows(block), *(block.get("redo_key") or [])]]
     recorded, refused = 0, []
     with transaction.atomic():
         for visit in visits:
@@ -547,17 +549,23 @@ def require_read(visits: dict, *kinds: str) -> dict:
 
 def recurring_monitor(plan, visits_loader=None) -> dict:
     from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import team
 
     block = recurring_block(plan)
     visits = study_visits(plan, visits_loader)
     standing = rec.live_backcheck_rows(backcheck_rows(block))
+    stands = team.effective(block, visits["survey"])
+    # Answers in doubt say nothing until they are redone; what a back check is held against stays the
+    # interview it was drawn from.
     result = rec.monitor(
         block.get("key") or [],
         batches(block),
-        visits["survey"],
+        [v for v in stands["visits"] if v.get("household_id") not in stands["doubtful"]],
         standing,
         visits["backcheck"],
+        first_visits=stands["first"],
     )
+    result["team"] = team.summary(block, visits["survey"])
     result["backchecks"]["same_person"] = same_person_backchecks(block, visits)
     interviewers = survey_team(block, visits["survey"])
     result["backchecks"]["by_interviewers"] = sum(
@@ -581,12 +589,15 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         block.get("key") or [],
         batches(block),
         assignments(block),
-        visits["survey"],
+        stands["first"],
         standing,
         visits["backcheck"],
         result["backchecks"],
         cadence=cfg["cadence"],
         full_plan=full_plan(block),
+        doubtful=stands["doubtful"],
+        redone=stands["redone"],
+        people=team.status(block),
     )
     result["cadence"] = cfg["cadence"]
     result["analysis"] = final_analysis(block, visits, result["fieldwork"])
@@ -609,27 +620,35 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
     return result
 
 
-def final_dataset(block: dict, visits: dict, fieldwork: dict | None = None) -> dict:
-    """The cleaned final dataset (``followup/analysis.py``) of a recurring study's issued households."""
+def final_dataset(
+    block: dict, visits: dict, fieldwork: dict | None = None, *, as_first_recorded: bool = False
+) -> dict:
+    """The cleaned final dataset (``followup/analysis.py``) of a recurring study's issued households.
+    ``as_first_recorded`` ignores redone interviews and doubts: what it would have been without them."""
     from connect_labs.microplans.followup import analysis, fieldwork_monitor
     from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import team
 
     if fieldwork is None:
         fieldwork = {"enumerators": []}
+    stands = team.effective(block, visits["survey"])
     flags = {
         e["enumerator"]: True
         for e in fieldwork.get("enumerators") or []
         if e.get("backcheck_disagreement") is not None
         and e["backcheck_disagreement"] > fieldwork_monitor.BACKCHECK_RED_FLAG
+        or int(e.get("backcheck_refuted") or 0) >= rec.REFUTED_STOP
     }
     keys = {(int(b["quarter"]), int(b["batch"])) for b in issued_batches(block)}
     return analysis.dataset(
         block.get("key") or [],
         keys,
-        visits["survey"],
+        stands["first"] if as_first_recorded else stands["visits"],
         rec.live_backcheck_rows(backcheck_rows(block)),
         visits["backcheck"],
         flags,
+        first_visits=stands["first"],
+        doubtful=set() if as_first_recorded else stands["doubtful"],
     )
 
 
@@ -657,6 +676,12 @@ def final_analysis(block: dict, visits: dict, fieldwork: dict) -> dict | None:
         "backcheck_disagree": sum(1 for r in rows if r["backcheck_agrees"] == "no"),
         "variables": len(data["codebook"]),
     }
+    result["cleaning"]["redone"] = sum(1 for r in rows if r["redone"] == "yes")
+    result["cleaning"]["left_out"] = outcomes.get("doubtful", 0)
+    if block.get("redo_key"):
+        # Beside the result: the same estimates had nobody acted, so the difference it made is in view.
+        first = analysis.analyse(final_dataset(block, visits, fieldwork, as_first_recorded=True)["rows"])
+        result["as_first_recorded"] = {k: first[k] for k in ("estimates", "comparison", "interviewed")}
     result["codebook"] = data["codebook"]
     closed = (block.get("recurring") or {}).get("closed_at")
     result["closed"] = bool(closed)
@@ -705,9 +730,20 @@ def rewind(da, plan, to: datetime) -> dict:
         "backchecks": len(backcheck_rows(block)),
         "closed_at": block["recurring"].get("closed_at"),
     }
+    late_steps = [e for e in block["recurring"].get("team_log") or [] if not at_or_before(e.get("at"), to)]
     block = block_as_of(block, to)
     block.pop("as_of", None)
     recurring = block["recurring"]
+    # A handover rewrites the work plans in place, so undoing it puts back the ones it replaced. The
+    # earliest step undone holds how things stood before any of them.
+    for step in reversed(late_steps):
+        for name, kept in (step.get("before") or {}).items():
+            if name == "full_plan" and not at_or_before((kept or {}).get("confirmed_at"), to):
+                continue
+            if kept is None:
+                recurring.pop(name, None)
+            else:
+                recurring[name] = kept
     for name in ("assignments", "backcheck_assignments"):
         recurring[name] = {
             k: v for k, v in (recurring.get(name) or {}).items() if at_or_before(v.get("assigned_at"), to)
@@ -784,7 +820,14 @@ def named_backcheckers(block: dict) -> list[str]:
 
 
 def draw_backchecks(
-    da, plan, *, visits_loader=None, share: float | None = None, batch: int | None = None, at: datetime | None = None
+    da,
+    plan,
+    *,
+    visits_loader=None,
+    share: float | None = None,
+    missed_share: float | None = None,
+    batch: int | None = None,
+    at: datetime | None = None,
 ) -> dict:
     """Draw back checks from the survey visits completed so far (reached = yes), and draw again the ones
     the original enumerator did. Meant to be run every few days (``recurring.BACKCHECK_DRAW_EVERY_DAYS``):
@@ -792,16 +835,23 @@ def draw_backchecks(
     kept for the study's later draws.
 
     Returns ``{draw, rows, redrawn, share}`` (rows = the new back-check key rows; an empty list when
-    every batch already has its share and everybody was checked this week)."""
+    every batch already has its share and everybody was checked this week). People being watched
+    (``team.py``) get extra ones, and ``missed_share`` of the visits that found nobody are re-visited."""
     from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import team
 
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     cfg = rec.recurring_config(block["recurring"].get("config"))
-    keep_share = share is not None
+    keep_share = share is not None or missed_share is not None
     share = cfg["backcheck_share"] if share is None else max(0.0, min(1.0, float(share)))
+    missed_share = cfg["missed_share"] if missed_share is None else max(0.0, min(1.0, float(missed_share)))
     if keep_share:
-        block["recurring"]["config"] = {**(block["recurring"].get("config") or {}), "backcheck_share": share}
+        block["recurring"]["config"] = {
+            **(block["recurring"].get("config") or {}),
+            "backcheck_share": share,
+            "missed_share": missed_share,
+        }
     visits = require_read(study_visits(plan, visits_loader), "survey")
     # A draw made at a simulated moment sees only the visits done by then.
     visits["survey"] = visits_as_of(visits["survey"], at)
@@ -810,11 +860,11 @@ def draw_backchecks(
         chosen = int(find_batch(block, int(batch))["number"])
         ready = [b for b in ready if int(b["number"]) == chosen]
     ready = {(int(b["quarter"]), int(b["batch"])) for b in ready}
-    completed = [
-        v
-        for v in rec.latest_visits(visits["survey"]).values()
-        if (v.get("answers") or {}).get("reached") == survey.YES
+    stands = team.effective(block, visits["survey"])
+    latest = [
+        v for v in rec.latest_visits(stands["visits"]).values() if v.get("household_id") not in stands["doubtful"]
     ]
+    completed = [v for v in latest if (v.get("answers") or {}).get("reached") == survey.YES]
     already = backcheck_rows(block)
     draw = 1 + max([int(r.get("draw") or 0) for r in already] or [0])
     wrong = {
@@ -840,6 +890,9 @@ def draw_backchecks(
         now=at,
         batches=ready,
         redo=redo,
+        watched=team.watched(block),
+        missed=[v for v in latest if (v.get("answers") or {}).get("reached") != survey.YES],
+        missed_share=missed_share,
     )
     if rows:
         for r in rows:
@@ -1161,7 +1214,7 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     named nobody, its enumerators check each other's work. Refused when a back check could only go to
     the enumerator whose interview it checks. Not saved."""
     from connect_labs.microplans.followup import recurring as rec
-    from connect_labs.microplans.followup import workplan
+    from connect_labs.microplans.followup import team, workplan
 
     block = recurring_block(plan)
     rows = backcheck_rows(block)
@@ -1172,11 +1225,15 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     if not rows:
         raise FollowupFieldworkError(f"Draw {draw} has no back checks.")
     cfg = rec.recurring_config(block["recurring"].get("config"))
-    team = sorted({str(e) for a in assignments(block).values() for e in a.get("enumerators") or [] if e})
+    gone = team.off(block)
+    enumerators = sorted({str(e) for a in assignments(block).values() for e in a.get("enumerators") or [] if e})
+    chosen = [str(e).strip() for e in (backcheckers or []) if str(e).strip()]
+    refused = [n for n in chosen if any(rec.same_person(n, g) for g in gone)]
+    if refused:
+        raise FollowupFieldworkError(f"{', '.join(refused)} was taken off the study and cannot do back checks.")
     names = (
-        [str(e).strip() for e in (backcheckers or []) if str(e).strip()]
-        or named_backcheckers(block)
-        or team
+        chosen
+        or [n for n in named_backcheckers(block) or enumerators if not any(rec.same_person(n, g) for g in gone)]
         or enumerator_names("backchecker", cfg["backcheckers"])
     )
     made = workplan.assign_backchecks(
@@ -1231,6 +1288,42 @@ def save_backcheck_assignment(
     return kept[str(int(assignment["draw"]))]
 
 
+def save_team_step(da, plan, step: dict, change: dict, *, at: datetime | None, access_ids: dict | None = None):
+    """Keep one step taken about an enumerator (``team.py``) with what it changed.
+
+    ``change`` may carry ``entries`` (batch number -> its new work plan), ``people`` (who takes over),
+    ``rows`` + ``entry`` (every interview opened to be done again, and their plan)."""
+    from connect_labs.microplans.followup import team
+
+    block = dict(recurring_block(plan))
+    block["recurring"] = recurring = dict(block["recurring"])
+    before = {}
+
+    def put(name, value):
+        before[name] = recurring.get(name)
+        recurring[name] = value
+
+    if change.get("entries"):
+        dealt, full = assignments(block), dict(recurring.get("full_plan") or {})
+        planned = dict(full.get("batches") or {})
+        for number, entry in change["entries"].items():
+            # An unlocked batch's plan as confirmed stays, so progress is still read against it.
+            (dealt if number in dealt else planned)[number] = entry
+        put("assignments", dealt)
+        if full:
+            names = [n for n in full.get("enumerators") or [] if not team._same(n, step["enumerator"])]
+            put(
+                "full_plan",
+                {**full, "batches": planned, "enumerators": list(dict.fromkeys([*names, *change["people"]]))},
+            )
+    if change.get("rows"):
+        block["redo_key"] = change["rows"]
+        put("redo_plan", change["entry"])
+    recurring["team_log"] = [*team.team_log(block), {**step, "at": stamp_iso(at), "before": before}]
+    _keep_connect(block, connect_config(block)["survey_opportunity_id"], access_ids)
+    _save_followup(da, plan, block)
+
+
 def assignment_csv(connect_rows: list[dict]) -> str:
     """The assignment as a CSV a person can follow in Connect: work area, username, day, order."""
     return _csv_text(["work_area", "username", "day", "order"], connect_rows)
@@ -1251,6 +1344,8 @@ def set_connect(da, plan, *, survey_opportunity_id=None, backcheck_opportunity_i
 #: The answers a back-check visit may carry, and their options.
 BACKCHECK_OPTIONS = {
     "reached": (survey.YES, survey.NO),
+    "interviewed": (survey.YES, survey.NO, survey.DONT_KNOW),
+    "children_under5": survey._BY_ID["children_under5"]["options"],
     "child_under5": (survey.YES, survey.NO),
     "screened": (survey.YES, survey.NO, survey.DONT_KNOW),
     "received_rutf": (survey.YES, survey.NO, survey.DONT_KNOW),

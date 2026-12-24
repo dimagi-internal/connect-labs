@@ -644,6 +644,14 @@ export const ROUTES: readonly Route[] = [
         assign: 'assign the batch’s work areas to enumerators',
         draw_backchecks: 'draw back checks from completed interviews',
         assign_backchecks: 'assign the back checks to the back-check team',
+        confirm_plan:
+          'confirm the full plan and send its households to Connect',
+        unlock_batch: 'unlock the next batch of households for the enumerators',
+        watch_enumerator: 'back-check more of one enumerator’s interviews',
+        take_off_enumerator:
+          'take an enumerator off the study and give their households to others',
+        redo_interviews:
+          'send somebody else to redo an enumerator’s interviews',
         close_fieldwork: 'close fieldwork, making the dataset final',
       };
       return (

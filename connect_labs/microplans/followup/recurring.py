@@ -44,6 +44,9 @@ QUARTER_DEFAULTS = {
     "exclude_quarters": 2,  # a list household surveyed in the last N quarters is not drawn again
     # J-PAL and IPA: at least 10% of interviews; 15-20% for a small survey, which these are.
     "backcheck_share": 0.20,
+    # On top of that share: re-visits to households recorded as not home, refused or not found (IPA:
+    # include missing respondents). 0 until the back-check form asks whether anybody came.
+    "missed_share": 0.0,
     "enumerators": 6,  # survey enumerators a batch is dealt to (followup.workplan)
     "backcheckers": 2,
 }
@@ -77,9 +80,29 @@ LQAS_MAX_ERROR = 0.15
 #: The questions a back check re-asks: answers that should not change in a week or two.
 STABLE_QUESTIONS = (
     ("child_under5", "Child under five"),
+    ("children_under5", "How many under five"),
     ("screened", "Child screened"),
     ("received_rutf", "Received RUTF"),
 )
+
+#: IPA's two kinds. A FACT does not depend on who answers or when, so a mismatch is about the
+#: enumerator. The rest are the study's own outcomes: a family may misremember, or another adult may
+#: answer, so when EVERYBODY's disagree the question is at fault, not a person.
+FACT_QUESTIONS = ("child_under5", "children_under5")
+
+#: Asked first, before any answer is compared: did anybody from the survey come?
+INTERVIEWED = "interviewed"
+
+#: Households saying nobody interviewed them, at which an enumerator's work stops counting on its own
+#: word. One can be another adult who did not know; two is a pattern.
+REFUTED_STOP = 2
+
+#: While somebody is being watched, this share of ALL their interviews is back-checked.
+WATCHED_SHARE = 0.5
+
+#: Why a back check was drawn. RANDOM ones alone give the study's own error rate; the others were
+#: picked because something looked wrong, so counting them in it would overstate it.
+RANDOM, WATCHED, MISSED = "random", "watched", "missed"
 
 #: An enumerator whose answers disagree with the back check on more than this share gets a flag
 #: (J-PAL and IPA: over 10% is a red flag). Every page and the dataset read this one number.
@@ -89,8 +112,13 @@ BACKCHECK_FLAG_DISAGREEMENT = 0.10
 BACKCHECK_FEW_ANSWERS = 20
 
 
-def backcheck_next_step(disagreement: float | None, answers: int) -> str | None:
-    """What to do about an enumerator's back checks, after IPA's action plan; None below the flag."""
+def backcheck_next_step(disagreement: float | None, answers: int, refuted: int = 0) -> str | None:
+    """What to do about an enumerator's back checks, after IPA's action plan; None below the flag.
+    ``refuted``: households that say nobody came for the interview, which outranks any answer."""
+    if refuted >= REFUTED_STOP:
+        return "Stop them, redo their interviews"
+    if refuted:
+        return "Go back with them, check more"
     if disagreement is None or disagreement <= BACKCHECK_FLAG_DISAGREEMENT:
         return None
     if answers < BACKCHECK_FEW_ANSWERS:
@@ -120,6 +148,7 @@ def recurring_config(payload: dict | None) -> dict:
     out["primary_per_psu"] = max(1, min(100, out["primary_per_psu"]))
     out["exclude_quarters"] = max(0, min(20, out["exclude_quarters"]))
     out["backcheck_share"] = max(0.0, min(1.0, out["backcheck_share"]))
+    out["missed_share"] = max(0.0, min(1.0, out["missed_share"]))
     out["enumerators"] = max(1, min(200, out["enumerators"]))
     out["backcheckers"] = max(1, min(50, out["backcheckers"]))
     cadence = str(payload.get("cadence") or "month")
@@ -385,6 +414,9 @@ def draw_backchecks(
     now: datetime | None = None,
     batches: set | None = None,
     redo: list[dict] | None = None,
+    watched: set | None = None,
+    missed: list[dict] | None = None,
+    missed_share: float = 0.0,
     prefix: str = "BC",
     width: int = 4,
 ) -> list[dict]:
@@ -399,9 +431,11 @@ def draw_backchecks(
     ``already`` are the back-check rows drawn before: a batch is topped up to its share of what is
     completed now, never re-drawn. ``redo`` are drawn rows whose only visit was by the original
     enumerator: each gets a new row (``replaces`` = the old id), since Connect counts its old work area
-    as visited. Returns the new back-check key rows: ``{id, household_id,
-    enumerator, quarter, batch, number, lat, lon, cell, draw}``; ``occupied`` (cells used in the
-    back-check opportunity) is updated in place."""
+    as visited. ``watched`` enumerators get extra ones, up to ``WATCHED_SHARE`` of all their interviews,
+    and ``missed_share`` of the ``missed`` visits (nobody interviewed) are re-visited to hear whether
+    anybody came. Both are on top of the random share and say so (``why``). Returns the new back-check
+    key rows: ``{id, household_id, enumerator, quarter, batch, number, lat, lon, cell, draw}``;
+    ``occupied`` (cells used in the back-check opportunity) is updated in place."""
     by_id = {r["id"]: r for r in key_rows}
     now = now or datetime.now(timezone.utc)
     done_by_batch: dict[tuple, dict] = defaultdict(dict)
@@ -418,9 +452,31 @@ def draw_backchecks(
     checked = defaultdict(set)
     for r in already:
         checked[(int(r["quarter"]), int(r["batch"]))].add(r["household_id"])
+    at_random = {r["household_id"] for r in already if r.get("why", RANDOM) == RANDOM}
     rng = random.Random(seed)
     out = []
     number = int(start_number)
+
+    def add(hid, who, why):
+        nonlocal number
+        row = by_id[hid]
+        cell = free_cell(row["lat"], row["lon"], occupied)
+        occupied.add(cell)
+        out.append(
+            {
+                "id": f"{prefix}-{number:0{width}d}",
+                "household_id": hid,
+                "enumerator": who,
+                "quarter": int(row["quarter"]),
+                "batch": int(row["batch"]),
+                "lat": row["lat"],
+                "lon": row["lon"],
+                "cell": [int(cell[0]), int(cell[1])],
+                "draw": int(draw),
+                "why": why,
+            }
+        )
+        number += 1
 
     def within(hid, days):
         when = finished.get(hid)
@@ -453,7 +509,7 @@ def draw_backchecks(
         done = done_by_batch[key]
         want = max(1, math.ceil(share * len(done) - 1e-9)) if done and share > 0 else 0
         chosen = sorted(first[key])
-        take = want - len(checked[key]) - len(chosen)
+        take = want - len(checked[key] & at_random) - len(chosen)
         candidates = sorted(set(done) - checked[key] - first[key])
         for pool in (
             [h for h in candidates if within(h, BACKCHECK_FRESH_DAYS)],
@@ -464,23 +520,28 @@ def draw_backchecks(
                 chosen += picked
                 take -= len(picked)
         for hid in chosen:
-            row = by_id[hid]
-            cell = free_cell(row["lat"], row["lon"], occupied)
-            occupied.add(cell)
-            out.append(
-                {
-                    "id": f"{prefix}-{number:0{width}d}",
-                    "household_id": hid,
-                    "enumerator": done[hid],
-                    "quarter": key[0],
-                    "batch": key[1],
-                    "lat": row["lat"],
-                    "lon": row["lon"],
-                    "cell": [int(cell[0]), int(cell[1])],
-                    "draw": int(draw),
-                }
-            )
-            number += 1
+            add(hid, done[hid], RANDOM)
+
+    # Then more of the work somebody is worried about.
+    taken = {r["household_id"] for r in out} | {r["household_id"] for r in already}
+    for who in sorted(watched or ()):
+        theirs = sorted(h for done in done_by_batch.values() for h, name in done.items() if same_person(name, who))
+        open_ones = [h for h in theirs if h not in taken]
+        take = math.ceil(WATCHED_SHARE * len(theirs) - 1e-9) - (len(theirs) - len(open_ones))
+        for hid in sorted(rng.sample(open_ones, max(0, min(take, len(open_ones))))):
+            add(hid, who, WATCHED)
+
+    # And a few of the visits that found nobody.
+    absent = {}
+    for visit in missed or []:
+        row = by_id.get(visit["household_id"])
+        if row and (batches is None or (int(row["quarter"]), int(row["batch"])) in batches):
+            absent[row["id"]] = visit.get("enumerator") or ""
+    before = sum(1 for r in already if r.get("why") == MISSED)
+    open_ones = sorted(h for h in absent if h not in taken)
+    take = math.ceil(missed_share * len(absent) - 1e-9) - before
+    for hid in sorted(rng.sample(open_ones, max(0, min(take, len(open_ones))))):
+        add(hid, absent[hid], MISSED)
     for old in redo or []:
         cell = free_cell(old["lat"], old["lon"], occupied)
         occupied.add(cell)
@@ -490,6 +551,7 @@ def draw_backchecks(
                 "id": f"{prefix}-{number:0{width}d}",
                 "cell": [int(cell[0]), int(cell[1])],
                 "draw": int(draw),
+                "why": old.get("why", RANDOM),
                 "replaces": old["id"],
             }
         )
@@ -640,8 +702,20 @@ def live_backcheck_rows(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["id"] not in replaced]
 
 
-def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backcheck_visits: list[dict]) -> dict:
-    """Back-check agreement per original enumerator, per stable question and overall.
+def checked_visit(row: dict, first_by_id: dict, latest_by_id: dict) -> dict | None:
+    """The interview a back-check ``row`` re-asks: the redone one when it was drawn under the name of
+    whoever redid it, else the first."""
+    again = latest_by_id.get(row["household_id"])
+    if again and again.get("redone") and same_person(again.get("enumerator"), row.get("enumerator")):
+        return again
+    return first_by_id.get(row["household_id"])
+
+
+def backcheck_agreement(
+    backcheck_rows: list[dict], survey_by_id: dict, backcheck_visits: list[dict], latest_by_id: dict | None = None
+) -> dict:
+    """Back-check agreement per original enumerator, per stable question and overall. ``survey_by_id`` are
+    the first interviews, ``latest_by_id`` the ones the results stand on when some were redone.
 
     A question is compared when both the survey and the back check answered it (not "don't know")
     and it applied in both. A household counts as re-visited when the back-check team reached it."""
@@ -654,6 +728,8 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
                 "enumerator": enumerator,
                 "drawn": 0,
                 "revisited": 0,
+                "confirm": {"asked": 0, "yes": 0, "no": 0},
+                "missed": {"asked": 0, "nobody_came": 0},
                 "questions": {q: {"n": 0, "agree": 0} for q, _ in STABLE_QUESTIONS},
             }
         return stats[enumerator]
@@ -670,15 +746,33 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
         bc = visit.get("answers") or {}
         if bc.get("reached") != survey.YES:
             continue
+        came = bc.get(INTERVIEWED)
+        if row.get("why") == MISSED:
+            # Nobody was interviewed here: the one question is whether anybody came at all.
+            if came in (survey.YES, survey.NO):
+                e["missed"]["asked"] += 1
+                e["missed"]["nobody_came"] += int(came == survey.NO)
+            continue
         e["revisited"] += 1
-        original = (survey_by_id.get(row["household_id"]) or {}).get("answers") or {}
+        if came in (survey.YES, survey.NO):
+            e["confirm"]["asked"] += 1
+            e["confirm"][came] += 1
+        original = (checked_visit(row, survey_by_id, latest_by_id or {}) or {}).get("answers") or {}
         for q, _ in STABLE_QUESTIONS:
             if _answered(original, q) and _answered(bc, q):
                 e["questions"][q]["n"] += 1
                 e["questions"][q]["agree"] += int(original[q] == bc[q])
     enumerators = []
+
+    def tally(e, ids):
+        n = sum(e["questions"][q]["n"] for q in ids)
+        agree = sum(e["questions"][q]["agree"] for q in ids)
+        return {"n": n, "agree": agree, "share": agree / n if n else None}
+
+    outcomes = [q for q, _ in STABLE_QUESTIONS if q not in FACT_QUESTIONS]
     for name in sorted(stats):
         e = stats[name]
+        refuted = e["confirm"]["no"] + e["missed"]["nobody_came"]
         n = sum(v["n"] for v in e["questions"].values())
         agree = sum(v["agree"] for v in e["questions"].values())
         questions = [
@@ -700,12 +794,35 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
                 "revisited": e["revisited"],
                 "questions": questions,
                 "overall": {"n": n, "agree": agree, "share": share},
-                "flag": disagreement is not None and disagreement > BACKCHECK_FLAG_DISAGREEMENT,
-                "next_step": backcheck_next_step(disagreement, n),
+                "facts": tally(e, FACT_QUESTIONS),
+                "outcomes": tally(e, outcomes),
+                "confirm": e["confirm"],
+                "missed": e["missed"],
+                "refuted": refuted,
+                "flag": bool(refuted) or (disagreement is not None and disagreement > BACKCHECK_FLAG_DISAGREEMENT),
+                "next_step": backcheck_next_step(disagreement, n, refuted),
+            }
+        )
+    # A question the people NOT under suspicion also miss is a question to look at again.
+    steady = [stats[e["enumerator"]] for e in enumerators if not e["refuted"]]
+    questions = []
+    for q, label in STABLE_QUESTIONS:
+        n = sum(e["questions"][q]["n"] for e in steady)
+        agree = sum(e["questions"][q]["agree"] for e in steady)
+        questions.append(
+            {
+                "question": q,
+                "label": label,
+                "kind": "fact" if q in FACT_QUESTIONS else "outcome",
+                "n": n,
+                "agree": agree,
+                "ask_again": n >= BACKCHECK_FEW_ANSWERS and 1 - agree / n > BACKCHECK_FLAG_DISAGREEMENT,
             }
         )
     return {
         "enumerators": enumerators,
+        "questions": questions,
+        "why": {k: sum(1 for r in backcheck_rows if r.get("why", RANDOM) == k) for k in (RANDOM, WATCHED, MISSED)},
         "drawn": len(backcheck_rows),
         "revisited": sum(e["revisited"] for e in enumerators),
         "flag_disagreement_over": BACKCHECK_FLAG_DISAGREEMENT,
@@ -721,13 +838,15 @@ def monitor(
     backcheck_visits: list[dict] | None = None,
     *,
     window: int = 3,
+    first_visits: list[dict] | None = None,
 ) -> dict:
     """The continuous-monitoring view of a recurring study.
 
     ``batches`` are the plan's batch records (``number``, ``quarter``, ``batch``, ``issued_at``);
     only issued ones count. Returns the rolling-quarter estimates (``survey.monitor`` over the last
     ``window`` issued batches, design-weighted with each household's quarter weight), one LQAS row
-    per month and list group, and back-check agreement by enumerator."""
+    per month and list group, and back-check agreement by enumerator. ``first_visits`` are the interviews
+    as first recorded, which is what a back check is held against, when some were redone since."""
     issued = sorted((b for b in batches if b.get("issued_at")), key=lambda b: int(b["number"]))
     by_id = {r["id"]: r for r in key_rows}
     latest = latest_visits(survey_visits)
@@ -761,7 +880,9 @@ def monitor(
                 "lqas": flags,
             }
         )
-    backchecks = backcheck_agreement(backcheck_rows or [], latest, backcheck_visits or [])
+    backchecks = backcheck_agreement(
+        backcheck_rows or [], latest_visits(first_visits) if first_visits else latest, backcheck_visits or [], latest
+    )
     return {
         "rolling": {
             "batches": [int(b["number"]) for b in rolling_batches],
@@ -846,11 +967,7 @@ def simulate_backcheck_visits(
     return out
 
 
-# --- simulated fieldwork that follows a work plan ------------------------------------------------
-
-#: Where the simulated field day starts (07:30 in Nigeria, UTC+1) and the walking speed it uses.
-SIM_DAY_START_UTC = (6, 30)
-SIM_SPEED_KMH = 4.0
+# --- field days ----------------------------------------------------------------------------------
 
 
 def _field_date(issued_at, day: int):
@@ -865,115 +982,3 @@ def _field_date(issued_at, day: int):
         if d.weekday() != 6:
             left -= 1
     return d
-
-
-def simulate_planned_visits(
-    key_rows: list[dict], batches: list[dict], assignments: dict, *, seed: int, completion: float = 0.95
-) -> list[dict]:
-    """A simulated team's visits that follow each issued batch's work plan.
-
-    Each enumerator walks their day's households in plan order from 07:30, at 4 km/h, taking an
-    interview of about 28 minutes (plus 10 to find and consent). About one planned visit in twelve
-    slips to the next field day. ``SIM_CARELESS`` rushes: interviews of about 12 minutes, and on
-    some days many points recorded from one spot. Returns visits with ``started_at`` (form opened)
-    and ``visited_at`` (form finished). Same inputs, same visits."""
-    from connect_labs.microplans.followup import workplan
-
-    rng = random.Random(seed)
-    by_id = {r["id"]: r for r in key_rows}
-    out = []
-    for b in sorted(batches, key=lambda b: int(b["number"])):
-        plan = (assignments.get(str(int(b["number"]))) or {}).get("plan")
-        if not b.get("issued_at") or not plan:
-            continue
-        slipped: dict[tuple, list] = defaultdict(list)
-        days = sorted(plan["days"], key=lambda d: (d["enumerator"], d["day"]))
-        last_day = defaultdict(int)
-        for d in days:
-            last_day[d["enumerator"]] = max(last_day[d["enumerator"]], int(d["day"]))
-        for d in days + [{"enumerator": e, "day": n + 1, "households": []} for e, n in sorted(last_day.items())]:
-            name, day = d["enumerator"], int(d["day"])
-            todays = slipped.pop((name, day), []) + list(d["households"])
-            if not todays:
-                continue
-            careless = name == SIM_CARELESS
-            date = _field_date(b["issued_at"], day)
-            clock = date.replace(hour=SIM_DAY_START_UTC[0], minute=SIM_DAY_START_UTC[1]) + timedelta(
-                minutes=rng.randrange(0, 40)
-            )
-            prev = None
-            anchor = None
-            sit = careless and rng.random() < 0.6
-            for hid in todays:
-                row = by_id.get(hid)
-                if row is None:
-                    continue
-                if d["households"] and hid in d["households"] and rng.random() < 0.08 and day < 30:
-                    slipped[(name, day + 1)].append(hid)
-                    continue
-                if rng.random() >= completion:
-                    continue
-                here = (float(row["lat"]), float(row["lon"]))
-                if prev is not None:
-                    clock += timedelta(minutes=60.0 * workplan.haversine_km(prev, here) / SIM_SPEED_KMH)
-                prev = here
-                clock += timedelta(minutes=rng.randrange(5, 15))  # find the household and consent
-                answers = survey.simulate_answers(row["group"], rng)
-                if answers.get("reached") != survey.YES:
-                    minutes = rng.uniform(2, 6)
-                elif careless:
-                    minutes = max(5.0, rng.gauss(12, 3))
-                else:
-                    minutes = min(50.0, max(15.0, rng.gauss(28, 6)))
-                started = clock
-                clock = clock + timedelta(minutes=minutes)
-                if sit and anchor is not None:
-                    lat, lon = survey._jitter(anchor[0], anchor[1], rng, metres=15.0)
-                else:
-                    lat, lon = survey._jitter(here[0], here[1], rng)
-                    if anchor is None:
-                        anchor = (lat, lon)
-                out.append(
-                    {
-                        "household_id": hid,
-                        "enumerator": name,
-                        "lat": lat,
-                        "lon": lon,
-                        "started_at": started.isoformat(),
-                        "visited_at": clock.isoformat(),
-                        "answers": answers,
-                    }
-                )
-    return out
-
-
-def simulate_planned_backchecks(
-    backcheck_rows: list[dict], survey_by_id: dict, backcheck_assignments: dict, *, seed: int
-) -> list[dict]:
-    """``simulate_backcheck_visits`` for back checks with a work plan: each is visited by its assigned
-    back-checker on its planned day after the draw. Rows with no plan fall back to the unplanned
-    simulator (visited one to three days after the draw)."""
-    plans = {}
-    for entry in backcheck_assignments.values():
-        for a in (entry.get("plan") or {}).get("assignments") or []:
-            plans[a["household_id"]] = a
-    planned = [r for r in backcheck_rows if r["id"] in plans]
-    rest = [r for r in backcheck_rows if r["id"] not in plans]
-    from django.utils.dateparse import parse_datetime
-
-    fallback = datetime.now(timezone.utc) - timedelta(days=3)
-    visits = simulate_backcheck_visits(rest, survey_by_id, seed=seed, start=fallback, after_draw=True) if rest else []
-    base = simulate_backcheck_visits(planned, survey_by_id, seed=seed + 1, start=fallback, after_draw=True)
-    rng = random.Random(seed + 2)
-    by_id = {r["id"]: r for r in planned}
-    for v in base:
-        a = plans[v["household_id"]]
-        drawn = parse_datetime(str(by_id[v["household_id"]].get("drawn_at") or v["visited_at"]))
-        date = _field_date(drawn, int(a["day"]))
-        start = date.replace(hour=SIM_DAY_START_UTC[0] + 1) + timedelta(
-            minutes=30 * int(a["order"]) + rng.randrange(20)
-        )
-        v["enumerator"] = a["enumerator"]
-        v["started_at"] = start.isoformat()
-        v["visited_at"] = (start + timedelta(minutes=rng.uniform(8, 14))).isoformat()
-    return sorted(visits + base, key=lambda v: v["visited_at"])

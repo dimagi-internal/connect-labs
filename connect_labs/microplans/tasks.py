@@ -1012,8 +1012,9 @@ def _generate_followup_quarter(
         "frame_stats": drawn["frame_stats"],
         "generated_at": now,
     }
-    if block.get("connect"):
-        record["connect"] = block["connect"]
+    for kept in ("connect", "redo_key"):  # redo_key: interviews opened to be done again (followup/team.py)
+        if block.get(kept):
+            record[kept] = block[kept]
     if frame_config_payload or block.get("frame_config"):
         record["frame_config"] = dict(frame_config_payload or block.get("frame_config"))
     say("Saving the households…")

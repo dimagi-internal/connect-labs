@@ -237,11 +237,18 @@ def fieldwork(
     cadence: str = "month",
     groups_labels: dict | None = None,
     full_plan: dict | None = None,
+    doubtful: set | None = None,
+    redone: set | None = None,
+    people: dict | None = None,
 ) -> dict:
     """Everything the monitor's daily and weekly views draw, from the study's rows.
 
     With a confirmed ``full_plan`` the targets, the map and the walks cover every planned batch, the
-    ones not yet unlocked too: progress is read against one plan from the first day."""
+    ones not yet unlocked too: progress is read against one plan from the first day.
+
+    ``survey_visits`` are the interviews as first made, so each person's row stays about their own work.
+    ``doubtful`` and ``redone`` (household ids) mark on the map the ones to redo and the ones redone
+    since; ``people`` is who is being watched or was taken off (``team.status``)."""
     from connect_labs.microplans.followup.recurring import latest_visits
 
     by_id = {r["id"]: r for r in key_rows}
@@ -411,6 +418,8 @@ def fieldwork(
                 "dont_know_share": _share(sum(x for x, _ in dk), sum(y for _, y in dk)),
                 "nonresponse_share": _share(len(items) - len(done), len(items)),
                 "hours": {str(h): n for h, n in sorted(hours.items())},
+                "status": ((people or {}).get(name) or {}).get("status"),
+                "backcheck_refuted": bc.get("refuted") or 0,
                 "backcheck_n": (bc.get("overall") or {}).get("n") or 0,
                 "backcheck_disagreement": (1 - bc_share) if bc_share is not None else None,
                 "flags": [],
@@ -438,6 +447,9 @@ def fieldwork(
             e["flags"].append(f"over a fifth of interviews under {int(SHORT_FLOOR_MIN)} minutes")
         if e["gps_away_share"] and e["gps_away_share"] > 0.2:
             e["flags"].append(f"over a fifth of points more than {int(GPS_AWAY_M)} m from the household")
+        if e["backcheck_refuted"]:
+            n = e["backcheck_refuted"]
+            e["flags"].append(f"{n} household{'s say' if n > 1 else ' says'} nobody came")
         if e["backcheck_disagreement"] is not None and e["backcheck_disagreement"] > BACKCHECK_RED_FLAG:
             few = e["backcheck_n"] < recurring.BACKCHECK_FEW_ANSWERS
             e["flags"].append("back checks disagree on over 10%" + (" (few answers so far)" if few else ""))
@@ -454,6 +466,10 @@ def fieldwork(
             status = "to_go" if r["id"] in assigned_ids else "locked"
         elif _outcome(v) != "completed":
             status = "not_reached"
+        elif r["id"] in (doubtful or ()):
+            status = "redo"
+        elif r["id"] in (redone or ()):
+            status = "redone"
         elif r["id"] in revisited:
             status = "back_checked"
         elif r["id"] in checked:
@@ -520,7 +536,10 @@ def fieldwork(
             "revisited": len(revisited),
             "reached": backcheck_agreement.get("revisited") or 0,
             "completed_interviews": sum(1 for v in visits if _outcome(v) == "completed"),
-            "share_drawn": _share(len(backcheck_rows), sum(1 for v in visits if _outcome(v) == "completed")),
+            "share_drawn": _share(
+                sum(1 for r in backcheck_rows if r.get("why", recurring.RANDOM) == recurring.RANDOM),
+                sum(1 for v in visits if _outcome(v) == "completed"),
+            ),
         },
         "totals": {
             "assigned": len(assigned_rows),

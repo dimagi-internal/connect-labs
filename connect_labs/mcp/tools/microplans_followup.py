@@ -350,7 +350,11 @@ def _followup_plan(user, program_id, plan_id):
         "batches have work plans (microplans_followup_assign) is walked AS PLANNED instead: each "
         "enumerator visits their day's households in route order from 07:30, about one in twelve slips a "
         "day, and each visit records when the interview started and ended; back checks with a plan are "
-        "visited by their assigned back-checker."
+        "visited by their assigned back-checker. Every household has one true story, so a back check or a "
+        "redone interview disagrees because of what happened in the field. `events` adds a rain day (`date`), "
+        "somebody ill (`enumerator`, `from`, `to`), a phone that syncs late (`from`, `to`, `synced`) and who "
+        "cuts corners (`enumerator`, optional `from`); without `events` sim-enumerator-4 does. Pass the same "
+        "`events` every time, adding later ones."
     ),
     input_schema={
         "type": "object",
@@ -362,6 +366,23 @@ def _followup_plan(user, program_id, plan_id):
             "seed": {"type": "integer", "default": 1},
             "start_date": {"type": ["string", "null"], "description": "First day of simulated fieldwork"},
             "until": {"type": ["string", "null"], "description": "Keep only visits made by then"},
+            "events": {
+                "type": ["array", "null"],
+                "description": "Ordinary troubles of fieldwork, for a study walked as planned",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"type": "string", "enum": ["rain", "sick", "late_sync", "corner_cutter"]},
+                        "enumerator": {"type": "string"},
+                        "date": {"type": "string", "description": "rain: the day nobody works"},
+                        "from": {"type": "string"},
+                        "to": {"type": "string"},
+                        "synced": {"type": "string", "description": "late_sync: when the phone's visits arrive"},
+                    },
+                    "required": ["type"],
+                    "additionalProperties": False,
+                },
+            },
         },
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
@@ -369,13 +390,13 @@ def _followup_plan(user, program_id, plan_id):
     is_write=True,
 )
 def microplans_followup_simulate_visits(
-    user, *, program_id, plan_id, completion=0.92, days=12, seed=1, start_date=None, until=None
+    user, *, program_id, plan_id, completion=0.92, days=12, seed=1, start_date=None, until=None, events=None
 ):
     from datetime import datetime, timedelta, timezone
 
     from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
     from connect_labs.microplans.followup import recurring as rec
-    from connect_labs.microplans.followup import service, survey
+    from connect_labs.microplans.followup import service, simulate, survey, team
     from connect_labs.microplans.models import FollowupVisit
 
     # A labs-only programme: one whose synthetic opportunity is filed under it (10243 under
@@ -420,9 +441,22 @@ def microplans_followup_simulate_visits(
     planned = recurring and bool(service.assignments(block))
     if planned:
         # Batches with a work plan are walked as planned, day by day; any without one are not visited.
-        visits = rec.simulate_planned_visits(
-            rows, service.batches(block), service.assignments(block), seed=int(seed), completion=float(completion)
-        )
+        try:
+            visits = simulate.survey_visits(
+                rows,
+                service.batches(block),
+                service.assignments(block),
+                seed=int(seed),
+                completion=float(completion),
+                events=events,
+                redo_rows=team.redo_rows(block),
+                redo_plan=team.redo_entry(block),
+                stopped=team.off(block),
+            )
+        except (ValueError, KeyError) as e:
+            raise MCPToolError("INVALID_SCHEMA", f"events: {e}")
+        made = visits
+        visits = simulate.arrived(visits, cutoff)
     elif recurring:
         visits = rec.simulate_survey_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
     else:
@@ -435,9 +469,17 @@ def microplans_followup_simulate_visits(
     backchecks = None
     if recurring and service.backcheck_rows(block):
         by_id = rec.latest_visits(visits)
-        if service.backcheck_assignments(block):
-            bc_visits = rec.simulate_planned_backchecks(
-                service.backcheck_rows(block), by_id, service.backcheck_assignments(block), seed=int(seed) + 1
+        if planned:
+            bc_visits = simulate.arrived(
+                simulate.backcheck_visits(
+                    service.backcheck_rows(block),
+                    rec.latest_visits(made),
+                    rows,
+                    service.backcheck_assignments(block),
+                    seed=int(seed),
+                    events=events,
+                ),
+                cutoff,
             )
         else:
             bc_visits = rec.simulate_backcheck_visits(
@@ -928,6 +970,13 @@ def microplans_followup_set_connect(
         "assign_in_connect is true; refused when one could only go to its original enumerator), "
         "check_backcheck_assignment (read from Connect who the organisation assigned each back check to; run "
         "takes back the ones that went to the enumerator who did the interview), "
+        "watch_enumerator (`enumerator`: later draws back-check half of all their interviews; they go on "
+        "working), take_off_enumerator (`enumerator` stops: every household planned for them that nobody has "
+        "visited, on their phone or still locked, is dealt to `enumerators` (default: the rest of the team; "
+        "somebody new may be named) on their next days with room under the daily cap, and reassigned in "
+        "Connect), redo_interviews (`enumerator`'s interviews that no back check has confirmed go out again as "
+        "new work areas, `HH-0001R`, to `enumerators`; the first interview is kept, the new one replaces it in "
+        "the results, and one that cannot be redone is left out of them), "
         "close_fieldwork (no more batches; the dataset is final; households nobody visited are "
         "unassigned in Connect, which takes them off the enumerators' phones). "
         "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
@@ -964,8 +1013,19 @@ def microplans_followup_set_connect(
                     "draw_backchecks",
                     "assign_backchecks",
                     "check_backcheck_assignment",
+                    "watch_enumerator",
+                    "take_off_enumerator",
+                    "redo_interviews",
                     "close_fieldwork",
                 ],
+            },
+            "enumerator": {
+                "type": ["string", "null"],
+                "description": "watch_enumerator / take_off_enumerator / redo_interviews: whose work it is about.",
+            },
+            "note": {
+                "type": ["string", "null"],
+                "description": "Why, for the same three: kept on the study and shown on the monitor.",
             },
             "start": {
                 "type": ["string", "null"],
@@ -985,6 +1045,11 @@ def microplans_followup_set_connect(
                 "type": ["number", "null"],
                 "description": "draw_backchecks: the part of the interviews to back-check (0.2 is 20%); kept "
                 "for later draws.",
+            },
+            "missed_share": {
+                "type": ["number", "null"],
+                "description": "draw_backchecks: also this part of the visits that found nobody home, to ask "
+                "whether anybody came; kept for later draws.",
             },
             "assign_in_connect": {
                 "type": "boolean",
@@ -1027,6 +1092,9 @@ def microplans_followup_action(
     assign_in_connect=False,
     access_ids=None,
     start=None,
+    enumerator=None,
+    note=None,
+    missed_share=None,
     run=False,
     at=None,
 ):
@@ -1042,10 +1110,13 @@ def microplans_followup_action(
         "assign_in_connect": bool(assign_in_connect),
         "access_ids": access_ids,
         "start": start,
+        "enumerator": enumerator,
+        "note": note,
+        "missed_share": missed_share,
     }
-    # A draw samples the interviews completed SO FAR, not the kept copy of the visits
+    # A draw and the steps about one person go by the visits made SO FAR, not the kept copy of them
     # (a forced read is at most five minutes old).
-    loader = _visits_loader(user, program_id, refresh=action == "draw_backchecks")
+    loader = _visits_loader(user, program_id, refresh=action in actions.READS_NOW)
     when = _simulated_at(program_id, at)
     connect = actions.ConnectAccess(token=lambda: require_connect_token(user))
     try:
