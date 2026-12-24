@@ -40,15 +40,15 @@ import json
 import logging
 import re
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
+from connect_labs.commcare_screens import builds
 from connect_labs.workspace_core import direct as direct_core
 
 from . import cache as lcache
@@ -59,7 +59,6 @@ from .errors import (
     ENGINE_ERROR,
     ENGINE_NOT_CONFIGURED,
     ENGINE_STARTING,
-    NO_RELEASED_BUILD,
     ConnectWebError,
     FormplayerError,
     FormSessionExpired,
@@ -67,6 +66,7 @@ from .errors import (
     InvalidInput,
     NotConfigured,
     WorkerUnavailable,
+    hq_errors,
 )
 
 logger = logging.getLogger(__name__)
@@ -106,9 +106,6 @@ SYNC_EVERY_SECONDS = 10 * 60
 
 #: Formplayer's own limit (``services/MediaValidator.kt`` MAX_BYTES_PER_ATTACHMENT).
 FORMPLAYER_MEDIA_MAX_BYTES = 4 * 1048576 - 1024
-
-#: A media profile is a few KB; refuse anything absurd before parsing it.
-MAX_PROFILE_BYTES = 512 * 1024
 
 #: Keys of Formplayer responses that are heavy and unused by the player.
 DROPPED_RESPONSE_KEYS = ("instanceXml",)
@@ -186,73 +183,18 @@ def encode(payload: dict) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def parse_build_id(profile: bytes) -> str | None:
-    """The build id from a media profile's ``PostURL`` property, or None.
-
-    ``<property key="PostURL" value="https://<hq>/a/<domain>/receiver/secure/<build_id>/" .../>``.
-    Namespaces are ignored; a document with a DTD is refused (no entity expansion); if the XML
-    does not parse, a plain attribute match is tried.
-    """
-    if not profile or len(profile) > MAX_PROFILE_BYTES:
-        return None
-    head = profile[:4096].upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in profile.upper():
-        return None
-    post_url = None
-    try:
-        root = ET.fromstring(profile)
-    except ET.ParseError:
-        match = re.search(rb"""key\s*=\s*["']PostURL["'][^>]*?value\s*=\s*["']([^"']+)["']""", profile)
-        if not match:
-            match = re.search(rb"""value\s*=\s*["']([^"']+)["'][^>]*?key\s*=\s*["']PostURL["']""", profile)
-        post_url = match.group(1).decode("utf-8", "replace") if match else None
-    else:
-        for element in root.iter():
-            tag = element.tag.rsplit("}", 1)[-1] if isinstance(element.tag, str) else ""
-            if tag == "property" and element.get("key") == "PostURL":
-                post_url = element.get("value")
-                break
-    if not post_url:
-        return None
-    match = re.search(r"/receiver/(?:secure/)?([A-Za-z0-9]{8,64})/?(?:[?#].*)?$", post_url.strip())
-    return match.group(1) if match else None
-
-
 def resolve_build_id(hq_base: str, domain: str, cc_app_id: str, *, warm: bool = True) -> str:
-    """The released build id for Connect's `cc_app_id`, cached per (HQ, domain, app) for a few minutes.
-
-    "No released build" is cached too, for 30 seconds (`cache.NO_BUILD_TTL`), so a player retrying
-    against an unreleased app doesn't hammer HQ.
-
-    ``GET <hq>/a/<domain>/apps/download/<cc_app_id>/media_profile.ccpr?latest=true`` — no auth;
-    `hq_base` has already been checked against ``CONNECT_WEB_HQ_HOSTS``. A build id read from HQ
-    queues Formplayer's install of it (`schedule_warm`) unless `warm` is False.
+    """The released build id for Connect's `cc_app_id` (`commcare_screens.builds`, which remembers it for a few
+    minutes). `hq_base` has already been checked against ``CONNECT_WEB_HQ_HOSTS``. A build id read from HQ queues
+    Formplayer's install of it (`schedule_warm`) unless `warm` is False.
     """
-    host = urlsplit(hq_base).netloc
-    cached = lcache.get_build(host, domain, cc_app_id)
-    if cached == lcache.NO_BUILD:
-        raise HQError("CommCare HQ has no released build of this app", error_code=NO_RELEASED_BUILD)
-    if cached:
-        return cached
-    app_path = f"/a/{quote(domain, safe='')}/apps/download/{quote(cc_app_id, safe='')}/media_profile.ccpr"
-    url = f"{hq_base.rstrip('/')}{app_path}"
-    try:
-        response = http.request("GET", url, HQError, log_name="hq.media_profile", params={"latest": "true"})
-    except HQError as exc:
-        if exc.status is not None and (exc.status == 404 or 300 <= exc.status < 400):
-            lcache.set_no_build(host, domain, cc_app_id)
-            raise HQError(
-                "CommCare HQ has no released build of this app", status=exc.status, error_code=NO_RELEASED_BUILD
-            ) from None
-        raise
-    build_id = parse_build_id(response.content)
-    if not build_id:
-        lcache.set_no_build(host, domain, cc_app_id)
-        raise HQError("The app's profile names no build (PostURL)", error_code=NO_RELEASED_BUILD)
-    lcache.set_build(host, domain, cc_app_id, build_id)
-    if warm:
-        schedule_warm(hq_base, domain, build_id)
-    return build_id
+
+    def queue(build_id: str) -> None:
+        if warm:
+            schedule_warm(hq_base, domain, build_id)
+
+    with hq_errors():
+        return builds.released(hq_base, domain, cc_app_id, on_read=queue)
 
 
 # ---------------------------------------------------------------------------
@@ -405,7 +347,7 @@ def forget_target(session, opportunity_id: str, app_kind: str, target: AppTarget
     next request re-resolves which build to run."""
     lcache.forget(session, lcache.target_name(opportunity_id, app_kind))
     if target is not None:
-        lcache.forget_build(urlsplit(target.hq_base).netloc, target.domain, target.cc_app_id)
+        builds.forget(target.hq_base, target.domain, target.cc_app_id)
 
 
 # ---------------------------------------------------------------------------

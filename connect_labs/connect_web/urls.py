@@ -1,16 +1,18 @@
 from django.db import transaction
 from django.urls import path
 
+from connect_labs.commcare_screens.operations import OPERATIONS
+
 from . import api, inbox, present, views
 
 app_name = "connect_web"
 
 
-def _view(view_class):
+def _view(view_class, **options):
     # Labs runs with ATOMIC_REQUESTS. A sign-in must keep what it learned (a rotated PersonalID
     # password, a pause after a rejected backup code) even when the request then fails, so these
     # views manage their own transactions (service.ensure_signed_in).
-    return transaction.non_atomic_requests(view_class.as_view())
+    return transaction.non_atomic_requests(view_class.as_view(**options))
 
 
 def _page(view_class):
@@ -77,17 +79,15 @@ urlpatterns = [
             ("sync", api.SyncView, "sync"),
             # Aiki's "Start visit": a Connect family's CommCare case (family_cases.py).
             ("family-case", api.FamilyCaseView, "family_case"),
-            # The direct path (direct.py): no Formplayer; the app's XForm compiled to a contract.
-            ("direct/project", api.DirectProjectView, "direct_project"),
-            ("direct/forms", api.DirectFormsView, "direct_forms"),
-            ("direct/contract", api.DirectContractView, "direct_contract"),
-            ("direct/cases", api.DirectCasesView, "direct_cases"),
-            ("direct/case", api.DirectCaseView, "direct_case"),
-            ("direct/search", api.DirectSearchView, "direct_search"),
-            ("direct/query", api.DirectQueryView, "direct_query"),
-            ("direct/form-search", api.DirectFormSearchView, "direct_form_search"),
-            ("direct/check", api.DirectCheckView, "direct_check"),
-            ("direct/submit", api.DirectSubmitView, "direct_submit"),
         )
+    ],
+    # Custom screens (commcare_screens/): no Formplayer.
+    *[
+        path(
+            f"api/opportunities/<str:opportunity_id>/<str:app_kind>/direct/{name}/",
+            _view(api.DirectView, operation=name),
+            name=f"api_direct_{name.replace('-', '_')}",
+        )
+        for name in OPERATIONS
     ],
 ]

@@ -29,7 +29,7 @@ from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from connect_labs.workspace_core.errors import NOT_DECLARED
+from connect_labs.commcare_screens import operations
 
 from . import (
     aiki_strings,
@@ -65,8 +65,6 @@ logger = logging.getLogger(__name__)
 
 #: A JSON request body larger than this is refused before parsing (a form's answers are small).
 MAX_JSON_BODY = 2 * 1024 * 1024
-#: A form saved with its photos, as base64 (the page sandbox passes on 4 MB).
-MAX_SUBMIT_BODY = 6 * 1024 * 1024
 #: Room for a multipart upload's other parts and boundaries, on top of the photo itself.
 MULTIPART_OVERHEAD = 64 * 1024
 #: Request header naming an agent's handled checkout (`connect_web_checkout`'s `checkout`). Without
@@ -482,155 +480,31 @@ class FamilyCaseView(_EngineView):
         return JsonResponse({"case_id": case_id})
 
 
-class _DirectView(_EngineView):
-    """The direct submission path (`direct.py`): no Formplayer. Same scoping, CSRF, body limit and
-    errors as the engine routes; the deliver app only (Connect's deliveries are deliver forms).
+class DirectView(_JSONView):
+    """One operation of `commcare_screens.operations`, for the worker's claimed opportunity: no Formplayer, and the
+    deliver app only (Connect's deliveries are deliver forms).
 
     A request a sandboxed screen makes is held to what the screen's own code names
-    (`screen_requests.screen_of`): ``self.screen``, None for labs' own pages.
+    (`screen_requests.screen_of`); labs' own pages and tools aren't.
     """
+
+    http_method_names = ["post"]
+    #: Which of `operations.OPERATIONS` this address runs.
+    operation = ""
+
+    def refuse_early(self, request):
+        return operations.too_large(request, self.operation)
 
     def post(self, request, opportunity_id, app_kind):
         if app_kind != "deliver":
             return error_response("NOT_FOUND", "Direct submission is for the deliver app.", 404)
-        self.screen = screen_requests.screen_of(request)
-        return JsonResponse(self.handle(self._body(request), opportunity_id))
-
-    def handle(self, data: dict, opportunity_id: str) -> dict:
-        raise NotImplementedError
-
-
-class _ScreenView(_DirectView):
-    """A route that only means something for a screen."""
-
-    def handle(self, data, opportunity_id):
-        if self.screen is None:
-            raise InvalidInput("This is for a screen, which names what it uses.", error_code=NOT_DECLARED)
-        return self.handle_screen(data, opportunity_id)
-
-    def handle_screen(self, data: dict, opportunity_id: str) -> dict:
-        raise NotImplementedError
-
-
-class DirectProjectView(_ScreenView):
-    """``{}`` → ``{ready, forms, reads, queries}``: whether the worker's project has what the screen
-    needs, each thing with ``{ok, problem}``."""
-
-    def handle_screen(self, data, opportunity_id):
-        return direct.project(self.worker_session, opportunity_id, self.screen)
-
-
-class DirectFormsView(_DirectView):
-    """``{}`` → ``{"forms": [{xmlns, name, case_type, direct, unsupported, contract}]}``: every form in
-    the worker's build and whether labs can submit it without Formplayer."""
-
-    def handle(self, data, opportunity_id):
-        return {"forms": direct.forms(self.worker_session, opportunity_id, screen=self.screen)}
-
-
-class DirectContractView(_DirectView):
-    """``{form: xmlns, language?}`` → the form's submission contract (questions, choices, case operations,
-    deliver units), compiled from the released XForm. A UI binds to it."""
-
-    def handle(self, data, opportunity_id):
-        return direct.describe(
-            self.worker_session, opportunity_id, data.get("form"), language=data.get("language"), screen=self.screen
-        )
-
-
-class DirectCasesView(_DirectView):
-    """``{case_types?: [..]}`` → ``{"cases": [{case_id, case_type, case_name, properties, index}]}``
-    from the worker's HQ restore (no Formplayer)."""
-
-    def handle(self, data, opportunity_id):
-        return direct.cases(self.worker_session, opportunity_id, data.get("case_types"), screen=self.screen)
-
-
-class DirectCaseView(_DirectView):
-    """``{case_id}`` → ``{case, parents, children}`` from the worker's restore."""
-
-    def handle(self, data, opportunity_id):
-        return direct.case_with_family(self.worker_session, opportunity_id, data.get("case_id"), screen=self.screen)
-
-
-class DirectSearchView(_DirectView):
-    """``{case_type, filters?: {property: text | [text] | {from, to}}}`` → ``{"cases": [...], "more": bool}``
-    from HQ's remote search, for a caseload too large to download. ``more``: HQ had more than it sent, so
-    this is not the whole list. A project without case search is refused (``SEARCH_NOT_AVAILABLE``)."""
-
-    def handle(self, data, opportunity_id):
-        return direct.search(
-            self.worker_session, opportunity_id, data.get("case_type"), data.get("filters"), screen=self.screen
-        )
-
-
-class DirectQueryView(_ScreenView):
-    """``{query: name, values?: {parameter: text | [text] | {from, to}}}`` → ``{"rows": [...], "more": bool}``
-    from one of the saved queries the screen names. Labs fills in whose cases they are."""
-
-    def handle_screen(self, data, opportunity_id):
-        return direct.run_query(
-            self.worker_session, opportunity_id, self.screen, data.get("query"), data.get("values")
-        )
-
-
-class DirectFormSearchView(_DirectView):
-    """``{form: xmlns, step, session: {step: what was typed or chosen}}`` → ``{cases, related}``: one of
-    the searches the form's own design opens it from."""
-
-    def handle(self, data, opportunity_id):
-        return direct.form_search(
-            self.worker_session,
-            opportunity_id,
-            data.get("form"),
-            data.get("session"),
-            data.get("step"),
-            tz_offset_minutes=data.get("tz_offset_minutes"),
-            language=data.get("language"),
-            screen=self.screen,
-        )
-
-
-def _given(data: dict) -> dict:
-    """What a form is opened with, as a check and a save both take it."""
-    names = ("case_id", "session", "meta_location", "tz_offset_minutes", "language", "window_width")
-    return {**{name: data.get(name) for name in names}, "contract_id": data.get("contract")}
-
-
-class DirectCheckView(_DirectView):
-    """What `DirectSubmitView` takes, without files → ``{questions, choices, errors, message}``: which
-    questions are asked now, what each holds, and what a save would refuse. Saves nothing."""
-
-    def handle(self, data, opportunity_id):
-        return direct.check(
-            self.worker_session,
-            opportunity_id,
-            data.get("form"),
-            data.get("answers"),
-            screen=self.screen,
-            **_given(data),
-        )
-
-
-class DirectSubmitView(_DirectView):
-    """``{form: xmlns, answers: {question id: value}, case_id?, session?, files?: {name: base64}, contract?,
-    meta_location?, tz_offset_minutes?, language?, window_width?}`` → ``{submitted, message, form_id,
-    case_transactions}`` or ``{submitted: false, errors: {question id: why}, message}``. Checked against
-    the form's contract, then POSTed to HQ's receiver as the worker. An answer names a file as
-    ``{"file": name}``."""
-
-    def _limit(self) -> int:
-        return MAX_SUBMIT_BODY
-
-    def handle(self, data, opportunity_id):
-        return direct.submit(
-            self.worker_session,
-            opportunity_id,
-            data.get("form"),
-            data.get("answers"),
-            files=direct.read_files(data.get("files")),
-            screen=self.screen,
-            **_given(data),
+        screen = screen_requests.screen_of(request)
+        target = formplayer.target_for(self.worker_session, opportunity_id, app_kind)
+        return operations.respond(
+            request,
+            self.operation,
+            lambda: direct.caller(self.worker_session, target, screen),
+            on_saved=lambda: service.form_submitted(self.worker_session, target.opportunity_id, app_kind),
         )
 
 

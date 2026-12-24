@@ -14,6 +14,7 @@ import json
 import pytest
 from django.core.management import CommandError, call_command
 
+from connect_labs.commcare_screens import builds
 from connect_labs.connect_web import cache as lcache
 from connect_labs.connect_web import formplayer, service, tasks
 from connect_labs.connect_web.errors import FormplayerError
@@ -88,7 +89,7 @@ def test_a_newly_resolved_build_queues_one_warm(servers, warm_on, queued):
     # The build id is cached: nothing new. Expired from the build cache: still the same build,
     # already queued today, so no second warm.
     formplayer.resolve_build_id(fakes.HQ, "nets-learn", "learnapp123")
-    lcache.forget_build("www.commcarehq.org", "nets-learn", "learnapp123")
+    builds.forget(fakes.HQ, "nets-learn", "learnapp123")
     formplayer.resolve_build_id(fakes.HQ, "nets-learn", "learnapp123")
     assert len(queued) == 1
 
@@ -100,7 +101,7 @@ def test_a_newly_resolved_build_queues_one_warm(servers, warm_on, queued):
 def test_no_warm_when_switched_off_or_asked_not_to(servers, queued, settings):
     formplayer.resolve_build_id(fakes.HQ, "nets-learn", "learnapp123")  # conftest: off
     settings.CONNECT_WEB_WARM_APPS = True
-    lcache.forget_build("www.commcarehq.org", "nets-learn", "learnapp123")
+    builds.forget(fakes.HQ, "nets-learn", "learnapp123")
     formplayer.resolve_build_id(fakes.HQ, "nets-learn", "learnapp123", warm=False)
     assert queued == []
 

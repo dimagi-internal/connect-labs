@@ -5,7 +5,7 @@ deliver app's form *computes*; the player knows cases by their CommCare case id.
 same id (worker_day's docstring: on the Kangaroo Care app the registration's entity is
 ``<child_name><mothers_phone_number>`` and a visit's ``<child_name><mothers_phone_number>-<n>-<uuid>``,
 while the case ids are uuids). So labs reads the worker's **restore** (the cases their phone has,
-`work_areas.fetch_restore`, with the worker's own HQ token, server-side) and looks for the case the
+`direct.restore`, with the worker's own HQ token, server-side) and looks for the case the
 family key was computed from, most certain first:
 
 1. a case property (or the case's name) that *is* the key (an app that stores the entity id on
@@ -32,7 +32,7 @@ from __future__ import annotations
 import hashlib
 
 from . import cache as lcache
-from . import formplayer, service, work_areas
+from . import direct, formplayer, work_areas
 
 FAMILY_CASE_TTL = 10 * 60
 #: The longest family key / name accepted (Connect's entity ids are short).
@@ -103,8 +103,7 @@ def case_for_family(session, opportunity_id: str, key: str, name: str = "") -> s
     cache_name = _cache_name(target.opportunity_id, key, name)
     if hit := lcache.lookup(session, cache_name):
         return hit
-    token = service.hq_token(session, target.domain, target.hq_base)
-    cases = work_areas.parse_cases(work_areas.fetch_restore(target.hq_base, target.domain, token), case_type=None)
+    cases = work_areas.parse_cases(direct.restore(session, target), case_type=None)
     case_id = match_case(cases, key, name)
     if case_id:
         lcache.remember(session, cache_name, case_id, FAMILY_CASE_TTL)

@@ -64,7 +64,7 @@ def warm_apps(apps: list[tuple[str, str, str]], *, limit: int = MAX_BEAT_APPS) -
     Formplayer: the run stops there, the rest would say the same) or ``unreachable``.
     """
     from . import formplayer
-    from .errors import FormplayerError, HQError
+    from .errors import NO_RELEASED_BUILD, FormplayerError, HQError
 
     rows = []
     for hq_base, domain, cc_app_id in apps[:limit]:
@@ -73,7 +73,7 @@ def warm_apps(apps: list[tuple[str, str, str]], *, limit: int = MAX_BEAT_APPS) -
         try:
             build_id = formplayer.resolve_build_id(hq_base, domain, cc_app_id, warm=False)
         except HQError as exc:
-            row["status"] = "no_build" if exc.error_code == formplayer.NO_RELEASED_BUILD else "hq_error"
+            row["status"] = "no_build" if exc.error_code == NO_RELEASED_BUILD else "hq_error"
             continue
         row["build_id"] = build_id
         try:

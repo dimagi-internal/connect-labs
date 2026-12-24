@@ -2,6 +2,8 @@ import pytest
 from cryptography.fernet import Fernet
 from django.core.cache import cache
 
+from connect_labs.commcare_screens import builds
+from connect_labs.commcare_screens import http as hq_http
 from connect_labs.connect_web import http
 from connect_labs.connect_web.models import PoolWorker
 from connect_labs.users.models import User
@@ -37,8 +39,11 @@ def _connect_web_settings(settings):
 def servers(monkeypatch):
     """Every Connect Web HTTP call goes to the fakes; a test can never reach a real server."""
     fake = fakes.FakeServers()
-    monkeypatch.setattr(http, "HTTP_TRANSPORT", fake.transport())
+    transport = fake.transport()
+    monkeypatch.setattr(http, "HTTP_TRANSPORT", transport)
+    monkeypatch.setattr(hq_http, "TRANSPORT", transport)
     monkeypatch.setattr(http, "_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(builds, "PAUSE", 0)
     return fake
 
 

@@ -17,8 +17,6 @@ key                         TTL      dropped by
 ``learn:<opp>``             30 s     start_learning, claim, a submitted learn form
 ``deliv:<opp>``             30 s     claim, confirm_payments, a submitted deliver form
 ``target:<opp>:<kind>``     10 min   claim, an engine error, no released build
-``build:<host>:<domain>:…`` 5 min    an engine error (shared by every worker: no worker data)
-  … no released build       30 s     (negative entry, the only cached error)
 ``awaiting:<opp>``          5 min    set when a form is submitted: progress reads bypass the
                                      cache while it is set (Connect hears about the form late)
 ``msgsync-failed``          2 min    set when a background message sync fails (the poll reports it);
@@ -38,9 +36,8 @@ key                         TTL      dropped by
 ``player-warm[:<opp>:<k>]`` 5 min    set when a checkout (bare) or an opportunity page (that
                                      opportunity and app) queues the player warm
                                      (`service.schedule_player_warm`): at most once per window
-``caseload:<host>:<domain>`` 30 min  nothing: brought up to date with HQ on every read
-                                     (`workspace_core.caseload`). Large caseloads only, and only
-                                     as ciphertext (`direct.LabsSource._hold`)
+``screens:…``               30 min   what `commcare_screens.client` keeps of the worker's cases
+                                     and lookup tables, only as ciphertext
 =========================== ======== ===========================================================
 
 **Per request**, values are also memoised on the `WorkerSession` object a view loaded, so one
@@ -50,8 +47,7 @@ keeps the player and the progress poll from both fetching the list at once.
 **Never cached:** the result of a POST, Formplayer responses or form state, tokens (they stay in
 Postgres, encrypted — Redis is shared and unencrypted), anything decrypted (a message attachment is
 cached only as the ciphertext the channel key opens; a caseload only encrypted with labs' own key),
-and errors (except the 30-second "no
-released build"). **A cache failure is never an error:** every read falls back to a direct
+and errors. **A cache failure is never an error:** every read falls back to a direct
 fetch, every write is best-effort (labs' Redis client already swallows connection errors with
 ``IGNORE_EXCEPTIONS``; this module also catches anything else a backend raises).
 """
@@ -78,8 +74,6 @@ SYNC_FAILED_TTL = 120
 LEARN_TTL = 30
 DELIVERY_TTL = 30
 TARGET_TTL = 10 * 60
-BUILD_TTL = 5 * 60
-NO_BUILD_TTL = 30
 AWAITING_TTL = 5 * 60
 SYNCED_TTL = 24 * 3600
 WARM_TTL = 24 * 3600
@@ -430,33 +424,6 @@ def claim_player_warm(worker, scope: str = "") -> bool:
     `PLAYER_WARM_TTL`). A cache outage answers False, as for the card warm."""
     name = f"player-warm:{scope}" if scope else "player-warm"
     return add(f"{PREFIX}:w:{_worker_id(worker)}:{name}", 1, PLAYER_WARM_TTL) is True
-
-
-# -- the released build id: shared, not per worker ------------------------------------------------
-
-NO_BUILD = "-"  # the negative entry's value
-
-
-def _build_key(host: str, domain: str, cc_app_id: str) -> str:
-    return f"{PREFIX}:build:{host}:{domain}:{cc_app_id}"
-
-
-def get_build(host: str, domain: str, cc_app_id: str) -> str | None:
-    """A cached build id, `NO_BUILD` for a recent "no released build", or None."""
-    value = _get(_build_key(host, domain, cc_app_id))
-    return None if value is _MISS else value
-
-
-def set_build(host: str, domain: str, cc_app_id: str, build_id: str) -> None:
-    _set(_build_key(host, domain, cc_app_id), build_id, BUILD_TTL)
-
-
-def set_no_build(host: str, domain: str, cc_app_id: str) -> None:
-    _set(_build_key(host, domain, cc_app_id), NO_BUILD, NO_BUILD_TTL)
-
-
-def forget_build(host: str, domain: str, cc_app_id: str) -> None:
-    _delete(_build_key(host, domain, cc_app_id))
 
 
 # -- builds labs asked Formplayer to warm, and the apps workers can see: shared ------------------

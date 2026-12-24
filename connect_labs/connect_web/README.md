@@ -742,7 +742,8 @@ A custom screen is a page with its own design over the opportunity's CommCare ap
 what it does not protect against: [`docs/CUSTOM_SCREENS.md`](../../docs/CUSTOM_SCREENS.md).
 
 Its routes read and save **without Formplayer** (deliver app only), at
-`…/deliver/direct/<route>/` (`api.Direct*View` → `direct.py`; each view's docstring has its request and answer):
+`…/deliver/direct/<route>/` (`api.DirectView`). Each is an operation in
+[`commcare_screens/operations.py`](../commcare_screens/operations.py), whose docstring has its request and answer:
 
 | Route               | Does                                                                            |
 | ------------------- | ------------------------------------------------------------------------------- |
@@ -764,8 +765,8 @@ from the browser, and refuses anything else (`NOT_DECLARED`, `QUERY_NOT_ALLOWED`
 The released XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
 the instance is POSTed to HQ's secure receiver as the worker. The rules and the form engine live in
 `connect_labs/workspace_core/` (its `__init__.py` says what each module does), tested against
-commcare-core without a database; `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
-cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
+commcare-core without a database. `commcare_screens/client.py` is labs' `Source` for them (HQ over HTTP, build files
+cached a day); `direct.py` here only says which worker, project and app it is for. `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
 A form that asks a web address, or reads stock levels, is refused (`FORM_NOT_DIRECT`).
 A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
 every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).

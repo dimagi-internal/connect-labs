@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from connect_labs.connect_web import http
+from connect_labs.commcare_screens import http
 from connect_labs.workflow.templates import outreach_day
 from connect_labs.workspace_core import direct as core
 
@@ -63,7 +63,7 @@ def outreach(screen, servers, monkeypatch):  # noqa: F811
             return httpx.Response(201, content=b"")
         return servers.handle(request)
 
-    monkeypatch.setattr(http, "HTTP_TRANSPORT", httpx.MockTransport(hq))
+    monkeypatch.setattr(http, "TRANSPORT", httpx.MockTransport(hq))
     return screen
 
 

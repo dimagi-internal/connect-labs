@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
+from connect_labs.commcare_screens import client
 from connect_labs.connect_web import geo
 from connect_labs.connect_web import mcp_tools as tools
 from connect_labs.connect_web import screens, service, work_areas
@@ -136,7 +137,7 @@ def test_the_api_reads_the_workers_restore_with_their_own_hq_token(acting, serve
     (restore,) = (r for r in servers.requests if r.url.path.endswith("/phone/restore/"))
     assert restore.url.path == "/a/nets-deliver/phone/restore/"
     assert restore.url.params["skip_fixtures"] == "true"
-    assert restore.url.params["device_id"] == work_areas.DEVICE_ID
+    assert restore.url.params["device_id"] == client.CASES_DEVICE
     assert restore.headers["Authorization"].startswith("Bearer hq-")
     text = response.content.decode()
     for secret in ("hq-1", "pid-access", "pooluserone@", fakes.BUILD_IDS["deliverapp456"]):

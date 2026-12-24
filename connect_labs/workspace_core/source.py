@@ -1,7 +1,7 @@
 """What the package asks of CommCare HQ, and nothing else: `Source`.
 
 A host implements `Source` once, for one signed-in user on one released build. Labs' is
-``connect_web/direct.py`` (``LabsSource``), over HQ's own web APIs:
+``commcare_screens/client.py`` (``HQClient``), over HQ's own web APIs:
 
 =================  ==================================================================
 ``cases``          ``phone/restore/``: the user's own cases
