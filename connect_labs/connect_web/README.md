@@ -751,7 +751,7 @@ plain-language errors (404 for a menu, form or question the app doesn't have):
 | `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
 
 A second path saves **without Formplayer** (deliver app only): `direct/forms`, `direct/contract`,
-`direct/cases`, `direct/case` and `direct/submit` (`api.Direct*View` → `direct.py`). The released
+`direct/cases`, `direct/case`, `direct/search` and `direct/submit` (`api.Direct*View` → `direct.py`). The released
 XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
 the instance is POSTed to HQ's secure receiver as the worker. The rules live in
 `connect_labs/workspace_core/` (`contract.py`, `xpath.py`, `direct.py`; standard library only,
@@ -759,6 +759,8 @@ tested without a database); `direct.py` here is labs' `Source` for them (HQ over
 cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
 A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
 every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).
+`direct/search` is for a caseload too large to download at all: HQ's remote search, for the worker's own
+cases only.
 
 **Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
 `views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry

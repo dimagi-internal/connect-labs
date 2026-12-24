@@ -105,6 +105,7 @@ urlpatterns = [
             ("direct/contract", api.DirectContractView, "direct_contract"),
             ("direct/cases", api.DirectCasesView, "direct_cases"),
             ("direct/case", api.DirectCaseView, "direct_case"),
+            ("direct/search", api.DirectSearchView, "direct_search"),
             ("direct/submit", api.DirectSubmitView, "direct_submit"),
         )
     ],

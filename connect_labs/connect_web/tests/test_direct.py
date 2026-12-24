@@ -15,8 +15,10 @@ Three kinds of test:
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from connect_labs.connect_web import direct, service
@@ -25,9 +27,11 @@ from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload, contract
 from connect_labs.workspace_core import direct as core
 from connect_labs.workspace_core import xpath
+from connect_labs.workspace_core.search import SavedQuery
 
 from . import fakes
 
+User = get_user_model()
 FIX = Path(__file__).parent / "fixtures" / "direct"
 OPP = fakes.OPP_UUID
 USER = "8f5c0cfc11474076a0ce2156644bbd83"
@@ -413,3 +417,73 @@ def test_a_small_caseload_is_neither_kept_nor_synced(acting, servers):
     _case_ids(acting)
     _case_ids(acting)
     assert [("since" in q) for q in _restores(servers)] == [False, False]
+
+
+# -- searching on HQ, for a caseload too large to download -----------------------------------------
+
+
+def _searches(servers):
+    return [r for r in servers.requests if r.url.path.endswith("/phone/search/")]
+
+
+@pytest.mark.django_db
+def test_search_asks_hq_as_the_worker_for_the_workers_cases(acting, servers):
+    servers.search_answer = (
+        200,
+        f'<results id="case"><case case_id="c1" case_type="baby" owner_id="{USER}" status="open">'
+        "<case_name>Mateo</case_name><village>Abc</village></case></results>",
+    )
+    body = _post(acting, "search", case_type="baby", filters={"village": "Abc"}).json()
+    assert [c["case_name"] for c in body["cases"]] == ["Mateo"] and body["more"] is False
+    (call,) = _searches(servers)
+    assert call.url.path == "/a/nets-deliver/phone/search/" and call.method == "POST"
+    assert not call.url.query  # what was searched for stays out of HQ's access log
+    assert call.headers["Authorization"].startswith("Bearer hq-")
+    assert parse_qs(call.content.decode()) == {"case_type": ["baby"], "owner_id": [USER], "village": ["Abc"]}
+
+    _post(acting, "search", case_type="baby")
+    assert len(_restores(servers)) == 1  # who the worker is, is kept
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "answer,code",
+    [((404, "Not found"), "SEARCH_NOT_AVAILABLE"), ((400, "No such name: Mateo"), "SEARCH_REFUSED")],
+)
+def test_hq_refusing_a_search_is_said_plainly_and_nothing_else_is_tried(acting, servers, caplog, answer, code):
+    servers.search_answer = answer
+    caplog.set_level("INFO")
+    response = _post(acting, "search", case_type="baby", filters={"name": "Mateo"})
+    assert (response.status_code, response.json()["error"]["code"]) == (400, code)
+    assert "Mateo" not in caplog.text
+    assert len(_searches(servers)) == 1
+
+
+@pytest.mark.django_db
+def test_a_workers_group_cases_are_searched_too(acting, servers):
+    groups = '<fixture id="user-groups" user_id="u"><groups><group id="team-1"/></groups></fixture>'
+    head, tag, rest = servers.restore_xml.partition("</Registration>")
+    assert tag
+    servers.restore_xml = head + tag + groups + rest
+    _post(acting, "search", case_type="baby")
+    assert [parse_qs(r.content.decode())["owner_id"] for r in _searches(servers)] == [[USER], ["team-1"]]
+
+
+@pytest.mark.django_db
+def test_the_browser_cannot_name_an_owner_or_a_saved_query(acting, servers):
+    for name in ("owner_id", "x_commcare_endpoint_id"):
+        assert _post(acting, "search", case_type="baby", filters={name: "1"}).status_code == 400
+    assert _searches(servers) == []
+
+
+@pytest.mark.django_db
+def test_a_saved_query_runs_as_the_worker(acting, servers):
+    servers.search_answer = (
+        200,
+        '<results id="case"><case case_id="v1"><case_id>v1</case_id><n>3</n></case></results>',
+    )
+    query = SavedQuery("visits", 7, "baby", user_param="worker")
+    session = service.current_session(User.objects.get(pk=acting.session["_auth_user_id"]))
+    assert direct.run_query(session, OPP, [query], "visits") == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
+    (call,) = _searches(servers)
+    assert parse_qs(call.content.decode())["worker"] == [USER]

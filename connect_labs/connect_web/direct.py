@@ -15,6 +15,8 @@ gets things from, and the API's entry point (`api.py`'s ``Direct*View``):
 * **The worker's cases** come from their HQ restore. A large caseload is kept between requests and
   brought up to date with what changed (`workspace_core.caseload`): encrypted, for
   `CASELOAD_TTL`, and never stored where labs has no encryption key.
+* **A caseload too large to download** is searched on HQ instead (`workspace_core.search`), as the
+  worker and for the worker's own owner ids. A screen asks for one or the other; labs never swaps them.
 * **The submission** goes to ``<hq>/a/<domain>/receiver/secure/<build_id>/`` with the worker's
   bearer token (the secure receiver: the plain one ignores a bearer, formplayer patch 0001), as
   ``xml_submission_file``. HQ's answer is passed on; a 201 is success.
@@ -26,19 +28,22 @@ through Formplayer (captured live) and through `contract.Form` give the same ins
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import json
 import logging
 import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import asdict
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
+import httpx
 from django.views.decorators.debug import sensitive_variables
 
 from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload
 from connect_labs.workspace_core import direct as core
+from connect_labs.workspace_core import search as case_search
 
 from . import cache as lcache
 from . import formplayer, http, media, service, work_areas
@@ -52,6 +57,11 @@ MAX_BUILD_FILE = 4 * 1024 * 1024
 BUILD_FILES_TTL = 24 * 3600
 #: How long a large caseload is kept, encrypted, after it was last read.
 CASELOAD_TTL = 30 * 60
+#: How long a worker's owner ids (their own and their groups') are kept.
+OWNERS_TTL = 10 * 60
+#: Largest search answer read, and how long HQ may take over one (its own limit on a query is 5 s).
+MAX_SEARCH_BYTES = 20 * 1024 * 1024
+SEARCH_BUDGET = 30
 #: The submission's own budget (HQ processes the form before answering).
 SUBMIT_BUDGET = 60
 
@@ -147,6 +157,63 @@ class LabsSource:
         packed = base64.b64encode(zlib.compress(json.dumps(asdict(restore)).encode(), 1)).decode()
         lcache._set(key, encrypted_fields.encrypt(packed), CASELOAD_TTL)
 
+    def owners(self) -> case_search.Owners:
+        """The worker's owner ids, from the start of their restore."""
+
+        def fetch() -> list:
+            token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
+            with contextlib.closing(
+                work_areas.stream_restore_with_groups(self.target.hq_base, self.target.domain, token)
+            ) as chunks:
+                found = case_search.read_owners(chunks)
+            return [found.user_id, list(found.owner_ids)]
+
+        name = f"owners:{urlsplit(self.target.hq_base).netloc}:{self.target.domain}"
+        user_id, owner_ids = lcache.cached(self.session, name, OWNERS_TTL, fetch)
+        return case_search.Owners(user_id, tuple(owner_ids))
+
+    @sensitive_variables("token", "params")
+    def search(self, params: case_search.Params) -> bytes:
+        """POSTed, not put in the address: the values are people's names and numbers, and addresses are logged."""
+        token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
+        try:
+            with http.client().stream(
+                "POST",
+                f"{self.target.hq_base.rstrip('/')}/a/{quote(self.target.domain, safe='')}/phone/search/",
+                content=urlencode(params),
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                timeout=http.attempt_timeout(SEARCH_BUDGET, SEARCH_BUDGET),
+            ) as response:
+                status, body = response.status_code, b""
+                for chunk in response.iter_bytes():
+                    body += chunk
+                    if len(body) > MAX_SEARCH_BYTES:
+                        raise HQError("CommCare HQ's answer is too large to read here.", status=413)
+        except httpx.HTTPError as exc:
+            raise HQError(f"CommCare HQ could not be reached ({type(exc).__name__})") from None
+        if status == 404:
+            raise core.InvalidInput(
+                "This project doesn't have case search turned on in CommCare HQ.",
+                error_code=case_search.SEARCH_NOT_AVAILABLE,
+            )
+        if status == 400:
+            # HQ's own words are left out: they can quote what was searched for, and labs logs this message.
+            slow = b"timed out" in body
+            raise core.InvalidInput(
+                (
+                    "This search took CommCare HQ too long. Try a narrower one."
+                    if slow
+                    else "CommCare HQ refused this search."
+                ),
+                error_code=case_search.SEARCH_REFUSED,
+            )
+        if status != 200:
+            raise HQError(status=status)
+        return body
+
     @sensitive_variables("token")
     def submit(self, xml: bytes) -> core.Submitted:
         token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
@@ -226,6 +293,26 @@ def case_with_family(session, opportunity_id: str, case_id: str, app_kind: str =
 
 
 @_labs_errors
+def search(session, opportunity_id: str, case_type, filters=None, app_kind: str = "deliver") -> dict:
+    """The worker's open cases of a type that match, from HQ's remote search: ``{cases, more}``."""
+    return case_search.search(_source(session, opportunity_id, app_kind), case_type, filters)
+
+
+@_labs_errors
+def run_query(
+    session,
+    opportunity_id: str,
+    allowed: list[case_search.SavedQuery],
+    name,
+    values=None,
+    app_kind: str = "deliver",
+) -> dict:
+    """One of the saved queries `allowed` to the screen that asks: ``{rows, more}``. `allowed` comes from
+    the screen's own version on the server. No route calls this until a screen has such a list."""
+    return case_search.run_query(_source(session, opportunity_id, app_kind), allowed, name, values)
+
+
+@_labs_errors
 def submit(
     session,
     opportunity_id: str,
@@ -263,6 +350,8 @@ __all__ = [
     "describe",
     "cases",
     "case_with_family",
+    "search",
+    "run_query",
     "submit",
     "post_to_receiver",
 ]

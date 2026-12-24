@@ -1,7 +1,7 @@
 # Reading a worker's cases from CommCare HQ
 
 How labs reads cases for a custom screen, why, and what CommCare HQ's APIs do not offer. The code is
-`connect_labs/workspace_core/caseload.py` (standard library only) and `LabsSource` in
+`connect_labs/workspace_core/caseload.py` and `search.py` (standard library only) and `LabsSource` in
 `connect_labs/connect_web/direct.py`, which makes the requests.
 
 ## How it works
@@ -48,19 +48,36 @@ AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is ne
 | Saved ProjectDB query, the same address with `x_commcare_endpoint_id` | Joins and totals over many cases                                     | At most 500 rows and 5 seconds. Needs a project database, which HQ marks as in testing. **Not limited to the caller's cases** (below).                                         |
 | Case API v2, `api/case/v2/`                                           | Back-office screens, for people allowed to edit data and use the API | Not limited to a worker's cases. Never a fallback for a worker.                                                                                                                |
 
-Labs uses neither remote search nor saved queries yet. A screen that does must follow these rules:
+Labs offers the first two to a screen (`search.py`), built but not used by any screen yet:
 
-- **Exactly 500 rows means "more than can be shown"**, never the full list or a count.
+- **Remote search:** the route `direct/search`. The answer is `{cases, more}`.
+- **Saved queries:** `direct.run_query`, with no route yet. It needs the list of queries that a screen's
+  version may call, and no screen has one so far. The answer is `{rows, more}`.
+
+The rules they keep:
+
+- **500 rows or more means "more than can be shown"** (`more`), never the full list or a count. Not "exactly
+  500": HQ's limit is 1,500 in projects with its `INCREASED_MAX_SEARCH_RESULTS` flag.
 - **No silent switch between APIs.** They return different cases, so a screen says which it needs, and gets a
   plain refusal where the project doesn't have it.
 - **The screen never sends the owner, the query's id or SQL.** Labs' server fills in the signed-in worker, and
   each version of a screen lists the saved queries it may call.
+- **The worker's cases are theirs and their groups'.** Labs reads the ids that can own them from the start of
+  the worker's restore, stopping before the cases, and keeps them 10 minutes. HQ takes one owner per search, so
+  labs asks once for each, and refuses a worker with more than 10. HQ still prepares the whole restore first, so
+  the first search of a very large caseload waits for that.
+- **A case that belongs to someone else is left out**, even when a restore would send it because one of the
+  worker's own cases is linked to it.
+- **What was searched for is sent in the request's body**, not its address, which servers log.
 
 ### What those rules do not protect against
 
 A worker can call HQ directly with their own login. HQ runs a saved query without looking at who is asking, and
 takes every parameter, an owner id included, from the request. Remote search is open across the project in the same
 way. Labs' rules limit what a **screen** can do. They do not limit what a person with an HQ login can read.
+
+Labs also can't tell whether a saved query uses the worker's id it is given. HQ ignores a parameter the query doesn't
+have, so a mistake there returns everyone's cases. Whoever adds a query to a screen has to check that, with two workers.
 
 ## What CommCare HQ would need to add
 
