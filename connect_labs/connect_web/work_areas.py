@@ -117,7 +117,8 @@ def fetch_restore(hq_base: str, domain: str, token: str, since: str = "", state:
 
 
 def stream_restore_with_groups(hq_base: str, domain: str, token: str) -> Iterator[bytes]:
-    """The worker's restore with its lookup data, for a reader that stops early (`search.read_owners`)."""
+    """The worker's restore with its lookup data (groups, tables, places), which HQ writes before the
+    cases: for a reader that stops early (`search.read_owners`, `cases.read_fixtures`)."""
     query = urlencode({"version": "2.0", "device_id": OWNERS_DEVICE_ID})
     return _stream(f"{hq_base.rstrip('/')}/a/{quote(domain, safe='')}/phone/restore/?{query}", token)
 

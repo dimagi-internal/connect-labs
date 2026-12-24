@@ -32,3 +32,7 @@ connect_labs/audit_reviews/tests/parity/cases.json
 # live code can be compared byte for byte with a local build. Reformatting would make every push a full rewrite.
 connect_labs/audit_reviews/page/
 connect_labs/static/connect_web/aiki/strings.json
+
+# What Java wrote, one record per line: the comparison with commcare-core and Java's character tables.
+connect_labs/workspace_core/java_unicode.json
+connect_labs/workspace_core/tests/fixtures/

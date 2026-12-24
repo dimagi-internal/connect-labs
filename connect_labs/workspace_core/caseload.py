@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 
-from .direct import Restore, parse_restore
+from .cases import Restore, parse_restore
 
 #: The caseload from which changes are asked for instead of everything.
 SYNC_ABOVE = 1000
@@ -60,7 +60,7 @@ def merge(held: Restore, changes: Restore) -> Restore:
         # An index sent without a case id has been removed.
         new["index"] = {k: v for k, v in new["index"].items() if v["case_id"]}
         cases[new["case_id"]] = new
-    return Restore(held.user_id, held.username, list(cases.values()), changes.sync_token)
+    return Restore(held.user_id, held.username, list(cases.values()), changes.sync_token, changes.user_data)
 
 
 def refresh(held: Restore | None, fetch: Fetch) -> Restore:

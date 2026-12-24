@@ -1,21 +1,25 @@
-"""Connect Web's direct-submission engine: compile a released XForm into a submission contract,
-check a worker's answers against it, and build the instance HQ's receiver takes, without
-Formplayer.
+"""Forms and cases for custom screens: read a user's cases and submit real CommCare forms through
+CommCare HQ's own web APIs, without Formplayer.
 
-* ``xpath.py``: the XPath subset (CommCare's semantics) a contract evaluates.
-* ``contract.py``: XForm -> `Contract`; a `Form` run over answers gives the submission.
-* ``direct.py``: the rules (which forms a build has, the user's own open case, the stale-contract
-  check, the request and response shapes) over a `direct.Source`.
-* ``caseload.py``: keeping a large caseload up to date from what changed, confirmed by HQ
-  (``docs/CASE_READS.md``).
-* ``search.py``: for a caseload too large to download, HQ's remote search and its saved queries,
-  kept to the user's own cases, over a `search.SearchSource`.
+The rules
+* ``direct.py``: what a screen may ask: the app's forms, one form's questions, a user's cases, checking
+  answers, submitting.
+* ``search.py``: finding cases on HQ when there are too many to download, and running saved queries.
+* ``caseload.py``: keeping a large caseload up to date from what changed.
 
-Labs' `Source` is ``connect_web/direct.py`` (``LabsSource``: the build's files and the worker's
-restore from CommCare HQ over HTTP, the form POSTed to HQ's receiver); the API routes call that
-module, never this package directly.
+The form engine
+* ``contract.py``: compiles a released XForm into a `Contract`: what may be submitted.
+* ``form.py``: runs a contract over answers and gives the submission.
+* ``suite.py``: what the app asks before a form opens: a case, a search, a computed id.
+* ``casedb.py``, ``values.py``, ``files.py``: cases, typed values and files as a form sees them.
+* ``xpath.py``, ``xpath_lib.py``: CommCare's XPath.
 
-The package is standard library only and imports nothing from Django or the rest of labs, so
-its tests (``tests/test_core.py``) run without a database over a fake `Source`. Keep it that
-way: what is labs-specific goes in the `Source`.
+The host
+* ``source.py``: `Source`, everything the package asks of HQ. Labs' is ``connect_web/direct.py``.
+* ``cases.py``, ``errors.py``: the shape of a case, and what is refused.
+
+The package imports nothing from Django, HQ or labs. Its tests compare it with commcare-core, the code
+behind Web Apps and the mobile app: ``tests/oracle/README.md``.
+
+The form engine and its tests come from Dimagi's CommCare HQ code, under the licence in ``LICENSE``.
 """

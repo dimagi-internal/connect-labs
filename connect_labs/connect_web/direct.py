@@ -42,8 +42,10 @@ from django.views.decorators.debug import sensitive_variables
 
 from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload
+from connect_labs.workspace_core import cases as case_data
 from connect_labs.workspace_core import direct as core
 from connect_labs.workspace_core import search as case_search
+from connect_labs.workspace_core.files import File
 
 from . import cache as lcache
 from . import formplayer, http, media, service, work_areas
@@ -59,6 +61,9 @@ BUILD_FILES_TTL = 24 * 3600
 CASELOAD_TTL = 30 * 60
 #: How long a worker's owner ids (their own and their groups') are kept.
 OWNERS_TTL = 10 * 60
+#: How long a worker's lookup tables are kept, encrypted, and the largest set of them that is.
+LOOKUPS_TTL = 10 * 60
+MAX_KEPT_LOOKUPS = 2 * 1024 * 1024
 #: Largest search answer read, and how long HQ may take over one (its own limit on a query is 5 s).
 MAX_SEARCH_BYTES = 20 * 1024 * 1024
 SEARCH_BUDGET = 30
@@ -87,13 +92,14 @@ def _labs_errors(fn):
 
 
 class LabsSource:
-    """`core.Source` for one checked-out worker on one released build."""
+    """`workspace_core.source.Source` for one checked-out worker on one released build."""
 
     def __init__(self, session, target: formplayer.AppTarget):
         self.session = session
         self.target = target
         self.build_key = f"{urlsplit(target.hq_base).netloc}:{target.domain}:{target.build_id}"
         self._restore = None
+        self._lookups = None
 
     def _build_url(self, path: str) -> str:
         t = self.target
@@ -116,8 +122,22 @@ class LabsSource:
     def xform(self, location: str) -> bytes:
         return self._build_file(location, "the form")
 
+    def strings(self, language: str) -> dict[str, str]:
+        for name in dict.fromkeys((language or "default", "default")):
+            try:
+                text = self._build_file(f"{quote(name, safe='')}/app_strings.txt", "the app's texts").decode("utf-8")
+            except HQError as exc:
+                if exc.status != 404:
+                    raise
+                continue
+            return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+        return {}
+
+    def user_data(self) -> dict[str, str]:
+        return self.cases().user_data
+
     @sensitive_variables("token")
-    def restore(self) -> core.Restore:
+    def cases(self) -> core.Restore:
         if self._restore is None:
             token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
 
@@ -133,29 +153,72 @@ class LabsSource:
             self._hold(self._restore)
         return self._restore
 
-    def _held_key(self) -> str | None:
-        return lcache.key(self.session, f"caseload:{urlsplit(self.target.hq_base).netloc}:{self.target.domain}")
+    # Beneficiaries' data is only ever stored as ciphertext: where labs has no key, it isn't stored.
 
-    def _held(self) -> core.Restore | None:
-        """The caseload kept from an earlier request, or None. Unreadable is the same as absent."""
-        key = self._held_key()
+    def _key(self, name: str) -> str | None:
+        return lcache.key(self.session, f"{name}:{urlsplit(self.target.hq_base).netloc}:{self.target.domain}")
+
+    def _read_kept(self, name: str) -> bytes | None:
+        """What `_keep` stored, or None. Unreadable is the same as absent."""
+        key = self._key(name)
         stored = lcache._get(key) if key else None
         if not isinstance(stored, str):
             return None
         try:
-            return core.Restore(**json.loads(zlib.decompress(base64.b64decode(encrypted_fields.decrypt(stored)))))
-        except (encrypted_fields.EncryptionKeyError, ValueError, TypeError, zlib.error):
+            return zlib.decompress(base64.b64decode(encrypted_fields.decrypt(stored)))
+        except (encrypted_fields.EncryptionKeyError, ValueError, zlib.error):
+            return None
+
+    def _keep(self, name: str, data: bytes, ttl: int) -> None:
+        key = self._key(name)
+        if key and encrypted_fields.can_encrypt():
+            packed = base64.b64encode(zlib.compress(data, 1)).decode()
+            lcache._set(key, encrypted_fields.encrypt(packed), ttl)
+
+    def _held(self) -> core.Restore | None:
+        """The caseload kept from an earlier request, or None."""
+        kept = self._read_kept("caseload")
+        try:
+            return core.Restore(**json.loads(kept)) if kept else None
+        except (ValueError, TypeError):
             return None
 
     def _hold(self, restore: core.Restore) -> None:
-        """Keep a caseload large enough to be synced. Beneficiaries' data: only ever as ciphertext."""
-        key = self._held_key()
-        if not key or not restore.sync_token or len(restore.cases) < caseload.SYNC_ABOVE:
-            return
-        if not encrypted_fields.can_encrypt():
-            return
-        packed = base64.b64encode(zlib.compress(json.dumps(asdict(restore)).encode(), 1)).decode()
-        lcache._set(key, encrypted_fields.encrypt(packed), CASELOAD_TTL)
+        """Keep a caseload large enough to be synced."""
+        if restore.sync_token and len(restore.cases) >= caseload.SYNC_ABOVE:
+            self._keep("caseload", json.dumps(asdict(restore)).encode(), CASELOAD_TTL)
+
+    @sensitive_variables("token")
+    def outside(self, address: str) -> ET.Element | None:
+        """A lookup table, the worker's groups or places, or a report, as their restore has it."""
+        kind, _, name = address.removeprefix("jr://").partition("/")
+        if kind != "fixture":
+            raise core.InvalidInput(
+                f"This form reads {address}, which can't be read here.", error_code=core.FORM_NOT_DIRECT
+            )
+        if self._lookups is None:
+            kept = self._read_kept("lookups")
+            if kept is None:
+                token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
+                with contextlib.closing(
+                    work_areas.stream_restore_with_groups(self.target.hq_base, self.target.domain, token)
+                ) as chunks:
+                    self._lookups = case_data.read_fixtures(chunks)
+                box = ET.Element("lookups")
+                box.extend(self._lookups.values())
+                kept = ET.tostring(box)
+                if len(kept) <= MAX_KEPT_LOOKUPS:
+                    self._keep("lookups", kept, LOOKUPS_TTL)
+            else:
+                self._lookups = {el.get("id"): el for el in ET.fromstring(kept)}
+        found = self._lookups.get(name)
+        return next(iter(found), None) if found is not None else None
+
+    def fetch(self, address: str, params: list[tuple[str, str]]) -> str | None:
+        """Labs calls no address a form names: it would do so from its own network."""
+        raise core.InvalidInput(
+            "This form asks a web address, which can't be done here.", error_code=core.FORM_NOT_DIRECT
+        )
 
     def owners(self) -> case_search.Owners:
         """The worker's owner ids, from the start of their restore."""
@@ -173,13 +236,14 @@ class LabsSource:
         return case_search.Owners(user_id, tuple(owner_ids))
 
     @sensitive_variables("token", "params")
-    def search(self, params: case_search.Params) -> bytes:
-        """POSTed, not put in the address: the values are people's names and numbers, and addresses are logged."""
+    def _ask(self, path: str, params: case_search.Params) -> tuple[int, bytes]:
+        """POST to one of HQ's ``phone/`` addresses: ``(status, body)``. Not put in the address: the values
+        are people's names and numbers, and addresses are logged."""
         token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
         try:
             with http.client().stream(
                 "POST",
-                f"{self.target.hq_base.rstrip('/')}/a/{quote(self.target.domain, safe='')}/phone/search/",
+                f"{self.target.hq_base.rstrip('/')}/a/{quote(self.target.domain, safe='')}/phone/{path}/",
                 content=urlencode(params),
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -194,6 +258,15 @@ class LabsSource:
                         raise HQError("CommCare HQ's answer is too large to read here.", status=413)
         except httpx.HTTPError as exc:
             raise HQError(f"CommCare HQ could not be reached ({type(exc).__name__})") from None
+        return status, body
+
+    @sensitive_variables("params")
+    def search(self, params: case_search.Params) -> bytes:
+        return self._searched("search", params)
+
+    @sensitive_variables("params")
+    def _searched(self, path: str, params: case_search.Params) -> bytes:
+        status, body = self._ask(path, params)
         if status == 404:
             raise core.InvalidInput(
                 "This project doesn't have case search turned on in CommCare HQ.",
@@ -214,10 +287,34 @@ class LabsSource:
             raise HQError(status=status)
         return body
 
+    @sensitive_variables("params")
+    def form_search(self, project: str, route: str, app: str, params: dict[str, list[str]]) -> ET.Element:
+        """The search a form's own design opens it from, run as the design has it."""
+        if project != self.target.domain or app not in ("", self.target.cc_app_id, self.target.build_id):
+            raise core.InvalidInput("This form searches another project's cases.", error_code=core.FORM_NOT_DIRECT)
+        path = f"{route}/{quote(app or self.target.cc_app_id, safe='')}"
+        pairs = [(name, value) for name, values in params.items() for value in values]
+        if route == "search":
+            return case_data.safe_xml(self._searched(path, pairs), "CommCare HQ's answer")
+        status, body = self._ask(path, pairs)
+        if status in (400, 404):
+            raise core.InvalidInput("You have no such case.", error_code=core.CASE_NOT_YOURS)
+        if status != 200:
+            raise HQError(status=status)
+        return case_data.safe_xml(body, "CommCare HQ's answer")
+
+    @sensitive_variables("case_ids")
+    def claim(self, case_ids: list[str]) -> None:
+        status, _body = self._ask("claim-case", [("case_id", case_id) for case_id in dict.fromkeys(case_ids)])
+        if status == 410:
+            raise core.InvalidInput("You have no such case.", error_code=core.CASE_NOT_YOURS)
+        if status not in (200, 201, 204):
+            raise HQError(status=status)
+
     @sensitive_variables("token")
-    def submit(self, xml: bytes) -> core.Submitted:
+    def submit(self, xml: bytes, attachments: dict[str, File]) -> core.Submitted:
         token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
-        accepted, message, status = post_to_receiver(self.target, token, xml)
+        accepted, message, status = post_to_receiver(self.target, token, xml, attachments)
         if not accepted:
             logger.warning("connect_web direct: HQ refused a submission (HTTP %s)", status)
             return core.Submitted(
@@ -232,14 +329,21 @@ def _source(session, opportunity_id: str, app_kind: str) -> LabsSource:
 
 
 @sensitive_variables("token")
-def post_to_receiver(target: formplayer.AppTarget, token: str, xml: bytes) -> tuple[bool, str, int]:
-    """POST one instance to HQ's secure receiver: ``(accepted, HQ's message, status)``."""
+def post_to_receiver(
+    target: formplayer.AppTarget, token: str, xml: bytes, attachments: dict[str, File] | None = None
+) -> tuple[bool, str, int]:
+    """POST one instance, and the files its answers name, to HQ's secure receiver: ``(accepted, HQ's
+    message, status)``. A file's type is worked out here, never the browser's word for it: HQ shows a
+    file to people as the type stored with it."""
     domain, build_id = quote(target.domain, safe=""), quote(target.build_id, safe="")
     url = f"{target.hq_base.rstrip('/')}/a/{domain}/receiver/secure/{build_id}/"
     try:
         response = http.client().post(
             url,
-            files={"xml_submission_file": ("form.xml", xml, "text/xml")},
+            files={
+                "xml_submission_file": ("form.xml", xml, "text/xml"),
+                **{name: (name, f.body, f.content_type) for name, f in (attachments or {}).items()},
+            },
             headers={"Authorization": f"Bearer {token}", "X-OpenRosa-Version": "3.0"},
             timeout=http.attempt_timeout(SUBMIT_BUDGET, SUBMIT_BUDGET),
         )
