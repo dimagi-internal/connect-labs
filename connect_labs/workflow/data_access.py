@@ -2051,7 +2051,9 @@ class WorkflowDataAccess(BaseDataAccess):
             access_token=self.access_token,
             opportunity_id=opportunity_id,
         )
+        # One poll of a report still filling reads every cached opportunity again before its first miss.
         pipeline_access.use_sources(sources)
+        pipeline_access.read_definitions_once()
 
         # Same JOIN-hash resolution as the execute path: cache keys are
         # config-hash-addressed, so the cached read must build configs the
@@ -2694,9 +2696,22 @@ class PipelineDataAccess(BaseDataAccess):
     # old behaviour: such pipelines need `request`.
     cchq_access_token: str | None = None
 
+    # Definitions already read, kept only after `read_definitions_once()`.
+    _definitions: dict[int, PipelineDefinitionRecord] | None = None
+
     def __init__(self, *args, cchq_access_token: str | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.cchq_access_token = cchq_access_token
+
+    def read_definitions_once(self) -> "PipelineDataAccess":
+        """Keep each pipeline definition this accessor finds, for its lifetime. Returns self, for chaining.
+
+        For a short read over many opportunities: `get_cached_pipeline_result` needs the definition, and
+        is called once per opportunity, so without this the same record is one Connect call per opportunity.
+        Not for an accessor that also writes definitions.
+        """
+        self._definitions = {}
+        return self
 
     def use_sources(self, sources) -> "PipelineDataAccess":
         """Read each referenced pipeline in its home scope. Returns self, for chaining."""
@@ -2739,6 +2754,17 @@ class PipelineDataAccess(BaseDataAccess):
 
     def get_definition(self, definition_id: int) -> PipelineDefinitionRecord | None:
         """Get a pipeline definition by ID -- in its home scope when a source named one."""
+        if self._definitions is None or definition_id is None:
+            return self._read_definition(definition_id)
+        key = int(definition_id)
+        if key not in self._definitions:
+            found = self._read_definition(definition_id)
+            if found is None:
+                return None
+            self._definitions[key] = found
+        return self._definitions[key]
+
+    def _read_definition(self, definition_id: int) -> PipelineDefinitionRecord | None:
         home = self.pipeline_homes.get(int(definition_id)) if definition_id is not None else None
         if home and home.get("public"):
             # Shared by its owner: read by anyone signed in, whatever their scope.
