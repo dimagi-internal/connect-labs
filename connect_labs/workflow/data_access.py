@@ -3153,7 +3153,7 @@ class PipelineDataAccess(BaseDataAccess):
                     - {"row_count", "from_cache", "pipeline_name", "terminal_stage"} on success
                     - {"error": <str>} on failure
         """
-        from connect_labs.labs.analysis.pipeline import AnalysisPipeline
+        from connect_labs.labs.analysis.pipeline import AnalysisPipeline, AnalysisPipelineError
 
         definition = self.get_definition(definition_id)
         if not definition:
@@ -3198,7 +3198,10 @@ class PipelineDataAccess(BaseDataAccess):
             return {"rows": rows, "metadata": metadata}
 
         except Exception as e:
-            logger.exception("Pipeline execution failed")
+            if isinstance(e, AnalysisPipelineError):
+                logger.warning("Pipeline %s failed for opp %s: %s", definition_id, opportunity_id, e)
+            else:
+                logger.exception("Pipeline execution failed")
             # Tag CCHQ auth errors specifically so the FE can show
             # "Authorize CommCare HQ" instead of a generic error message.
             from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError

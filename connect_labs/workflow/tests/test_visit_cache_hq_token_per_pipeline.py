@@ -63,16 +63,20 @@ def seen(monkeypatch):
     return seen
 
 
-def test_each_pipeline_run_gets_the_token_current_when_it_runs(seen):
-    tokens = iter(["at-start", "after-visits-download", "later"])
+def test_each_pipeline_run_gets_the_provider_itself(seen):
+    """The HQ client asks it when the pipeline runs, and again if HQ rejects the token midway
+    (commcare/tests/test_token_provider.py)."""
+
+    def provider():
+        return "current"
+
     _manager, _fetch_raw, run_pipeline = visit_cache._default_slot(
-        "connect-token", {"opportunity_id": 765}, None, cchq_access_token=lambda: next(tokens)
+        "connect-token", {"opportunity_id": 765}, None, cchq_access_token=provider
     )
-    # The AnalysisPipeline took the first token when the slot was built.
     run_pipeline(765, 26665)
     run_pipeline(765, 26666)
 
-    assert seen == ["after-visits-download", "later"]
+    assert seen == [provider, provider]
 
 
 def test_a_plain_token_still_reaches_every_pipeline(seen):

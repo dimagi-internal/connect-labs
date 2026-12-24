@@ -17,6 +17,7 @@ duplicate within a single batch raises the typed error.
 """
 
 import pytest
+from django.db import IntegrityError
 
 from connect_labs.labs.analysis.backends.sql.cache import (
     CacheConcurrencyError,
@@ -79,6 +80,29 @@ class TestRawVisitCacheConcurrency:
             )
         assert excinfo.value.table == "labs_raw_visit_cache"
         assert excinfo.value.opportunity_id == 42
+
+    @pytest.mark.parametrize("refusals", [1, 2])
+    def test_a_run_beaten_to_the_insert_writes_once_more(self, manager, monkeypatch, refusals):
+        """Another run commits the same visits between this one's DELETE and INSERT."""
+        real = RawVisitCache.objects.bulk_create
+        left = [refusals]
+
+        def beaten(rows, **kwargs):
+            if left[0]:
+                left[0] -= 1
+                raise IntegrityError("duplicate key")
+            return real(rows, **kwargs)
+
+        manager.store_raw_visits([{"id": 1, "username": "peer"}, {"id": 2, "username": "peer"}], visit_count=2)
+        monkeypatch.setattr(RawVisitCache.objects, "bulk_create", beaten)
+        mine = [{"id": 1, "username": "mine"}, {"id": 2, "username": "mine"}]
+        if refusals == 1:
+            manager.store_raw_visits(mine, visit_count=2)
+        else:
+            with pytest.raises(CacheConcurrencyError):
+                manager.store_raw_visits(mine, visit_count=2)
+        names = list(RawVisitCache.objects.filter(opportunity_id=42).values_list("username", flat=True))
+        assert names == ["mine" if refusals == 1 else "peer"] * 2
 
     def test_source_duplicate_ids_name_the_ids_and_say_retry_will_not_help(self, manager):
         """A source that repeats ids is not a race: a retry re-reads the same source.

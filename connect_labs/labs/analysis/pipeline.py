@@ -63,6 +63,13 @@ STAGE_CACHE_TABLES = {
     CacheStage.AGGREGATED: "labs_computed_flw_cache",
 }
 
+
+class AnalysisPipelineError(RuntimeError):
+    """A run that ended in EVENT_ERROR. The run has already logged what went wrong, at the
+    level it deserves, so a caller that only turns this into an answer must not log it as
+    an error again: every cause would then be reported twice, the second time as this."""
+
+
 # A reader that loses the race to fill a gdrive raw slot waits this long for the
 # winner's rows before reading Drive itself (bounded, failing open into a read, like
 # backend.FORCED_REFRESH_PEER_WAIT_SECONDS). The measured worst case is ~4 minutes:
@@ -453,7 +460,9 @@ class AnalysisPipeline:
             if event_type == EVENT_RESULT:
                 return data
             elif event_type == EVENT_ERROR:
-                raise RuntimeError(f"Analysis pipeline failed: {data.get('message', 'Unknown error')}")
+                raise AnalysisPipelineError(
+                    f"Analysis pipeline failed: {data.get('message', 'Unknown error')}"
+                ) from data.get("exception")
 
         raise RuntimeError("Analysis pipeline completed without returning a result")
 
@@ -1626,6 +1635,7 @@ class AnalysisPipeline:
         except Exception as e:
             from connect_labs.labs.analysis.backends.sql.cache import CacheConcurrencyError
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
+            from connect_labs.labs.integrations.commcare.api_client import CCHQ_EXPIRED_MARK
             from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 
             if (
@@ -1644,9 +1654,10 @@ class AnalysisPipeline:
                     yield (EVENT_RESULT, peer_result)
                     return
 
-            if isinstance(e, GDriveSourceError | OpportunityNotServedError):
-                # Unauthorized / unshared / unparseable Drive input, or a synthetic opportunity
-                # labs is not serving: the user's to fix, reported to them -- not an engine
+            if isinstance(e, GDriveSourceError | OpportunityNotServedError) or CCHQ_EXPIRED_MARK in str(e):
+                # Unauthorized / unshared / unparseable Drive input, a synthetic opportunity
+                # labs is not serving, or a viewer who has not connected CommCare HQ (or whose
+                # sign-in ran out): the user's to fix, reported to them -- not an engine
                 # failure for Sentry.
                 logger.warning(f"[Pipeline/{self.backend_name}] {e}")
             else:

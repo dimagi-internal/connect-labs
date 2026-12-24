@@ -211,11 +211,9 @@ def _default_slot(
         # THAT scope while the data runs for `opp` -- the same shape a multi-opp
         # workflow's own read has.
         # A referenced pipeline is read where it lives (its source's home_scope).
-        # Asked per pipeline, not once per fill: an HQ pipeline that runs after a long
-        # Connect download must not carry a token that expired meanwhile.
-        pda = PipelineDataAccess(
-            access_token=access_token, cchq_access_token=current_cchq_token(cchq_access_token), **owner_scope
-        )
+        # A provider goes through as it is: the HQ client asks it when the pipeline runs,
+        # and again when a token expires partway through a long walk.
+        pda = PipelineDataAccess(access_token=access_token, cchq_access_token=cchq_access_token, **owner_scope)
         pda.use_sources(sources)
         try:
             return pda.execute_pipeline(pipeline_id, opp)
