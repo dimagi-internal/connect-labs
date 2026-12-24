@@ -23,8 +23,8 @@
       "to_confirm": []
     },
     "deaths": {
-      "research": "How many children under five die of diarrhoea each year, per 100,000 children. From United Nations estimates (UN IGME, using its CA CODE cause-of-death figures) and UN population figures. Other estimates, from IHME and WHO, can differ by up to three times for the same country.",
-      "why": "The single biggest driver: if it doubles, the result roughly doubles. GiveWell uses a modelled national death rate in the same way.",
+      "research": "How many children under five die of diarrhoea each year, per 100,000 children. From United Nations estimates (UN IGME, using its CA CODE cause-of-death figures) and UN population figures. Estimates differ by source, so check which source a figure comes from before using or comparing it.",
+      "why": "The single biggest driver: if it doubles and nothing else changes, the result rises by about 70%. GiveWell uses a modelled national death rate in the same way.",
       "holds": "Depends on location",
       "holds_why": "National averages. Connect works in districts that may be above or below the national rate.",
       "sources": [

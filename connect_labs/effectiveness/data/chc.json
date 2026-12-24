@@ -1,6 +1,6 @@
 {
  "model": "chc",
- "version": "1.0, November 2026",
+ "version": "1.1, December 2026",
  "source": "models/chc/build_chc_model.py",
  "inputs": [
   {
@@ -26,8 +26,8 @@
    "high": 137.0,
    "type": "Set for each location",
    "block": "location",
-   "meaning": "How many children under five die of diarrhoea each year, per 100,000 children. This matters more than any other input. If it doubles, the result roughly doubles.",
-   "where": "UN IGME (childmortality.org), IHME Global Burden of Disease, or WHO Global Health Estimates. They can disagree by up to three times for the same location, so note which one you used. The example locations use UN IGME's 2024 under-five diarrhoea deaths (its CA CODE cause-of-death estimates), divided by UN WPP 2024 population.",
+   "meaning": "How many children under five die of diarrhoea each year, per 100,000 children. This matters more than any other input. If it doubles and nothing else changes, the result rises by about 70%.",
+   "where": "UN IGME (childmortality.org): 2024 under-five diarrhoea deaths from its CA CODE cause-of-death estimates, divided by UN WPP 2024 population.",
    "range": "10 (Sao Tome and Principe) to 328 (Nigeria), median 97 (45 sub-Saharan countries, UN IGME / CA CODE 2024 diarrhoea deaths, UN WPP 2024 population)",
    "format": "#,##0.0"
   },
@@ -228,18 +228,18 @@
    "format": "#,##0"
   },
   {
-   "key": "episodes",
-   "label": "Share of the year's diarrhoea episodes the co-packs cover",
+   "key": "gov_share",
+   "label": "Government cost, as a share of the organisation's cost",
    "unit": "share",
-   "value": 1.0,
+   "value": 0.0,
    "low": null,
    "high": null,
-   "type": "GiveWell: ORS and zinc model (Aug 2023)",
-   "block": "published",
-   "meaning": "Whether families have ORS and zinc for every bout of diarrhoea in the year. GiveWell assumes they do, and its cost per child pays for a treatment course for every bout: about 1.8 a year for children under five. A Connect visit leaves two co-packs per child, which roughly matches. One co-pack with no restock would cover about half a child's bouts (0.55).",
-   "where": "GiveWell's ORS and zinc spreadsheet: bouts a year from IHME, 2.5 for infants and 1.7 for ages 1 to 4. Two co-packs per child: Connect's program design.",
-   "range": "0.55 (one co-pack) to 1",
-   "format": "0.00"
+   "type": "Program choice",
+   "block": "program",
+   "meaning": "What the government spends on the campaign, in cash or in kind, for every dollar the organisation spends. That money could have done good elsewhere, so GiveWell's leveraging adjustment takes off the good it would have done. At 0% there is nothing to take off.",
+   "where": "0% by default: in Connect campaigns the organisation pays for the work and the government gives permission, as in GiveWell's CHAI Bauchi ORS and zinc grant. GiveWell's general ORS and zinc model guesses 100% for government-run programs (the grey columns on the Model tab). If a government co-funds the campaign, enter its share (0% to 100%).",
+   "range": "0% to 100%",
+   "format": "0.0%"
   },
   {
    "key": "va_effect",
@@ -278,9 +278,9 @@
    "high": 0.0,
    "type": "Our assumption, open to review",
    "block": "judgement call",
-   "meaning": "A child saved by the vitamin A dose may also have been saved by ORS. This share stops the model counting those children twice. Apart from this, the model treats the two as separate. At the typical location the model removes about 11% of the vitamin A deaths as overlap; if all of the vitamin A benefit worked through diarrhoea it would remove about 28%.",
+   "meaning": "A child saved by the vitamin A dose may also have been saved by ORS. This share stops the model counting those children twice. Apart from this, the model treats the two as separate. At the typical location the model removes about 11% of the vitamin A deaths as overlap; if all of the vitamin A benefit worked through diarrhoea it would remove about 28%. If every child saved by vitamin A from diarrhoea were also a new ORS user, the model would remove about 24% of the vitamin A deaths instead of about 11%.",
    "where": "Our assumption, as there is no published figure. Diarrhoea causes only a small share of child deaths, so 0.4 is on the cautious side. At 0, the result goes up by about 2%. Low is 1 and High is 0: the higher the share, the more of the vitamin A benefit is removed as overlap with ORS.",
-   "range": "0 to 1",
+   "range": "0% to 100%",
    "format": "0.0%"
   },
   {
@@ -321,7 +321,7 @@
    "type": "GiveWell: CHAI Bauchi ORS model (2023)",
    "block": "fixed",
    "meaning": "Discount for the chance that others would have funded the program anyway.",
-   "where": "GiveWell's CHAI Bauchi grant page (September 2023), the same grant as the government share and door to door delivery. GiveWell's general ORS and zinc model uses 0.968 for its low-income case.",
+   "where": "GiveWell's CHAI Bauchi grant page (September 2023), the same grant as the government share and door to door delivery. GiveWell's general ORS and zinc model uses 0.968 for its low-income case. The MBW and KC models use 1.00, from GiveWell's models for those programs.",
    "range": "0.93 to 0.97",
    "format": "0.000"
   },
@@ -338,20 +338,6 @@
    "where": "GiveWell's cost-effectiveness page, September 2026. Its 2023 ORS analysis used 0.00335, which makes results about 10% lower.",
    "range": "Set by GiveWell",
    "format": "0.00000"
-  },
-  {
-   "key": "gov_share",
-   "label": "Government cost, as a share of the organisation's cost",
-   "unit": "share",
-   "value": 0.0,
-   "low": null,
-   "high": null,
-   "type": "Our assumption, open to review",
-   "block": "fixed",
-   "meaning": "What the government spends on the campaign, in cash or in kind, for every dollar the organisation spends. GiveWell takes off the good that money could have done elsewhere (its leveraging adjustment). At 0% there is nothing to take off, so the adjustment is 1 (Model tab, Step 8).",
-   "where": "0%: in Connect campaigns the organisation pays for the work and the government gives permission, as in GiveWell's CHAI Bauchi ORS and zinc grant. GiveWell's general ORS and zinc model guesses 100% for government-run programs (the grey columns on the Model tab). The model covers a 0% share only, so this cell accepts only 0.",
-   "range": "0% to 100%",
-   "format": "0.0%"
   },
   {
    "key": "arm_d2d",
@@ -436,6 +422,20 @@
    "where": "GiveWell ORS and zinc analysis, August 2023 (93% x 0.8 x 0.8).",
    "range": null,
    "format": "0.00%"
+  },
+  {
+   "key": "episodes",
+   "label": "Share of the year's diarrhoea episodes the co-packs cover",
+   "unit": "share",
+   "value": 1.0,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "Whether families have ORS and zinc for every bout of diarrhoea in the year. GiveWell assumes they do, and its cost per child pays for a treatment course for every bout: about 1.8 a year for children under five. A Connect visit leaves two co-packs per child, which roughly matches. One co-pack with no restock would cover about half a child's bouts (0.55).",
+   "where": "GiveWell's ORS and zinc spreadsheet: bouts a year from IHME, 2.5 for infants and 1.7 for ages 1 to 4. Two co-packs per child: Connect's program design.",
+   "range": "0.55 (one co-pack) to 1",
+   "format": "0.00"
   },
   {
    "key": "rota_share",
@@ -730,6 +730,90 @@
    "where": "GiveWell, Deworm the World 2024 cost-effectiveness analysis, rows 96 to 110.",
    "range": null,
    "format": "0.000"
+  },
+  {
+   "key": "lv_gov_value",
+   "label": "Value of a government dollar spent elsewhere",
+   "unit": "units per $",
+   "value": 0.0056,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "What government money would achieve if it were not spent on this program. Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0000"
+  },
+  {
+   "key": "lv_other_value",
+   "label": "Value of another funder's dollar spent elsewhere",
+   "unit": "units per $",
+   "value": 0.0215,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "The same, for money from other funders. Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0000"
+  },
+  {
+   "key": "lv_p_gov",
+   "label": "Chance the government would run the program without this funding",
+   "unit": "share",
+   "value": 0.05,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0%"
+  },
+  {
+   "key": "lv_p_other",
+   "label": "Chance another funder would pay for it without this funding",
+   "unit": "share",
+   "value": 0.05,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0%"
+  },
+  {
+   "key": "lv_p_none",
+   "label": "Chance the program would not happen without this funding",
+   "unit": "share",
+   "value": 0.9,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0%"
+  },
+  {
+   "key": "lv_gov_part",
+   "label": "Share of the program that would still happen if the government ran it",
+   "unit": "share",
+   "value": 0.8,
+   "low": null,
+   "high": null,
+   "type": "GiveWell: ORS and zinc model (Aug 2023)",
+   "block": "fixed",
+   "meaning": "Used only for the leveraging adjustment.",
+   "where": "GiveWell ORS and zinc spreadsheet, leverage and funging inputs.",
+   "range": null,
+   "format": "0.0%"
   }
  ],
  "rows": [
@@ -1949,36 +2033,6 @@
    "text": false
   },
   {
-   "key": "gov_share",
-   "label": "Government cost, as a share of the organisation's cost",
-   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
-   "formula": "i_gov_share",
-   "checks": [
-    1,
-    1
-   ],
-   "type": "Source",
-   "note": "Fixed assumption on the Inputs tab. 0%: in Connect campaigns the organisation pays for the work and the government gives permission, as in GiveWell's CHAI Bauchi grant. GiveWell's general ORS and zinc cases (the grey columns) assume 100%.",
-   "format": "0.0%",
-   "result": false,
-   "text": false
-  },
-  {
-   "key": "lev",
-   "label": "Adjustment for government spending (GiveWell's leveraging adjustment)",
-   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
-   "formula": "IF(r_gov_share=0,1,\"not modelled\")",
-   "checks": [
-    0.7968584296,
-    0.8857381345
-   ],
-   "type": "Calculated",
-   "note": "GiveWell takes off the good the government's money would have done elsewhere. With a 0% government share there is nothing to take off, so this is 1. The model covers a 0% government share only. The grey columns use GiveWell's own values for its cases (0.797 and 0.886).",
-   "format": "0.000",
-   "result": false,
-   "text": false
-  },
-  {
    "key": "full_units",
    "label": "Units of value per 100,000 children per year, before leveraging and funging",
    "step": "Step 8. Value of each death prevented, and of the package, in units of value",
@@ -2005,6 +2059,96 @@
    "type": "Calculated",
    "note": "Units of value per year divided by the cost per year. The grey columns: ORS and zinc only (deaths prevented times the value of each, divided by the ORS cost).",
    "format": "0.00000",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "gov_share",
+   "label": "Government cost, as a share of the organisation's cost",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "i_gov_share",
+   "checks": [
+    1,
+    1
+   ],
+   "type": "Input",
+   "note": "From the Inputs tab. 0% by default: in Connect campaigns the organisation pays for the work and the government gives permission, as in GiveWell's CHAI Bauchi grant. GiveWell's general ORS and zinc cases (the grey columns) assume 100%.",
+   "format": "0.0%",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "lv_a",
+   "label": "Leveraging formula, part a: weight on the program's own value, with the government's spending",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "(1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other+i_lv_p_none*r_gov_share)/(1+r_gov_share)",
+   "checks": [
+    "(1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other+i_lv_p_none*r_gov_share)/(1+r_gov_share)",
+    "(1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other+i_lv_p_none*r_gov_share)/(1+r_gov_share)"
+   ],
+   "type": "Calculated",
+   "note": "GiveWell's leveraging formula in four parts, from the leverage inputs on the Inputs tab. Leveraging = (value per dollar x a + b) / (value per dollar x c + d).",
+   "format": "0.00000",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "lv_b",
+   "label": "Leveraging formula, part b: value of the money if the program did not happen, with the government's spending",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value-i_lv_gov_value*i_lv_p_none*r_gov_share",
+   "checks": [
+    "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value-i_lv_gov_value*i_lv_p_none*r_gov_share",
+    "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value-i_lv_gov_value*i_lv_p_none*r_gov_share"
+   ],
+   "type": "Calculated",
+   "note": "",
+   "format": "0.00000",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "lv_c",
+   "label": "Leveraging formula, part c: weight on the program's own value, without the government's spending",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other",
+   "checks": [
+    "1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other",
+    "1-i_lv_p_gov*i_lv_gov_part-i_lv_p_other"
+   ],
+   "type": "Calculated",
+   "note": "",
+   "format": "0.00000",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "lv_d",
+   "label": "Leveraging formula, part d: value of the money if the program did not happen, without the government's spending",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value",
+   "checks": [
+    "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value",
+    "i_lv_p_other*i_lv_other_value+i_lv_p_gov*i_lv_gov_part*i_lv_gov_value"
+   ],
+   "type": "Calculated",
+   "note": "",
+   "format": "0.00000",
+   "result": false,
+   "text": false
+  },
+  {
+   "key": "lev",
+   "label": "Adjustment for government spending (GiveWell's leveraging adjustment)",
+   "step": "Step 8. Value of each death prevented, and of the package, in units of value",
+   "formula": "((r_w_full)*r_lv_a+r_lv_b)/((r_w_full)*r_lv_c+r_lv_d)",
+   "checks": [
+    "((r_w_full)*r_lv_a+r_lv_b)/((r_w_full)*r_lv_c+r_lv_d)",
+    "((r_w_full)*r_lv_a+r_lv_b)/((r_w_full)*r_lv_c+r_lv_d)"
+   ],
+   "type": "Calculated",
+   "note": "GiveWell's method from its ORS and zinc analysis: the good the government's money would have done elsewhere is taken off. 1.000 when the government pays nothing. The grey columns give GiveWell's own values for its cases (0.797 and 0.886).",
+   "format": "0.000",
    "result": false,
    "text": false
   },
@@ -2222,10 +2366,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 7235.779527211599,
    "w_full": 0.019662444367422822,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 6.095357753901075
@@ -2311,10 +2459,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 28462.86110255925,
    "w_full": 0.07734473125695449,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 23.976866689655893
@@ -2400,10 +2552,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 16466.245217695145,
    "w_full": 0.08949046313964752,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 27.742043573290733
@@ -2489,10 +2645,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 28462.86110255925,
    "w_full": 0.09615831453567314,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 29.809077506058674
@@ -2578,10 +2738,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 28462.86110255925,
    "w_full": 0.056029254138896166,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 17.369068783057813
@@ -2667,10 +2831,14 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 10063.022213126818,
    "w_full": 0.027345169057409833,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 8.477002407797048
@@ -2756,16 +2924,20 @@
    "mshare": 0.9,
    "excl": 1.011,
    "vpd": 126.93666666666665,
-   "gov_share": 0.0,
-   "lev": 1,
    "full_units": 4519.952183333185,
    "w_full": 0.012282478759057566,
+   "gov_share": 0.0,
+   "lv_a": 0.9099999999999999,
+   "lv_b": 0.001299,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 1.0,
    "fung": 0.93,
    "bench": 0.003,
    "full_x": 3.8075684153078453
   },
   "Check 1": {
-   "top_full": 6.1168645205452234,
+   "top_full": 6.116954684243957,
    "cohort": 100000,
    "cost": 1.785,
    "campaigns": 1,
@@ -2784,15 +2956,19 @@
    "mshare": 0.8626388986,
    "excl": 1.011415788,
    "vpd": 131.09846560294488,
-   "gov_share": 1,
-   "lev": 0.7968584296,
    "w_full": 0.026556484535101045,
+   "gov_share": 1,
+   "lv_a": 0.905,
+   "lv_b": -0.0037410000000000004,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 0.7968701754385972,
    "fung": 0.9683267146,
    "bench": 0.00335,
-   "full_x": 6.1168645205452234
+   "full_x": 6.116954684243957
   },
   "Check 2": {
-   "top_full": 12.218698523191248,
+   "top_full": 12.21840624274368,
    "cohort": 100000,
    "cost": 1.907,
    "campaigns": 1,
@@ -2811,12 +2987,16 @@
    "mshare": 0.8955988883,
    "excl": 1.011415788,
    "vpd": 127.22857623650921,
-   "gov_share": 1,
-   "lev": 0.8857381345,
    "w_full": 0.049410767420907636,
+   "gov_share": 1,
+   "lv_a": 0.905,
+   "lv_b": -0.0037410000000000004,
+   "lv_c": 0.9099999999999999,
+   "lv_d": 0.001299,
+   "lev": 0.8857169469784414,
    "fung": 0.9352825124,
    "bench": 0.00335,
-   "full_x": 12.218698523191248
+   "full_x": 12.21840624274368
   }
  },
  "places": {
