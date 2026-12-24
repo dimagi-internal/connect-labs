@@ -21,6 +21,8 @@ from connect_labs.labs.models import LocalLabsRecord
 from connect_labs.workflow.data_access import WorkflowDataAccess, WorkflowRunRecord
 from connect_labs.workflow.run_codec import (
     CODEC_ID,
+    CODEC_ID_CONST,
+    CONST_MIN_ROWS,
     decode,
     decode_record_data,
     decode_snapshot,
@@ -407,6 +409,103 @@ class TestColumnarV2Maps:
         for _ in range(3000):
             v = gen()
             assert decode(encode(v)) == v
+
+
+class TestConstantColumns:
+    """columnar/3 stores a column with one value throughout a long list once."""
+
+    @pytest.fixture(autouse=True)
+    def pack_constants(self, monkeypatch):
+        monkeypatch.setattr("connect_labs.workflow.run_codec.PACK_CONSTANTS", True)
+
+    def _cases(self, n=CONST_MIN_ROWS):
+        return [{"id": f"c{i}", "opportunity_id": 765, "llo": "Partner", "visits": i % 7} for i in range(n)]
+
+    def test_packs_only_the_constant_columns(self):
+        encoded = encode(self._cases())
+        assert encoded["$cols"] == ["id", "opportunity_id", "llo", "visits"]
+        assert encoded["$const"] == {"opportunity_id": 765, "llo": "Partner"}
+        assert encoded["$rows"][1] == ["c1", 1]
+
+    def test_reads_back_identical_text_so_key_order_and_types_survive(self):
+        snap = {"state": {"snapshot": {"cases": self._cases()}}}
+        stored = encode_snapshot(snap)
+        assert stored["$codec"] == CODEC_ID_CONST
+        # Through JSON, as the store does; compared as text, where 1 and true differ.
+        assert json.dumps(decode_snapshot(json.loads(json.dumps(stored)))) == json.dumps(snap)
+        assert encode_snapshot(stored) is stored
+
+    def test_a_snapshot_with_nothing_to_pack_stays_columnar_2(self):
+        # What the previous release can read, so a deploy or rollback leaves it readable.
+        short = {"cases": self._cases(CONST_MIN_ROWS - 1)}
+        varying = {"cases": [{"id": i, "n": i % 2} for i in range(CONST_MIN_ROWS)]}
+        shaped = {"user": {"$cols": ["a"], "$const": {"a": 1}, "$rows": [[]]}}
+        for snap in (short, varying, shaped):
+            stored = encode_snapshot(snap)
+            assert stored["$codec"] == CODEC_ID == "columnar/2"
+            assert decode_snapshot(stored) == snap
+
+    def test_switched_off_it_writes_columnar_2_and_still_reads_columnar_3(self, monkeypatch):
+        snap = {"cases": self._cases(), "user": {"$cols": ["a"], "$const": {"a": 1}, "$rows": [[]]}}
+        packed = encode_snapshot(snap)
+        monkeypatch.setattr("connect_labs.workflow.run_codec.PACK_CONSTANTS", False)
+        plain = encode_snapshot(snap)
+        assert (packed["$codec"], plain["$codec"]) == (CODEC_ID_CONST, CODEC_ID)
+        assert decode_snapshot(packed) == decode_snapshot(plain) == snap
+        # A run read and saved again is not wrapped a second time.
+        assert encode_snapshot(packed) is packed
+
+    @pytest.mark.parametrize("values", [(1, True), (0, False), (1, 1.0), (0.0, -0.0), ("", None), (0, None)])
+    def test_values_python_calls_equal_are_not_collapsed(self, values):
+        rows = [{"id": i, "v": values[i % 2]} for i in range(CONST_MIN_ROWS)]
+        assert "$const" not in encode(rows)
+        assert json.dumps(decode(encode(rows))) == json.dumps(rows)
+
+    @pytest.mark.parametrize("value", [None, True, False, 0, "", "$cols", "x"])
+    def test_every_kind_of_constant_reads_back(self, value):
+        rows = [{"v": value, "id": i, "deep": [{"a": 1}, {"a": i}]} for i in range(CONST_MIN_ROWS)]
+        assert encode(rows)["$const"] == {"v": value}
+        assert json.dumps(decode(encode(rows))) == json.dumps(rows)
+
+    def test_a_list_whose_every_column_is_constant_keeps_its_length(self):
+        rows = [{"a": 1, "b": None}] * CONST_MIN_ROWS
+        assert decode(encode(rows)) == rows
+
+    def test_older_envelopes_leave_a_marker_shaped_dict_alone(self):
+        shaped = {"$cols": ["a"], "$const": {"a": 1}, "$rows": [[]]}
+        for codec in ("columnar/1", "columnar/2"):
+            assert decode_snapshot({"$codec": codec, "value": {"odd": shaped}}) == {"odd": shaped}
+
+    def test_round_trip_over_random_long_lists(self):
+        rng = random.Random(24)
+        names = ["a", "b", "$cols", "$rows", "$const", "$esc", "$map"]
+        marker = {"$cols": ["a"], "$const": {"a": 1}, "$rows": [[]]}
+        packed = 0
+        for _ in range(400):
+            cols = rng.sample(names, rng.randint(1, 5))
+            fixed = {c: rng.choice([None, True, 0, 1, 1.0, "s", "$const", marker]) for c in cols}
+            loose = {c for c in cols if rng.random() < 0.4}
+            rows = [
+                {c: rng.choice([0, 1, True, "t", marker, None]) if c in loose else fixed[c] for c in cols}
+                for _ in range(CONST_MIN_ROWS + rng.randint(-2, 3))
+            ]
+            snap = {"rows": rows, "odd": marker, "m": {"x": {"rows": rows}, "y": {"rows": []}}}
+            stored = encode_snapshot(snap)
+            packed += stored["$codec"] == CODEC_ID_CONST
+            assert json.dumps(decode_snapshot(json.loads(json.dumps(stored)))) == json.dumps(snap)
+        assert 100 < packed < 400  # both forms were exercised
+
+    def test_a_single_opportunity_case_list_over_the_cap_as_columnar_2_now_fits(self):
+        from connect_labs.workflow.templates import _SNAPSHOT_SIZE_HARD_BYTES, _check_snapshot_size
+
+        cases = [
+            {"entity_id": f"{i:036d}", "username": f"{i % 99:020d}", "opportunity_id": 765}
+            | {"first": "2026-10-01", "last": "2026-12-01", "visits": i % 9, "name": f"m{i:09d}", "llo": "Partner"}
+            for i in range(42_000)
+        ]
+        rows_only = {"$cols": list(cases[0]), "$rows": [list(c.values()) for c in cases]}
+        assert len(json.dumps(rows_only)) > _SNAPSHOT_SIZE_HARD_BYTES
+        _check_snapshot_size("indicator_opp_report", {"cases": cases})  # no raise
 
 
 def json_dumps(v):
