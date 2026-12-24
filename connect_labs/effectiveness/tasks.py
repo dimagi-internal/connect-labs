@@ -42,12 +42,15 @@ def check_model_sheets() -> list[str]:
     """
     from connect_labs.effectiveness import sheet_drift
 
-    status = sheet_drift.record(sheet_drift.check_all())
+    reports = sheet_drift.check_all()
+    status = sheet_drift.record(reports)
     if status["drifted"]:
         logger.error(
             "[effectiveness] live model Sheet(s) differ from the vendored spec: %s. "
-            "Labs refreshes from connect-cea-models (the daily re-vendor PR), so the change must reach it first.",
+            "Labs refreshes from connect-cea-models (the daily re-vendor PR), so the change must reach it first. "
+            "Vendored -> live: %s",
             ", ".join(status["drifted"]),
+            sheet_drift.what_moved(reports),
         )
     return status["drifted"]
 

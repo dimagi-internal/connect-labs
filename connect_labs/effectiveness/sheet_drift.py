@@ -56,6 +56,22 @@ def check_all(read=None) -> list[dict]:
     return [sheets_check.compare(model, read(sheet_id(meta[model]["sheet"]))) for model in engine.MODELS]
 
 
+def what_moved(reports: list[dict], limit: int = 5) -> str:
+    """Which cells of each drifted model differ, for the log: whoever reads the alert may not have the Sheet."""
+    said = []
+    for r in reports:
+        if r["in_sync"]:
+            continue
+        cells = [f"{d['column']} / {d['row']} {d['vendored']:.6g} -> {d['live']:.6g}" for d in r["differing"]]
+        rows = [f"row not in the Sheet: {label}" for label in r["rows_missing_in_live"]]
+        shown = cells[:limit] + rows[:limit]
+        said.append(
+            f"{r['model']}: {len(cells)} of {r['cells_compared']} cells differ, {len(rows)} rows missing"
+            + (f" ({'; '.join(shown)})" if shown else "")
+        )
+    return " | ".join(said)
+
+
 def record(reports: list[dict], now: datetime | None = None) -> dict:
     """Remember which models differ, so the models page can say so until the specs are refreshed."""
     status = {

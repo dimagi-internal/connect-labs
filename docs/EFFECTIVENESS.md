@@ -556,7 +556,7 @@ exports a `spec.json` Labs vendors. Labs reads no Sheet at run time.
    numbers, so a model change is seen in review.
 
 A daily task (`tasks.check_model_sheets`, 06:12 UTC) runs the same check inside Labs, where the service account already is. On drift it logs an
-ERROR (Sentry) and the models page shows a one-line note until the specs are refreshed; a Sheet it cannot read fails the task.
+ERROR (Sentry) naming the first few cells that moved, and the models page shows a one-line note until the specs are refreshed; a Sheet it cannot read fails the task.
 
 **Automatic re-vendor.** ACE runs `scripts/cea_models_sync.sh` daily (a canopy schedule on ACE's runner, with ACE's own
 GitHub access, because `connect-cea-models` is private and this repository holds no secret that can read it). It
