@@ -6,6 +6,8 @@ Formplayer.
 * ``contract.py``: XForm -> `Contract`; a `Form` run over answers gives the submission.
 * ``direct.py``: the rules (which forms a build has, the user's own open case, the stale-contract
   check, the request and response shapes) over a `direct.Source`.
+* ``caseload.py``: keeping a large caseload up to date from what changed, confirmed by HQ
+  (``docs/CASE_READS.md``).
 
 Labs' `Source` is ``connect_web/direct.py`` (``LabsSource``: the build's files and the worker's
 restore from CommCare HQ over HTTP, the form POSTed to HQ's receiver); the API routes call that

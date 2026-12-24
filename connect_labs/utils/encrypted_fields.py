@@ -40,6 +40,12 @@ def _fernet() -> MultiFernet | None:
     return MultiFernet([Fernet(k.encode()) for k in keys]) if keys else None
 
 
+def can_encrypt() -> bool:
+    """Whether a key is set. Without one `encrypt` may return its value as it is, so ask first where
+    a value must not be stored in clear."""
+    return bool(_keys())
+
+
 def encrypt(value: str) -> str:
     fernet = _fernet()
     if fernet is None:

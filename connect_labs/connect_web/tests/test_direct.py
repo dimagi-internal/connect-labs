@@ -19,8 +19,10 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from connect_labs.connect_web import service
-from connect_labs.workspace_core import contract
+from connect_labs.connect_web import direct, service
+from connect_labs.connect_web.errors import HQError
+from connect_labs.utils import encrypted_fields
+from connect_labs.workspace_core import caseload, contract
 from connect_labs.workspace_core import direct as core
 from connect_labs.workspace_core import xpath
 
@@ -341,3 +343,73 @@ def test_contract_forms_and_cases_routes(acting, servers):
     cases = _post(acting, "cases", case_types=["hearing_followup"]).json()["cases"]
     assert [c["case_id"] for c in cases] == [FOLLOW_UP]  # the closed one is left out
     assert _post(acting, "case", case_id="someone-elses").json()["error"]["code"] == "CASE_NOT_YOURS"
+
+
+# -- a large caseload is kept and synced ----------------------------------------------------------
+
+
+@pytest.fixture
+def large(monkeypatch):
+    monkeypatch.setattr(caseload, "SYNC_ABOVE", 1)
+
+
+def _restores(servers):
+    return [dict(r.url.params) for r in servers.requests if r.url.path.endswith("/phone/restore/")]
+
+
+def _case_ids(client):
+    return {c["case_id"] for c in _post(client, "cases").json()["cases"]}
+
+
+@pytest.mark.django_db
+def test_a_large_caseload_is_synced_on_the_next_request(acting, servers, large):
+    everything = _case_ids(acting)
+    head, _, rest = servers.restore_xml.partition("<case ")
+    servers.restore_xml = head + "</OpenRosaResponse>"  # nothing changed since
+    assert _case_ids(acting) == everything
+    first, changes, check = _restores(servers)
+    assert "since" not in first
+    assert changes["since"] == "0a1b2c3d4e5f" and changes["state"].startswith("ccsh:")
+    assert check["state"] == changes["state"]
+
+
+@pytest.mark.django_db
+def test_when_hq_disagrees_everything_is_read_again(acting, servers, large, monkeypatch):
+    _case_ids(acting)
+    asked = []
+
+    def fetch(hq_base, domain, token, since="", state=""):
+        asked.append(since)
+        if since:
+            raise HQError(status=412)
+        return servers.restore_xml.encode()
+
+    monkeypatch.setattr(direct.work_areas, "fetch_restore", fetch)
+    assert FOLLOW_UP in _case_ids(acting)
+    assert asked == ["0a1b2c3d4e5f", ""]
+
+
+@pytest.mark.django_db
+def test_the_kept_caseload_is_ciphertext_and_needs_a_key(acting, servers, large, monkeypatch, settings):
+    stored = {}
+    real = direct.lcache._set
+    monkeypatch.setattr(
+        direct.lcache,
+        "_set",
+        lambda k, v, ttl: (stored.update({k: v}) if ":caseload:" in k else None, real(k, v, ttl)),
+    )
+    _case_ids(acting)
+    (value,) = stored.values()
+    assert value.startswith(encrypted_fields.PREFIX) and "Mateo" not in value
+
+    stored.clear()
+    monkeypatch.setattr(encrypted_fields, "can_encrypt", lambda: False)
+    _case_ids(acting)
+    assert stored == {}
+
+
+@pytest.mark.django_db
+def test_a_small_caseload_is_neither_kept_nor_synced(acting, servers):
+    _case_ids(acting)
+    _case_ids(acting)
+    assert [("since" in q) for q in _restores(servers)] == [False, False]

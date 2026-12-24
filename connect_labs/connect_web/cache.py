@@ -38,6 +38,9 @@ key                         TTL      dropped by
 ``player-warm[:<opp>:<k>]`` 5 min    set when a checkout (bare) or an opportunity page (that
                                      opportunity and app) queues the player warm
                                      (`service.schedule_player_warm`): at most once per window
+``caseload:<host>:<domain>`` 30 min  nothing: brought up to date with HQ on every read
+                                     (`workspace_core.caseload`). Large caseloads only, and only
+                                     as ciphertext (`direct.LabsSource._hold`)
 =========================== ======== ===========================================================
 
 **Per request**, values are also memoised on the `WorkerSession` object a view loaded, so one
@@ -46,7 +49,8 @@ keeps the player and the progress poll from both fetching the list at once.
 
 **Never cached:** the result of a POST, Formplayer responses or form state, tokens (they stay in
 Postgres, encrypted — Redis is shared and unencrypted), anything decrypted (a message attachment is
-cached only as the ciphertext the channel key opens), and errors (except the 30-second "no
+cached only as the ciphertext the channel key opens; a caseload only encrypted with labs' own key),
+and errors (except the 30-second "no
 released build"). **A cache failure is never an error:** every read falls back to a direct
 fetch, every write is best-effort (labs' Redis client already swallows connection errors with
 ``IGNORE_EXCEPTIONS``; this module also catches anything else a backend raises).

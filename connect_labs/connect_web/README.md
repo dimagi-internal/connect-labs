@@ -757,6 +757,8 @@ the instance is POSTed to HQ's secure receiver as the worker. The rules live in
 `connect_labs/workspace_core/` (`contract.py`, `xpath.py`, `direct.py`; standard library only,
 tested without a database); `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
 cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
+A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
+every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).
 
 **Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
 `views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry

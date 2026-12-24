@@ -12,7 +12,9 @@ gets things from, and the API's entry point (`api.py`'s ``Direct*View``):
 * **The build's files** are read by id (``apps/download/<build>/suite.xml`` and
   ``modules-N/forms-M.xml``, no auth, as the media profile is), bounded, and kept a day (a build
   never changes).
-* **The worker's cases** come from their HQ restore.
+* **The worker's cases** come from their HQ restore. A large caseload is kept between requests and
+  brought up to date with what changed (`workspace_core.caseload`): encrypted, for
+  `CASELOAD_TTL`, and never stored where labs has no encryption key.
 * **The submission** goes to ``<hq>/a/<domain>/receiver/secure/<build_id>/`` with the worker's
   bearer token (the secure receiver: the plain one ignores a bearer, formplayer patch 0001), as
   ``xml_submission_file``. HQ's answer is passed on; a 201 is success.
@@ -23,13 +25,19 @@ through Formplayer (captured live) and through `contract.Form` give the same ins
 
 from __future__ import annotations
 
+import base64
 import functools
+import json
 import logging
 import xml.etree.ElementTree as ET
+import zlib
+from dataclasses import asdict
 from urllib.parse import quote, urlsplit
 
 from django.views.decorators.debug import sensitive_variables
 
+from connect_labs.utils import encrypted_fields
+from connect_labs.workspace_core import caseload
 from connect_labs.workspace_core import direct as core
 
 from . import cache as lcache
@@ -42,6 +50,8 @@ logger = logging.getLogger(__name__)
 MAX_BUILD_FILE = 4 * 1024 * 1024
 #: A build never changes: its files are kept a day.
 BUILD_FILES_TTL = 24 * 3600
+#: How long a large caseload is kept, encrypted, after it was last read.
+CASELOAD_TTL = 30 * 60
 #: The submission's own budget (HQ processes the form before answering).
 SUBMIT_BUDGET = 60
 
@@ -100,10 +110,42 @@ class LabsSource:
     def restore(self) -> core.Restore:
         if self._restore is None:
             token = service.hq_token(self.session, self.target.domain, self.target.hq_base)
-            self._restore = core.parse_restore(
-                work_areas.fetch_restore(self.target.hq_base, self.target.domain, token)
-            )
+
+            def fetch(since: str, state: str) -> bytes:
+                try:
+                    return work_areas.fetch_restore(self.target.hq_base, self.target.domain, token, since, state)
+                except HQError as exc:
+                    if since and exc.status == 412:
+                        raise caseload.SyncRefused from None
+                    raise
+
+            self._restore = caseload.refresh(self._held(), fetch)
+            self._hold(self._restore)
         return self._restore
+
+    def _held_key(self) -> str | None:
+        return lcache.key(self.session, f"caseload:{urlsplit(self.target.hq_base).netloc}:{self.target.domain}")
+
+    def _held(self) -> core.Restore | None:
+        """The caseload kept from an earlier request, or None. Unreadable is the same as absent."""
+        key = self._held_key()
+        stored = lcache._get(key) if key else None
+        if not isinstance(stored, str):
+            return None
+        try:
+            return core.Restore(**json.loads(zlib.decompress(base64.b64decode(encrypted_fields.decrypt(stored)))))
+        except (encrypted_fields.EncryptionKeyError, ValueError, TypeError, zlib.error):
+            return None
+
+    def _hold(self, restore: core.Restore) -> None:
+        """Keep a caseload large enough to be synced. Beneficiaries' data: only ever as ciphertext."""
+        key = self._held_key()
+        if not key or not restore.sync_token or len(restore.cases) < caseload.SYNC_ABOVE:
+            return
+        if not encrypted_fields.can_encrypt():
+            return
+        packed = base64.b64encode(zlib.compress(json.dumps(asdict(restore)).encode(), 1)).decode()
+        lcache._set(key, encrypted_fields.encrypt(packed), CASELOAD_TTL)
 
     @sensitive_variables("token")
     def submit(self, xml: bytes) -> core.Submitted:
