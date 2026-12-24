@@ -6,6 +6,7 @@ HTTP plumbing.
 """
 
 import ast
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -41,10 +42,22 @@ class FakeSource:
     def xform(self, location):
         return (FIX / (location.lstrip("./").replace("/", "-"))).read_bytes()
 
-    def restore(self):
+    def cases(self):
         return direct.parse_restore((FIX / "restore.xml").read_bytes())
 
-    def submit(self, xml):
+    def user_data(self):
+        return self.cases().user_data
+
+    def outside(self, address):
+        return None
+
+    def fetch(self, address, params):
+        return None
+
+    def strings(self, language):
+        return {}
+
+    def submit(self, xml, attachments):
         self.submitted.append(xml)
         return direct.Submitted(accepted=self.accept, message="" if self.accept else "refused by receiver")
 
@@ -54,7 +67,7 @@ def fixed_clock(monkeypatch):
     monkeypatch.setattr(direct, "now", lambda: datetime(2026, 12, 18, 19, 10, tzinfo=UTC))
 
 
-def test_the_core_imports_nothing_but_the_standard_library_and_itself():
+def test_the_core_imports_nothing_but_the_standard_library_cryptography_and_itself():
     for path in CORE.glob("*.py"):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
@@ -66,21 +79,11 @@ def test_the_core_imports_nothing_but_the_standard_library_and_itself():
                 continue
             for name in names:
                 top = name.split(".")[0]
-                assert top in _STDLIB, f"{path.name} imports {name}: the core is stdlib-only"
+                assert top in ALLOWED, f"{path.name} imports {name}: the core takes nothing from its host"
 
 
-_STDLIB = {
-    "__future__",
-    "collections",
-    "dataclasses",
-    "datetime",
-    "hashlib",
-    "math",
-    "re",
-    "typing",
-    "uuid",
-    "xml",
-}
+#: ``cryptography`` is for the two functions CommCare's XPath has to encrypt and decrypt a text.
+ALLOWED = {*sys.stdlib_module_names, "cryptography"}
 
 
 def test_submit_checks_the_contract_and_hands_the_form_to_the_source():

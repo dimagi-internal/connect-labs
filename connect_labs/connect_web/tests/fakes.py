@@ -202,6 +202,7 @@ class FakeServers:
         #: The worker's restore (``/a/<domain>/phone/restore/``): work-area cases and others.
         self.restore_xml = WORK_AREA_RESTORE
         #: HQ's remote search (``/a/<domain>/phone/search/``): its status and body.
+        self.claim_status = 201
         self.search_answer = (200, '<results id="case"/>')
         self.restore_status = 200
         self.restores_served = 0
@@ -348,7 +349,12 @@ class FakeServers:
                 self.valid_hq_tokens.add(token)
             return httpx.Response(200, json={"access_token": token, "expires_in": self.hq_token_ttl})
         parts = path.strip("/").split("/")
-        if len(parts) == 4 and parts[0] == "a" and parts[2:4] == ["phone", "search"]:
+        if parts[0] == "a" and parts[2:] == ["phone", "claim-case"]:
+            auth = request.headers.get("Authorization", "")
+            if not auth.startswith("Bearer ") or auth[7:] not in self.valid_hq_tokens:
+                return httpx.Response(401, text="")
+            return httpx.Response(self.claim_status, text="")
+        if len(parts) in (4, 5) and parts[0] == "a" and parts[2:4] == ["phone", "search"]:
             auth = request.headers.get("Authorization", "")
             if not auth.startswith("Bearer ") or auth[7:] not in self.valid_hq_tokens:
                 return httpx.Response(401, text="")

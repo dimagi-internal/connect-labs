@@ -753,10 +753,11 @@ plain-language errors (404 for a menu, form or question the app doesn't have):
 A second path saves **without Formplayer** (deliver app only): `direct/forms`, `direct/contract`,
 `direct/cases`, `direct/case`, `direct/search` and `direct/submit` (`api.Direct*View` → `direct.py`). The released
 XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
-the instance is POSTed to HQ's secure receiver as the worker. The rules live in
-`connect_labs/workspace_core/` (`contract.py`, `xpath.py`, `direct.py`; standard library only,
-tested without a database); `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
+the instance is POSTed to HQ's secure receiver as the worker. The rules and the form engine live in
+`connect_labs/workspace_core/` (its `__init__.py` says what each module does), tested against
+commcare-core without a database; `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
 cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
+A form that asks a web address, or reads stock levels, is refused (`FORM_NOT_DIRECT`).
 A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
 every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).
 `direct/search` is for a caseload too large to download at all: HQ's remote search, for the worker's own

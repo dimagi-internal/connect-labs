@@ -1,11 +1,11 @@
-"""The direct submission path (labs' `direct.py` over `direct.py`, `contract.py` and `xpath.py` in
+"""The direct submission path (labs' `direct.py` over `direct.py`, `contract.py`, `form.py` and `xpath.py` in
 connect_labs/workspace_core): a form submitted to HQ's receiver without Formplayer.
 
 Three kinds of test:
 
 * **Differential** -- the same answers, through Formplayer (captured live on labs, 2026-12-18,
   ACE Test 4, the Sprouts app's build 12461e2b, `connect_web_form_instance`) and through
-  `contract.Form`, give the same instance: every element, attribute and value, apart from what
+  `form.Form`, give the same instance: every element, attribute and value, apart from what
   differs between any two runs (timeStart, instanceID, deviceID, appVersion, a new case's id).
 * **The contract refuses** what Formplayer would refuse (required, constraint, choices, a question
   that isn't asked) and what isn't a question at all (a calculated value, a case block).
@@ -26,7 +26,9 @@ from connect_labs.connect_web.errors import HQError
 from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload, contract
 from connect_labs.workspace_core import direct as core
-from connect_labs.workspace_core import xpath
+from connect_labs.workspace_core import form, xpath
+from connect_labs.workspace_core.casedb import casedb
+from connect_labs.workspace_core.files import File
 from connect_labs.workspace_core.search import SavedQuery
 
 from . import fakes
@@ -93,13 +95,10 @@ def test_xpath_skips_a_non_relevant_node_in_the_main_instance():
 @pytest.mark.parametrize(
     "expr",
     [
-        "format-date(today(), '%Y')",  # a function not implemented
+        "normalize-space(/data/a)",  # XPath's, but not a function CommCare has
         "/data//q",  # descendant axis
         "/data/a | /data/b",  # union
         "ancestor::data",  # axes
-        "instance('locations')/x",  # a lookup table / fixture
-        "regex(., '\\p{L}+')",  # a regex construct Java and Python read differently
-        "/data/*",
     ],
 )
 def test_xpath_refuses_what_it_does_not_implement_exactly(expr):
@@ -132,17 +131,17 @@ def test_the_log_contact_contract_describes_questions_cases_and_the_deliver_unit
 
 def test_a_form_using_anything_unsupported_is_not_eligible():
     xml = (FIX / "modules-2-forms-1.xml").read_text()
-    xml = xml.replace("calculate=\"'closed'\"", "calculate=\"format-date(today(), '%e')\"")
+    xml = xml.replace("calculate=\"'closed'\"", "calculate=\"normalize-space('closed')\"")
     xml = xml.replace(
         '<instance src="jr://instance/casedb" id="casedb"/>',
-        '<instance src="jr://instance/casedb" id="casedb"/><instance src="jr://fixture/item-list:x" id="x"/>',
+        '<instance src="jr://instance/casedb" id="casedb"/><instance src="jr://instance/unknown" id="x"/>',
     )
     c = contract.compile_xform(xml)
     assert not c.eligible
-    assert any("format-date" in u for u in c.unsupported)
+    assert any("normalize-space" in u for u in c.unsupported)
     assert any("secondary instance 'x'" in u for u in c.unsupported)
     with pytest.raises(contract.ContractError):
-        contract.Form(c, _session({"case_id": FOLLOW_UP}))
+        form.Form(c, _session({"case_id": FOLLOW_UP}))
 
 
 def test_the_suite_says_which_case_each_form_needs_and_which_ids_are_new():
@@ -159,15 +158,15 @@ def test_the_suite_says_which_case_each_form_needs_and_which_ids_are_new():
 # -- differential: Formplayer and the direct path give the same submission ---------------------
 
 
-def _session(data: dict) -> contract.Session:
+def _session(data: dict) -> form.Session:
     r = _restore()
-    return contract.Session(
+    return form.Session(
         user_id=r.user_id,
         username=r.username,
         device_id="test",
         app_version="test",
         data=data,
-        casedb=contract.casedb(r.cases),
+        casedb=casedb(r),
         now=NOW,
     )
 
@@ -184,10 +183,10 @@ DIFFERENTIAL = [
 ]
 
 
-@pytest.mark.parametrize("name,form,extra", DIFFERENTIAL)
-def test_the_direct_instance_equals_formplayers(name, form, extra):
+@pytest.mark.parametrize("name,source,extra", DIFFERENTIAL)
+def test_the_direct_instance_equals_formplayers(name, source, extra):
     fixture = json.loads((FIX / f"{name}.answers.json").read_text())
-    f = contract.Form(_contract(form), _session({"case_id": fixture["case_id"], **extra}))
+    f = form.Form(_contract(source), _session({"case_id": fixture["case_id"], **extra}))
     f.answer(fixture["answers"])
     f.validate()
     known = {USER, BABY} | ({FOLLOW_UP} if name != "open_hearing_followup" else set())
@@ -197,7 +196,7 @@ def test_the_direct_instance_equals_formplayers(name, form, extra):
 
 
 def test_finalize_fills_time_end_and_date_modified_as_a_submit_does():
-    f = contract.Form(_contract("modules-2-forms-1"), _session({"case_id": FOLLOW_UP}))
+    f = form.Form(_contract("modules-2-forms-1"), _session({"case_id": FOLLOW_UP}))
     f.answer({"close_reason": "moved", "close_date": "2026-12-17"})
     f.validate()
     f.finalize("39.7 -86.1 220 10")
@@ -227,7 +226,7 @@ GOOD = {
 
 
 def _check(answers):
-    f = contract.Form(_contract("modules-2-forms-0"), _session({"case_id": FOLLOW_UP}))
+    f = form.Form(_contract("modules-2-forms-0"), _session({"case_id": FOLLOW_UP}))
     f.answer(answers)
     f.validate()
     return f
@@ -487,3 +486,75 @@ def test_a_saved_query_runs_as_the_worker(acting, servers):
     assert direct.run_query(session, OPP, [query], "visits") == {"rows": [{"case_id": "v1", "n": "3"}], "more": False}
     (call,) = _searches(servers)
     assert parse_qs(call.content.decode())["worker"] == [USER]
+
+
+# -- what else a form reads or needs from HQ -------------------------------------------------------
+
+LOOKUPS = (
+    '<fixture id="user-groups" user_id="u"><groups><group id="team-1"/></groups></fixture>'
+    '<fixture id="item-list:town" user_id="u"><town_list><town><name>Abc</name></town></town_list></fixture>'
+)
+
+
+@pytest.fixture
+def source(acting, servers):
+    head, tag, rest = servers.restore_xml.partition("</Registration>")
+    servers.restore_xml = head + tag + LOOKUPS + rest
+    session = service.current_session(User.objects.get(pk=acting.session["_auth_user_id"]))
+    return lambda: direct._source(session, OPP, "deliver")
+
+
+@pytest.mark.django_db
+def test_a_lookup_table_comes_from_the_workers_restore_and_is_kept_encrypted(source, servers, monkeypatch):
+    stored = {}
+    real = direct.lcache._set
+    monkeypatch.setattr(direct.lcache, "_set", lambda k, v, ttl: (stored.update({k: v}), real(k, v, ttl)))
+    assert source().outside("jr://fixture/item-list:town").findtext("{*}town/{*}name") == "Abc"
+    assert source().outside("jr://fixture/item-list:elsewhere") is None
+    (asked,) = _restores(servers)  # once, for both
+    assert "skip_fixtures" not in asked
+    (value,) = (v for k, v in stored.items() if ":lookups:" in k)
+    assert value.startswith(encrypted_fields.PREFIX) and "Abc" not in value
+
+
+@pytest.mark.django_db
+def test_what_labs_does_not_read_for_a_form_is_refused(source):
+    for ask in (lambda s: s.outside("jr://instance/ledgerdb"), lambda s: s.fetch("https://example.org/", [])):
+        with pytest.raises(core.InvalidInput) as refused:
+            ask(source())
+        assert refused.value.code == core.FORM_NOT_DIRECT
+
+
+@pytest.mark.django_db
+def test_a_forms_own_search_and_claim_go_to_hq_as_the_worker(source, servers):
+    servers.search_answer = (200, '<results id="case"><case case_id="far" case_type="baby"/></results>')
+    app = source().target.cc_app_id
+    found = source().form_search("nets-deliver", "search", app, {"case_type": ["baby"], "name": ["Mateo", "Ana"]})
+    assert [c.get("case_id") for c in found] == ["far"]
+    source().claim(["far", "far"])
+    search, claim = (r for r in servers.requests if "/phone/" in r.url.path and "restore" not in r.url.path)
+    assert search.url.path == f"/a/nets-deliver/phone/search/{app}/" and not search.url.query
+    assert parse_qs(search.content.decode()) == {"case_type": ["baby"], "name": ["Mateo", "Ana"]}
+    assert claim.url.path == "/a/nets-deliver/phone/claim-case/"
+    assert parse_qs(claim.content.decode()) == {"case_id": ["far"]}
+    for project, other in (("someone-elses", app), ("nets-deliver", "another-app")):
+        with pytest.raises(core.InvalidInput):
+            source().form_search(project, "search", other, {})
+
+
+@pytest.mark.django_db
+def test_a_claim_hq_has_no_such_case_for_is_refused(source, servers):
+    servers.claim_status = 410
+    with pytest.raises(core.InvalidInput) as refused:
+        source().claim(["gone"])
+    assert refused.value.code == core.CASE_NOT_YOURS
+
+
+@pytest.mark.django_db
+def test_a_file_goes_with_the_form_under_the_type_labs_gives_it(source, servers):
+    page = File("notes.html", 5, b"<p>hi", b"<p>hi")
+    assert source().submit(b"<?xml version='1.0'?><data></data>", {"a1.html": page}).accepted
+    (call,) = (r for r in servers.requests if "/receiver/" in r.url.path)
+    body = call.read()
+    assert b'name="a1.html"; filename="a1.html"' in body and b"<p>hi" in body
+    assert b"Content-Type: text/plain" in body and b"text/html" not in body  # HQ would run it as a page

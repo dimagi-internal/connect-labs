@@ -1,0 +1,3375 @@
+{
+"form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model>\n<instance><data xmlns=\"http://t/x\" name=\"t\"><i>3</i><f>2.50</f><d>2026-02-03</d><dt>2026-02-03T04:05:06.789Z</dt><t>10:20:30</t><g>1.5 2.5 3.456 4</g><b/><none/><ms>x z</ms><s1>x</s1><hidden>secret</hidden><r><n>1</n><s>x</s></r><r><n>2</n><s>y</s></r><r><n>3</n><s>x</s></r></data></instance>\n<instance id=\"t\" src=\"jr://fixture/item-list:t\"/><instance id=\"mix\" src=\"jr://fixture/item-list:mix\"/><instance id=\"missing\" src=\"jr://fixture/item-list:missing\"/>\n<bind nodeset=\"/data/i\" type=\"xsd:int\"/><bind nodeset=\"/data/f\" type=\"xsd:decimal\"/><bind nodeset=\"/data/d\" type=\"xsd:date\"/><bind nodeset=\"/data/dt\" type=\"xsd:dateTime\"/><bind nodeset=\"/data/t\" type=\"xsd:time\"/><bind nodeset=\"/data/g\" type=\"geopoint\"/><bind nodeset=\"/data/b\" type=\"xsd:boolean\" calculate=\"true()\"/><bind nodeset=\"/data/hidden\" relevant=\"false()\"/><bind nodeset=\"/data/r/n\" type=\"xsd:int\"/>\n<itext><translation lang=\"en\" default=\"\"><text id=\"hello-label\"><value>Hello there</value></text><text id=\"x-label\"><value>Ex</value></text></translation></itext></model></h:head><h:body>\n<input ref=\"/data/i\"><label>i</label></input><select1 ref=\"/data/s1\"><label>s</label><item><label ref=\"jr:itext('x-label')\"/><value>x</value></item><item><label>Why</label><value>y</value></item></select1><select ref=\"/data/ms\"><label>s</label><item><label>X</label><value>x</value></item><item><label>Y</label><value>y</value></item><item><label>Z</label><value>z</value></item></select>\n<group ref=\"/data/r\"><label>r</label><repeat nodeset=\"/data/r\"><input ref=\"/data/r/n\"><label>n</label></input><input ref=\"/data/r/s\"><label>s</label></input></repeat></group></h:body></h:html>",
+"instances": {
+"mix": "<m q=\"7\"><a z=\"1\">1</a><b z=\"2\">2</b><a z=\"01\">3</a><c>4</c><a>5</a></m>",
+"t": "<root><item k=\"1\"><id>a</id><name>Ay</name></item><item k=\"2\"><id>b</id><name>Bee</name></item><item k=\"3\"><id>c</id><name>Sea</name></item></root>"
+},
+"runs": [
+{
+"tz": "UTC",
+"context": "/data/i",
+"cases": [
+[
+"true",
+"true()",
+"Boolean",
+"true"
+],
+[
+"false",
+"false()",
+"Boolean",
+"false"
+],
+[
+"not",
+"not(1)",
+"Boolean",
+"false"
+],
+[
+"not",
+"not('')",
+"Boolean",
+"true"
+],
+[
+"not",
+"not('false')",
+"Boolean",
+"false"
+],
+[
+"not",
+"not(0)",
+"Boolean",
+"true"
+],
+[
+"not",
+"not(/data/none)",
+"Boolean",
+"true"
+],
+[
+"boolean",
+"boolean('x')",
+"Boolean",
+"true"
+],
+[
+"boolean",
+"boolean('')",
+"Boolean",
+"false"
+],
+[
+"boolean",
+"boolean(0)",
+"Boolean",
+"false"
+],
+[
+"boolean",
+"boolean(0.0000000000001)",
+"Boolean",
+"false"
+],
+[
+"boolean",
+"boolean(number('x'))",
+"Boolean",
+"false"
+],
+[
+"boolean",
+"boolean(/data/d)",
+"Boolean",
+"true"
+],
+[
+"boolean-from-string",
+"boolean-from-string('TRUE')",
+"Boolean",
+"true"
+],
+[
+"boolean-from-string",
+"boolean-from-string('1')",
+"Boolean",
+"true"
+],
+[
+"boolean-from-string",
+"boolean-from-string(1)",
+"Boolean",
+"true"
+],
+[
+"boolean-from-string",
+"boolean-from-string('yes')",
+"Boolean",
+"false"
+],
+[
+"number",
+"number('12.5')",
+"Double",
+"12.5"
+],
+[
+"number",
+"number(' 12 ')",
+"Double",
+"12.0"
+],
+[
+"number",
+"number('1e3')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number('+5')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number('abc')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number('')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number('2026-01-02')",
+"Double",
+"20455.0"
+],
+[
+"number",
+"number('2026-13-02')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number(true())",
+"Double",
+"1.0"
+],
+[
+"number",
+"number(/data/d)",
+"Double",
+"20487.0"
+],
+[
+"number",
+"number('1.')",
+"Double",
+"1.0"
+],
+[
+"number",
+"number('.5')",
+"Double",
+"0.5"
+],
+[
+"number",
+"number('--1')",
+"Double",
+"NaN"
+],
+[
+"number",
+"number('5-')",
+"Double",
+"NaN"
+],
+[
+"int",
+"int(2.9)",
+"Double",
+"2.0"
+],
+[
+"int",
+"int(-2.9)",
+"Double",
+"-2.0"
+],
+[
+"int",
+"int('7.1')",
+"Double",
+"7.0"
+],
+[
+"int",
+"int('x')",
+"Double",
+"NaN"
+],
+[
+"int",
+"int(-0.5)",
+"Double",
+"-0.0"
+],
+[
+"int",
+"int(10000000000)",
+"Double",
+"1.0E10"
+],
+[
+"double",
+"double('3.5')",
+"Double",
+"3.5"
+],
+[
+"double",
+"double(/data/d)",
+"Double",
+"20487.0"
+],
+[
+"double",
+"double(/data/dt)",
+"Double",
+"20487.0"
+],
+[
+"double",
+"double('x')",
+"Double",
+"NaN"
+],
+[
+"string",
+"string(1)",
+"String",
+"1"
+],
+[
+"string",
+"string(1.5)",
+"String",
+"1.5"
+],
+[
+"string",
+"string(0.1 + 0.2)",
+"String",
+"0.30000000000000004"
+],
+[
+"string",
+"string(1 div 3)",
+"String",
+"0.3333333333333333"
+],
+[
+"string",
+"string(100000000)",
+"String",
+"100000000"
+],
+[
+"string",
+"string(12345678901)",
+"String",
+"1.2345678901E10"
+],
+[
+"string",
+"string(1234567.891)",
+"String",
+"1234567.891"
+],
+[
+"string",
+"string(0.0001)",
+"String",
+"1.0E-4"
+],
+[
+"string",
+"string(0.00001234)",
+"String",
+"1.234E-5"
+],
+[
+"string",
+"string(1 div 0)",
+"String",
+"Infinity"
+],
+[
+"string",
+"string(-1 div 0)",
+"String",
+"-Infinity"
+],
+[
+"string",
+"string(0 div 0)",
+"String",
+"NaN"
+],
+[
+"string",
+"string(true())",
+"String",
+"true"
+],
+[
+"string",
+"string(/data/d)",
+"String",
+"2026-02-03"
+],
+[
+"string",
+"string(/data/dt)",
+"String",
+"2026-02-03"
+],
+[
+"string",
+"string(/data/i)",
+"String",
+"3"
+],
+[
+"string",
+"string(/data/f)",
+"String",
+"2.5"
+],
+[
+"string",
+"string(-0.0000000000001)",
+"String",
+"0"
+],
+[
+"string",
+"string(2.0000000000001)",
+"String",
+"2"
+],
+[
+"string",
+"string(1000000000000000000000)",
+"String",
+"1.0E21"
+],
+[
+"string",
+"string(/data/t)",
+"String",
+"10:20:30.000"
+],
+[
+"string",
+"string(/data/g)",
+"String",
+"1.5 2.5 3.45 4.0"
+],
+[
+"string",
+"string(/data/b)",
+"String",
+"true"
+],
+[
+"date",
+"date('2026-02-03')",
+"Date",
+"2026-02-03T00:00:00.000Z"
+],
+[
+"date",
+"date('2026-2-3')",
+"Date",
+"2026-02-03T00:00:00.000Z"
+],
+[
+"date",
+"date(0)",
+"Date",
+"1970-01-01T00:00:00.000Z"
+],
+[
+"date",
+"date(20000)",
+"Date",
+"2024-10-04T00:00:00.000Z"
+],
+[
+"date",
+"date(20000.9)",
+"Date",
+"2024-10-04T00:00:00.000Z"
+],
+[
+"date",
+"date(-1.5)",
+"Date",
+"1969-12-31T00:00:00.000Z"
+],
+[
+"date",
+"date('')",
+"String",
+""
+],
+[
+"date",
+"date('nope')",
+"Error",
+"XPathTypeMismatchException: converting string nope to date"
+],
+[
+"date",
+"date('2026-02-30')",
+"Error",
+"XPathTypeMismatchException: converting string 2026-02-30 to date"
+],
+[
+"date",
+"date('2026-02-03T04:05:06.789Z')",
+"Date",
+"2026-02-03T04:05:06.788Z"
+],
+[
+"date",
+"date(/data/d)",
+"Date",
+"2026-02-03T00:00:00.000Z"
+],
+[
+"date",
+"date(/data/dt)",
+"Date",
+"2026-02-03T00:00:00.000Z"
+],
+[
+"date",
+"date('x' + 1)",
+"Double",
+"NaN"
+],
+[
+"date",
+"date('2026-02-03') + 1",
+"Double",
+"20488.0"
+],
+[
+"date",
+"date(date('2026-02-03') + 30)",
+"Date",
+"2026-03-05T00:00:00.000Z"
+],
+[
+"date",
+"date(99999999999)",
+"Error",
+"XPathTypeMismatchException: converting out-of-range value to date"
+],
+[
+"date",
+"date('2026-02-03 10:00')",
+"Error",
+"XPathTypeMismatchException: converting string 2026-02-03 10:00 to date"
+],
+[
+"if",
+"if(true(), 'a', 'b')",
+"String",
+"a"
+],
+[
+"if",
+"if('', 'a', 'b')",
+"String",
+"b"
+],
+[
+"if",
+"if(1 > 2, 'a', 3)",
+"Double",
+"3.0"
+],
+[
+"if",
+"if(true(), 'a', nope())",
+"String",
+"a"
+],
+[
+"cond",
+"cond(false(), 'a', true(), 'b', 'c')",
+"String",
+"b"
+],
+[
+"cond",
+"cond(false(), 'a', 'c')",
+"String",
+"c"
+],
+[
+"cond",
+"cond(1, 2, 3)",
+"Double",
+"2.0"
+],
+[
+"coalesce",
+"coalesce('', 'b')",
+"String",
+"b"
+],
+[
+"coalesce",
+"coalesce('a', 'b')",
+"String",
+"a"
+],
+[
+"coalesce",
+"coalesce(/data/none, '', 'z')",
+"String",
+"z"
+],
+[
+"coalesce",
+"coalesce(number('x'), 4)",
+"Double",
+"4.0"
+],
+[
+"coalesce",
+"coalesce('')",
+"String",
+""
+],
+[
+"coalesce",
+"coalesce(5, 'b')",
+"Double",
+"5.0"
+],
+[
+"coalesce",
+"coalesce(/data/d, 'x')",
+"Date",
+"2026-02-03T00:00:00.000Z"
+],
+[
+"coalesce",
+"coalesce(false(), 'x')",
+"Boolean",
+"false"
+],
+[
+"concat",
+"concat()",
+"String",
+""
+],
+[
+"concat",
+"concat('a', 1, true())",
+"String",
+"a1true"
+],
+[
+"concat",
+"concat(/data/r/n)",
+"String",
+"123"
+],
+[
+"concat",
+"concat('x', /data/d)",
+"String",
+"x2026-02-03"
+],
+[
+"concat",
+"concat(1.50, 'a')",
+"String",
+"1.5a"
+],
+[
+"concat",
+"concat(/data/dt)",
+"String",
+"2026-02-03"
+],
+[
+"join",
+"join(',', 'a', 'b', 3)",
+"String",
+"a,b,3"
+],
+[
+"join",
+"join(', ', /data/r/n)",
+"String",
+"1, 2, 3"
+],
+[
+"join",
+"join('-')",
+"String",
+""
+],
+[
+"join",
+"join(' ', distinct-values('a b a'))",
+"String",
+"a b"
+],
+[
+"join",
+"join(',', /data/r/zz)",
+"Error",
+"XPathTypeMismatchException: Logic references /data/r/zz which is not a valid question or value."
+],
+[
+"join-chunked",
+"join-chunked('-', 3, 'abcdefgh')",
+"String",
+"abc-def-gh"
+],
+[
+"join-chunked",
+"join-chunked('-', 3, 'ab', 'cdefg', 1)",
+"String",
+"abc-def-g1"
+],
+[
+"join-chunked",
+"join-chunked('-', 2, /data/r/n)",
+"String",
+"12-3"
+],
+[
+"substr",
+"substr('hello', 1)",
+"String",
+"ello"
+],
+[
+"substr",
+"substr('hello', 1, 3)",
+"String",
+"el"
+],
+[
+"substr",
+"substr('hello', -3)",
+"String",
+"llo"
+],
+[
+"substr",
+"substr('hello', 0, -1)",
+"String",
+"hell"
+],
+[
+"substr",
+"substr('hello', 2, 99)",
+"String",
+""
+],
+[
+"substr",
+"substr('hello', 9)",
+"String",
+""
+],
+[
+"substr",
+"substr('', 0, 1)",
+"String",
+""
+],
+[
+"substr",
+"substr('hello', 3, 1)",
+"String",
+""
+],
+[
+"substr",
+"substr('hello', -99, 2)",
+"String",
+"he"
+],
+[
+"substr",
+"substr(12345, 1, 3)",
+"String",
+"23"
+],
+[
+"substring-before",
+"substring-before('a-b-c', '-')",
+"String",
+"a"
+],
+[
+"substring-before",
+"substring-before('abc', '-')",
+"String",
+""
+],
+[
+"substring-before",
+"substring-before('-abc', '-')",
+"String",
+""
+],
+[
+"substring-before",
+"substring-before('', 'x')",
+"String",
+""
+],
+[
+"substring-after",
+"substring-after('a-b-c', '-')",
+"String",
+"b-c"
+],
+[
+"substring-after",
+"substring-after('abc', '-')",
+"String",
+"abc"
+],
+[
+"substring-after",
+"substring-after('', 'x')",
+"String",
+""
+],
+[
+"substring-after",
+"substring-after('abc', '')",
+"String",
+"abc"
+],
+[
+"string-length",
+"string-length('héllo')",
+"Double",
+"5.0"
+],
+[
+"string-length",
+"string-length('')",
+"Double",
+"0.0"
+],
+[
+"string-length",
+"string-length(12.0)",
+"Double",
+"2.0"
+],
+[
+"string-length",
+"string-length('😀a')",
+"Double",
+"3.0"
+],
+[
+"upper-case",
+"upper-case('héllo ß')",
+"String",
+"HÉLLO SS"
+],
+[
+"lower-case",
+"lower-case('HÉLLO')",
+"String",
+"héllo"
+],
+[
+"contains",
+"contains('abc', 'b')",
+"Boolean",
+"true"
+],
+[
+"contains",
+"contains('abc', '')",
+"Boolean",
+"true"
+],
+[
+"contains",
+"contains(123, 2)",
+"Boolean",
+"true"
+],
+[
+"starts-with",
+"starts-with('abc', 'ab')",
+"Boolean",
+"true"
+],
+[
+"starts-with",
+"starts-with('abc', 'b')",
+"Boolean",
+"false"
+],
+[
+"ends-with",
+"ends-with('abc', 'bc')",
+"Boolean",
+"true"
+],
+[
+"ends-with",
+"ends-with('abc', '')",
+"Boolean",
+"true"
+],
+[
+"translate",
+"translate('aBBBc', 'abc', 'ABC')",
+"String",
+"ABBBC"
+],
+[
+"translate",
+"translate('hello', 'el', 'i')",
+"String",
+"hio"
+],
+[
+"translate",
+"translate('aaa', 'aa', 'xy')",
+"String",
+"xxx"
+],
+[
+"replace",
+"replace('aaa', 'a', 'b')",
+"String",
+"bbb"
+],
+[
+"replace",
+"replace('a1b22', '[0-9]+', '$1')",
+"String",
+"a$1b$1"
+],
+[
+"replace",
+"replace('x.y', '.', '\\')",
+"String",
+"\\\\\\"
+],
+[
+"replace",
+"replace('abc', '(', '')",
+"Error",
+"XPathException: The regular expression '(' is invalid."
+],
+[
+"replace",
+"replace('a b', '\\s', '_')",
+"String",
+"a_b"
+],
+[
+"regex",
+"regex('123', '^[0-9]+$')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('a123', '[0-9]')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('é', '\\w')",
+"Boolean",
+"false"
+],
+[
+"regex",
+"regex('abc', '\\p{L}+')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('abc', '(')",
+"Error",
+"XPathException: The regular expression '(' is invalid."
+],
+[
+"regex",
+"regex('٣', '\\d')",
+"Boolean",
+"false"
+],
+[
+"regex",
+"regex('a', '\\A[a-c&&[^b]]\\z')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('foo', '(?i)FOO')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('aab', '^(a)\\1b$')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('a', '^\\p{Alpha}$')",
+"Boolean",
+"true"
+],
+[
+"regex",
+"regex('aa', 'a++a')",
+"Boolean",
+"false"
+],
+[
+"regex",
+"regex('x', '\\Qx\\E')",
+"Boolean",
+"true"
+],
+[
+"checklist",
+"checklist(1, 2, true(), false(), true())",
+"Boolean",
+"true"
+],
+[
+"checklist",
+"checklist(-1, 1, true(), true())",
+"Boolean",
+"false"
+],
+[
+"checklist",
+"checklist(2, -1, 'a', 1)",
+"Boolean",
+"true"
+],
+[
+"checklist",
+"checklist(1, 3, /data/r/n)",
+"Boolean",
+"true"
+],
+[
+"checklist",
+"checklist(0, 0)",
+"Boolean",
+"true"
+],
+[
+"weighted-checklist",
+"weighted-checklist(1, 3, true(), 2, false(), 5)",
+"Boolean",
+"true"
+],
+[
+"weighted-checklist",
+"weighted-checklist(1, 3, true(), 2, true(), 5)",
+"Boolean",
+"false"
+],
+[
+"weighted-checklist",
+"weighted-checklist(0, 100, /data/r/n, /data/r/n)",
+"Boolean",
+"true"
+],
+[
+"selected",
+"selected('a b c', 'b')",
+"Boolean",
+"true"
+],
+[
+"selected",
+"selected('a b c', ' b ')",
+"Boolean",
+"true"
+],
+[
+"selected",
+"selected('a b c', 'b c')",
+"Boolean",
+"true"
+],
+[
+"selected",
+"selected('', '')",
+"Boolean",
+"true"
+],
+[
+"selected",
+"selected('ab', 'a')",
+"Boolean",
+"false"
+],
+[
+"selected",
+"selected(/data/i, '3')",
+"Error",
+"XPathException: Bad argument to function 'selected'. Argument #1 should be a multi-select question, but instead evaluated to: 3.0"
+],
+[
+"selected",
+"selected('1 2', 1)",
+"Error",
+"XPathException: Bad argument to function 'selected'. Argument #2 should be a single potential value from the list of select options, but instead evaluated to: 1.0"
+],
+[
+"selected",
+"selected(/data/ms, 'x')",
+"Boolean",
+"true"
+],
+[
+"is-selected",
+"is-selected('a b', 'a')",
+"Boolean",
+"true"
+],
+[
+"count-selected",
+"count-selected('a b  c')",
+"Double",
+"3.0"
+],
+[
+"count-selected",
+"count-selected('')",
+"Double",
+"0.0"
+],
+[
+"count-selected",
+"count-selected(3)",
+"Error",
+"XPathTypeMismatchException: count-selected argument was not a select list"
+],
+[
+"count-selected",
+"count-selected(' a')",
+"Double",
+"2.0"
+],
+[
+"count-selected",
+"count-selected(/data/ms)",
+"Double",
+"2.0"
+],
+[
+"selected-at",
+"selected-at('a b c', 1)",
+"String",
+"b"
+],
+[
+"selected-at",
+"selected-at('a b c', 5)",
+"Error",
+"XPathException: Attempting to select element 5 of a list with only 3 elements."
+],
+[
+"selected-at",
+"selected-at('a b c', '0')",
+"String",
+"a"
+],
+[
+"selected-at",
+"selected-at('a', -1)",
+"Error",
+"ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 1"
+],
+[
+"position",
+"position(/data/r[2])",
+"Double",
+"1.0"
+],
+[
+"position",
+"position(/data/r)",
+"Double",
+"0.0"
+],
+[
+"position",
+"position()",
+"Double",
+"0.0"
+],
+[
+"position",
+"position(/data/zz)",
+"Error",
+"XPathTypeMismatchException: Logic references /data/zz which is not a valid question or value."
+],
+[
+"count",
+"count(/data/r)",
+"Double",
+"3.0"
+],
+[
+"count",
+"count(/data/r/n)",
+"Double",
+"3.0"
+],
+[
+"count",
+"count(/data/none)",
+"Double",
+"1.0"
+],
+[
+"count",
+"count(/data/zz)",
+"Double",
+"0.0"
+],
+[
+"count",
+"count(/data/r[n > 1])",
+"Double",
+"2.0"
+],
+[
+"count",
+"count('a')",
+"Error",
+"XPathTypeMismatchException: uses an invalid reference inside a count function"
+],
+[
+"count",
+"count(/data/*)",
+"Double",
+"1.0"
+],
+[
+"count",
+"count(/data/r/*)",
+"Double",
+"6.0"
+],
+[
+"count",
+"count(/data/hidden)",
+"Double",
+"0.0"
+],
+[
+"sum",
+"sum(/data/r/n)",
+"Double",
+"6.0"
+],
+[
+"sum",
+"sum(/data/none)",
+"Double",
+"NaN"
+],
+[
+"sum",
+"sum(/data/r/s)",
+"Double",
+"NaN"
+],
+[
+"sum",
+"sum(/data/r[n > 5]/n)",
+"Double",
+"0.0"
+],
+[
+"sum",
+"sum(3)",
+"Error",
+"XPathTypeMismatchException: uses an invalid reference inside a sum function"
+],
+[
+"max",
+"max(1, 5, 3)",
+"Double",
+"5.0"
+],
+[
+"max",
+"max(/data/r/n)",
+"Double",
+"3.0"
+],
+[
+"max",
+"max('x', 1)",
+"Double",
+"NaN"
+],
+[
+"max",
+"max(/data/r[n > 5]/n)",
+"Double",
+"NaN"
+],
+[
+"max",
+"max(/data/d, 1)",
+"Double",
+"20487.0"
+],
+[
+"max",
+"max()",
+"Error",
+"XPathArityException: The \"max\" function was provided the incorrect number of arguments:0. It expected at least one argument."
+],
+[
+"min",
+"min(1, 5, 3)",
+"Double",
+"1.0"
+],
+[
+"min",
+"min(/data/r/n)",
+"Double",
+"1.0"
+],
+[
+"min",
+"min(/data/r[n > 5]/n)",
+"Double",
+"NaN"
+],
+[
+"min",
+"min('', 3)",
+"Double",
+"NaN"
+],
+[
+"today",
+"today() = today()",
+"Boolean",
+"true"
+],
+[
+"today",
+"today() > '2020-01-01'",
+"Boolean",
+"true"
+],
+[
+"today",
+"string-length(today())",
+"Double",
+"10.0"
+],
+[
+"today",
+"double(today()) = number(today())",
+"Boolean",
+"true"
+],
+[
+"now",
+"string-length(now())",
+"Double",
+"10.0"
+],
+[
+"now",
+"now() >= today()",
+"Boolean",
+"true"
+],
+[
+"now",
+"double(now()) >= double(today())",
+"Boolean",
+"true"
+],
+[
+"now",
+"number(now()) = number(today())",
+"Boolean",
+"true"
+],
+[
+"pow",
+"pow(2, 10)",
+"Double",
+"1024.0"
+],
+[
+"pow",
+"pow(2, -1)",
+"Double",
+"0.5"
+],
+[
+"pow",
+"pow(-8, 1 div 3)",
+"Double",
+"NaN"
+],
+[
+"pow",
+"pow(0, 0)",
+"Double",
+"1.0"
+],
+[
+"abs",
+"abs(-3.5)",
+"Double",
+"3.5"
+],
+[
+"abs",
+"abs('x')",
+"Double",
+"NaN"
+],
+[
+"ceiling",
+"ceiling(1.2)",
+"Double",
+"2.0"
+],
+[
+"ceiling",
+"ceiling(-1.2)",
+"Double",
+"-1.0"
+],
+[
+"floor",
+"floor(1.8)",
+"Double",
+"1.0"
+],
+[
+"floor",
+"floor(-1.2)",
+"Double",
+"-2.0"
+],
+[
+"round",
+"round(2.5)",
+"Double",
+"3.0"
+],
+[
+"round",
+"round(-2.5)",
+"Double",
+"-2.0"
+],
+[
+"round",
+"round(1.49)",
+"Double",
+"1.0"
+],
+[
+"round",
+"round('x')",
+"Double",
+"NaN"
+],
+[
+"log",
+"log(10)",
+"Double",
+"2.302585092994046"
+],
+[
+"log",
+"log(0)",
+"Double",
+"-Infinity"
+],
+[
+"log",
+"log(-1)",
+"Double",
+"NaN"
+],
+[
+"log10",
+"log10(1000)",
+"Double",
+"3.0"
+],
+[
+"log10",
+"log10(2)",
+"Double",
+"0.3010299956639812"
+],
+[
+"sin",
+"sin(1)",
+"Double",
+"0.8414709848078965"
+],
+[
+"cos",
+"cos(1)",
+"Double",
+"0.5403023058681398"
+],
+[
+"tan",
+"tan(1)",
+"Double",
+"1.5574077246549023"
+],
+[
+"asin",
+"asin(0.5)",
+"Double",
+"0.5235987755982989"
+],
+[
+"asin",
+"asin(2)",
+"Double",
+"NaN"
+],
+[
+"acos",
+"acos(0.5)",
+"Double",
+"1.0471975511965979"
+],
+[
+"atan",
+"atan(1)",
+"Double",
+"0.7853981633974483"
+],
+[
+"atan2",
+"atan2(1, 2)",
+"Double",
+"0.4636476090008061"
+],
+[
+"sqrt",
+"sqrt(16)",
+"Double",
+"4.0"
+],
+[
+"sqrt",
+"sqrt(-1)",
+"Double",
+"NaN"
+],
+[
+"exp",
+"exp(1)",
+"Double",
+"2.718281828459045"
+],
+[
+"exp",
+"exp(1000)",
+"Double",
+"Infinity"
+],
+[
+"pi",
+"pi()",
+"Double",
+"3.141592653589793"
+],
+[
+"random",
+"random() < 1 and random() >= 0",
+"Boolean",
+"true"
+],
+[
+"uuid",
+"string-length(uuid())",
+"Double",
+"36.0"
+],
+[
+"uuid",
+"string-length(uuid(8))",
+"Double",
+"8.0"
+],
+[
+"uuid",
+"regex(uuid(), '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')",
+"Boolean",
+"true"
+],
+[
+"uuid",
+"regex(uuid(20), '^[0-9A-Z]{20}$')",
+"Boolean",
+"true"
+],
+[
+"uuid",
+"uuid(0)",
+"String",
+""
+],
+[
+"depend",
+"depend('a', /data/i)",
+"String",
+"a"
+],
+[
+"depend",
+"depend(3)",
+"Double",
+"3.0"
+],
+[
+"sleep",
+"sleep(1, 'v')",
+"String",
+"v"
+],
+[
+"distance",
+"distance('42.37 -71.11', '19.07 72.88')",
+"Double",
+"1.2249304316268891E7"
+],
+[
+"distance",
+"distance('', '1 1')",
+"Double",
+"-1.0"
+],
+[
+"distance",
+"distance('1 1', '1 1')",
+"Double",
+"0.0"
+],
+[
+"distance",
+"distance('1', '1 1')",
+"Error",
+"IllegalArgumentException: Fewer than two coordinates provided"
+],
+[
+"distance",
+"distance('a b', '1 1')",
+"Error",
+"XPathTypeMismatchException: distance() function requires arguments containing numeric values only, but received arguments: a b and 1 1"
+],
+[
+"distance",
+"distance('0 0 5 5', '0 1')",
+"Double",
+"111195.08372419141"
+],
+[
+"distance",
+"distance('10 10', '10.0001 10.0001')",
+"Double",
+"15.606363742807915"
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('5 15', '0 0 0 10 10 10 10 0')",
+"String",
+"5.006381362643737 10.0"
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('20 20', '0 0 0 10 10 10 10 0')",
+"String",
+"10.0 10.0"
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('5 5', '0 0 0 10 10 10 10 0')",
+"String",
+"0.0 4.987372815504131"
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('', '0 0 0 10 10 10 10 0')",
+"Error",
+"XPathException: closest-point-on-polygon() function requires coordinates of point and polygon"
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('5 5', '0 0 1 1')",
+"Error",
+"XPathException: Polygon must have at least three distinct vertices."
+],
+[
+"closest-point-on-polygon",
+"closest-point-on-polygon('42.4 -71.0', '42.37 -71.11 42.38 -71.10 42.36 -71.09')",
+"String",
+"42.37345829350812 -71.09672839660277"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('5 5', '0 0 0 10 10 10 10 0')",
+"Boolean",
+"true"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('15 5', '0 0 0 10 10 10 10 0')",
+"Boolean",
+"false"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('0 0', '0 0 0 10 10 10 10 0')",
+"Boolean",
+"true"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('0 5', '0 0 0 10 10 10 10 0')",
+"Boolean",
+"true"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('95 5', '0 0 0 10 10 10 10 0')",
+"Error",
+"XPathException: Invalid coordinates"
+],
+[
+"is-point-inside-polygon",
+"is-point-inside-polygon('5 5', '0 0 1')",
+"Error",
+"XPathException: Input must contain a list of lat/lng pairs, and must be even-sized."
+],
+[
+"format-date",
+"format-date('2026-02-03', '%Y-%m-%d %y %n %B %b %e %A %a %w %%')",
+"String",
+"2026-02-03 26 2 February Feb 3 Tuesday Tue 2 %"
+],
+[
+"format-date",
+"format-date(/data/dt, '%H:%h:%M:%S.%3 %Z')",
+"String",
+"00:0:00:00.000 Z"
+],
+[
+"format-date",
+"format-date('', '%Y')",
+"String",
+""
+],
+[
+"format-date",
+"format-date(20000, '%d/%m/%y')",
+"String",
+"04/10/24"
+],
+[
+"format-date",
+"format-date('2026-02-03', '%q')",
+"Error",
+"RuntimeException: unrecognized escape in date format string [%q]"
+],
+[
+"format-date",
+"format-date('2026-02-03', '%')",
+"Error",
+"RuntimeException: date format string ends with %"
+],
+[
+"format-date",
+"format-date('nope', '%Y')",
+"Error",
+"XPathTypeMismatchException: converting string nope to date"
+],
+[
+"format-date",
+"format-date(number('x'), '%Y')",
+"String",
+""
+],
+[
+"format-date",
+"format-date('2026-02-03', '%c')",
+"Error",
+"RuntimeException: unsupported escape in date format string [%c]"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-02-03', 'ethiopian')",
+"String",
+"26 T’ïr 2018"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-09-11', 'ethiopian', '%d %m %Y %B %b')",
+"String",
+"01 01 2019 Mäskäräm Mäskäräm"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-02-03', 'nepali')",
+"String",
+"20 Magh 2082"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-12-23', 'nepali', '%e %n %Y')",
+"String",
+"8 9 2083"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-12-23', 'gregorian')",
+"Error",
+"XPathUnsupportedException: unsupported construct [Unsupported calendar type: gregorian]"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('', 'nepali')",
+"String",
+""
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2026-09-10', 'ethiopian')",
+"String",
+"5 P’agume 2018"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('1950-02-03', 'nepali')",
+"String",
+"21 Magh 2006"
+],
+[
+"format-date-for-calendar",
+"format-date-for-calendar('2000-02-29', 'nepali')",
+"String",
+"17 Falgun 2056"
+],
+[
+"id-compress",
+"id-compress(0, 'CD', 'AB', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 1)",
+"String",
+"AA"
+],
+[
+"id-compress",
+"id-compress(9999, 'CD', 'AB', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 1)",
+"String",
+"DCCCDCDCB1"
+],
+[
+"id-compress",
+"id-compress(5, 'A', 'AB', 'XY', 1)",
+"Error",
+"XPathException: Illegal growth/lead symbol space. The character A was found in both spaces."
+],
+[
+"id-compress",
+"id-compress(5, '', 'AB', 'XY', 1)",
+"Error",
+"XPathException: Invalid Symbol Space for ID Compression, growth and lead set must both contain at least one symbol\nG[] | L[AB] | B[XY]"
+],
+[
+"checksum",
+"checksum('verhoeff', '236')",
+"String",
+"3"
+],
+[
+"checksum",
+"checksum('verhoeff', 41310785898)",
+"Error",
+"XPathUnsupportedException: unsupported construct [Illegal character 'E' in input for Xpath function checksum()]"
+],
+[
+"checksum",
+"checksum('verhoeff', '')",
+"String",
+"0"
+],
+[
+"checksum",
+"checksum('luhn', '1')",
+"Error",
+"XPathUnsupportedException: unsupported construct [Bad algorithm key luhn. We only support 'verhoeff' as algorithm key right now.]"
+],
+[
+"checksum",
+"checksum('verhoeff', '12a')",
+"Error",
+"XPathUnsupportedException: unsupported construct [Illegal character 'a' in input for Xpath function checksum()]"
+],
+[
+"sort",
+"sort('c a b')",
+"String",
+"a b c"
+],
+[
+"sort",
+"sort('c a b', false())",
+"String",
+"c b a"
+],
+[
+"sort",
+"sort('10 9 a B')",
+"String",
+"10 9 B a"
+],
+[
+"sort",
+"sort('')",
+"Error",
+"XPathException: Called sort() on empty list with args "
+],
+[
+"sort-by",
+"sort-by('a b c', '3 1 2')",
+"String",
+"b c a"
+],
+[
+"sort-by",
+"sort-by('a b c', '3 1 2', false())",
+"String",
+"a c b"
+],
+[
+"sort-by",
+"sort-by('a b', '1')",
+"Error",
+"XPathTypeMismatchException: Length of lists passed to sort-by() must match, but received lists: a b and 1"
+],
+[
+"sort-by",
+"sort-by('b a', '1 1')",
+"String",
+"a b"
+],
+[
+"distinct-values",
+"distinct-values('a b a c')",
+"Seq",
+"a|b|c|"
+],
+[
+"distinct-values",
+"distinct-values(/data/r/s)",
+"Seq",
+"x|y|"
+],
+[
+"distinct-values",
+"join(',', distinct-values(/data/r/n))",
+"String",
+"1,2,3"
+],
+[
+"index-of",
+"index-of('a b c', 'b')",
+"Double",
+"1.0"
+],
+[
+"index-of",
+"index-of('a b c', 'z')",
+"String",
+""
+],
+[
+"index-of",
+"index-of(/data/r/s, 'y')",
+"Double",
+"1.0"
+],
+[
+"index-of",
+"index-of(/data/r/n, 1)",
+"String",
+""
+],
+[
+"encrypt-string",
+"decrypt-string(encrypt-string('héllo', 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=', 'AES'), 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=', 'AES')",
+"String",
+"héllo"
+],
+[
+"encrypt-string",
+"string-length(encrypt-string('hello', 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=', 'AES'))",
+"Double",
+"48.0"
+],
+[
+"encrypt-string",
+"encrypt-string('hello', 'c2hvcnQ=', 'AES')",
+"Error",
+"XPathException: org.commcare.util.EncryptionUtils$EncryptionException: Key should be 256 bits long, not 40"
+],
+[
+"encrypt-string",
+"encrypt-string('hello', 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=', 'DES')",
+"Error",
+"XPathException: Unknown algorithm \"DES\" for encrypt-string"
+],
+[
+"decrypt-string",
+"decrypt-string('zzzz', 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=', 'AES')",
+"Error",
+"ArrayIndexOutOfBoundsException: arraycopy: last source index 208 out of bounds for byte[3]"
+],
+[
+"json-property",
+"json-property('{\"a\": \"b\"}', 'a')",
+"String",
+"b"
+],
+[
+"json-property",
+"json-property('{\"a\": 1}', 'a')",
+"String",
+""
+],
+[
+"json-property",
+"json-property('{\"a\": \"b\"}', 'z')",
+"String",
+""
+],
+[
+"json-property",
+"json-property('nope', 'a')",
+"String",
+""
+],
+[
+"json-property",
+"json-property('{a: b}', 'a')",
+"String",
+"b"
+],
+[
+"json-object",
+"json-stringify(json-object('a', 1, 'b', 'x\"y/z', 'c', true(), 'd', 1.5, 'a', 2))",
+"String",
+"{\"a\":2,\"b\":\"x\\\"y/z\",\"c\":true,\"d\":1.5}"
+],
+[
+"json-object",
+"json-stringify(json-object())",
+"String",
+"{}"
+],
+[
+"json-object",
+"json-object('a', 1)",
+"Json",
+"{\"a\":1}"
+],
+[
+"json-object",
+"json-stringify(json-object('n', json-array(1, 'b'), 'x', number('x'), 'u', 'é</script>'))",
+"String",
+"{\"n\":[1,\"b\"],\"x\":null,\"u\":\"é<\\/script>\"}"
+],
+[
+"json-object",
+"json-stringify(json-object('big', 12345678901, 'd', /data/d))",
+"String",
+"{\"big\":12345678901,\"d\":\"2026-02-03\"}"
+],
+[
+"json-array",
+"json-stringify(json-array())",
+"String",
+"[]"
+],
+[
+"json-array",
+"json-stringify(json-array(/data/r/n, 'z'))",
+"String",
+"[1,2,3,\"z\"]"
+],
+[
+"json-array",
+"json-stringify(json-array(0.1, 1000000000000000000000, -2))",
+"String",
+"[0.1,1.0E21,-2]"
+],
+[
+"json-stringify",
+"json-stringify('a')",
+"Error",
+"XPathTypeMismatchException: json-stringify expects the result of json-object() or json-array()"
+],
+[
+"json-stringify",
+"concat(json-stringify(json-array(1)), '!')",
+"String",
+"[1]!"
+],
+[
+"instance",
+"instance('t')/root/item[id = 'b']/name",
+"String",
+"Bee"
+],
+[
+"instance",
+"instance('t')/root/item[2]/name",
+"String",
+"Bee"
+],
+[
+"instance",
+"count(instance('t')/root/item)",
+"Double",
+"3.0"
+],
+[
+"instance",
+"instance('t')/root/item[@k = '3']/id",
+"String",
+"c"
+],
+[
+"instance",
+"count(instance('t')/root/item[@k > 1])",
+"Double",
+"2.0"
+],
+[
+"instance",
+"instance('t')/root/item[id = 'b'][name = 'Bee']/@k",
+"String",
+"2"
+],
+[
+"instance",
+"instance('t')/root/item[id = 'zz']/name",
+"String",
+""
+],
+[
+"instance",
+"instance('t')/root/nope",
+"Error",
+"XPathTypeMismatchException: Logic references instance(t)/root/nope which is not a valid question or value."
+],
+[
+"instance",
+"count(instance('t')/root/nope)",
+"Double",
+"0.0"
+],
+[
+"instance",
+"instance('missing')/root/x",
+"Error",
+"XPathMissingInstanceException: Instance referenced by instance(missing)/root/x has not been loaded"
+],
+[
+"instance",
+"instance('t')/root/item[position() = 2]/id",
+"String",
+"b"
+],
+[
+"instance",
+"instance('t')/root/item[position() = 3]/id",
+"String",
+"c"
+],
+[
+"instance",
+"count(instance('t')/root/item[@k > 1][1])",
+"Double",
+"1.0"
+],
+[
+"instance",
+"instance('t')/root/item/name",
+"Error",
+"XPathTypeMismatchException: XPath nodeset has more than one node [instance(t)/root/item[1]/name[1];instance(t)/root/item[2]/name[1];instance(t)/root/item[3]/name[1]]; cannot convert multiple nodes to a raw value. Refine path expression to match only one node."
+],
+[
+"instance",
+"join('|', instance('t')/root/item/name)",
+"String",
+"Ay|Bee|Sea"
+],
+[
+"instance",
+"join('|', instance('t')/root/item/*)",
+"String",
+"a|Ay|b|Bee|c|Sea"
+],
+[
+"instance",
+"join('|', instance('t')/root/*/id)",
+"String",
+"a|b|c"
+],
+[
+"instance",
+"join('|', instance('t')/root/item[id != current()/../ms]/id)",
+"String",
+"a|b|c"
+],
+[
+"instance",
+"count(instance('t')/root/item[@k = 2])",
+"Double",
+"1.0"
+],
+[
+"instance",
+"count(instance('t')/root/item[@k = '2.0'])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = .])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = ../i])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = /data/i])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = current()])",
+"Error",
+"XPathUnhandledException: cannot handle function 'current'"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = current()/../i])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[id = current()/../s1])",
+"Double",
+"0.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k != 2])",
+"Double",
+"2.0"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k != '2'])",
+"Double",
+"2.0"
+],
+[
+"predicates",
+"join('|', instance('mix')/m/*)",
+"String",
+"1|3|5|2|4"
+],
+[
+"predicates",
+"join('|', instance('mix')/m/a[position() != 2])",
+"String",
+"1|5"
+],
+[
+"predicates",
+"join('|', instance('mix')/m/a[. != 2][2])",
+"String",
+"3"
+],
+[
+"predicates",
+"join('|', instance('mix')/m/*[position() = 2])",
+"String",
+"3"
+],
+[
+"predicates",
+"instance('mix')/m/@q",
+"String",
+"7"
+],
+[
+"predicates",
+"count(instance('mix')/m/a[@z = ''])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(instance('mix')/m/a[@z = '01'])",
+"Double",
+"2.0"
+],
+[
+"predicates",
+"count(instance('mix')/m/b[@z = '01'])",
+"Double",
+"0.0"
+],
+[
+"predicates",
+"count(/data/r[s = 'x'][n = 3])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(/data/r[position(..) = 0])",
+"Double",
+"3.0"
+],
+[
+"predicates",
+"join('|', /data/r[position(../r[2]) = 1]/n)",
+"String",
+"1|2|3"
+],
+[
+"predicates",
+"count(/data/r[selected('1 3', concat(n))])",
+"Double",
+"2.0"
+],
+[
+"predicates",
+"count(/data/r[../i = 3])",
+"Double",
+"3.0"
+],
+[
+"predicates",
+"count(/data/r[/data/i = 3])",
+"Double",
+"3.0"
+],
+[
+"predicates",
+"count(/data/r[/data/r/n = 3])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"count(/data/r[n = /data/r[2]/n])",
+"Double",
+"1.0"
+],
+[
+"predicates",
+"sum(/data/r[position() > 1]/n)",
+"Double",
+"5.0"
+],
+[
+"predicates",
+"join('|', instance('mix')/m/a[2])",
+"String",
+"3"
+],
+[
+"predicates",
+"instance('mix')/m/a[0]",
+"String",
+""
+],
+[
+"predicates",
+"instance('mix')/m/a[1.9]",
+"String",
+"1"
+],
+[
+"predicates",
+"count(instance('mix')/m/a['x'])",
+"Double",
+"0.0"
+],
+[
+"predicates",
+"count(instance('mix')/m/a[@z])",
+"Double",
+"0.0"
+],
+[
+"current",
+"current()/../i",
+"Double",
+"3.0"
+],
+[
+"current",
+"current()/none",
+"Error",
+"XPathTypeMismatchException: Logic references current()/none which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/none). (Expanded reference: /data/i[1]/none)"
+],
+[
+"current",
+"count(current())",
+"Error",
+"XPathUnhandledException: cannot handle function 'current'"
+],
+[
+"current",
+"current()",
+"Error",
+"XPathUnhandledException: cannot handle function 'current'"
+],
+[
+"jr:itext",
+"jr:itext('hello-label')",
+"String",
+"Hello there"
+],
+[
+"jr:itext",
+"jr:itext('nope')",
+"String",
+"[itext:nope]"
+],
+[
+"jr:choice-name",
+"jr:choice-name('x', '/data/s1')",
+"String",
+"Ex"
+],
+[
+"jr:choice-name",
+"jr:choice-name('q', '/data/s1')",
+"String",
+""
+],
+[
+"jr:choice-name",
+"jr:choice-name('y', '/data/ms')",
+"String",
+"Y"
+],
+[
+"jr:choice-name",
+"jr:choice-name('x', '/data/i')",
+"String",
+""
+],
+[
+"here",
+"here()",
+"String",
+"1.5 2.5 3.0 4.0"
+],
+[
+"op",
+"1 + 2 * 3",
+"Double",
+"7.0"
+],
+[
+"op",
+"(1 + 2) * 3",
+"Double",
+"9.0"
+],
+[
+"op",
+"7 mod 3",
+"Double",
+"1.0"
+],
+[
+"op",
+"-7 mod 3",
+"Double",
+"-1.0"
+],
+[
+"op",
+"7 mod 0",
+"Double",
+"NaN"
+],
+[
+"op",
+"5.5 mod 2",
+"Double",
+"1.5"
+],
+[
+"op",
+"1 div 0",
+"Double",
+"Infinity"
+],
+[
+"op",
+"0 div 0",
+"Double",
+"NaN"
+],
+[
+"op",
+"- 3 + 5",
+"Double",
+"2.0"
+],
+[
+"op",
+"--3",
+"Double",
+"3.0"
+],
+[
+"op",
+"2 - -2",
+"Double",
+"4.0"
+],
+[
+"op",
+"1 = 1.0000000000001",
+"Boolean",
+"true"
+],
+[
+"op",
+"'1' = 1",
+"Boolean",
+"true"
+],
+[
+"op",
+"'1.0' = '1'",
+"Boolean",
+"false"
+],
+[
+"op",
+"'a' = 'a'",
+"Boolean",
+"true"
+],
+[
+"op",
+"'a' != 'b'",
+"Boolean",
+"true"
+],
+[
+"op",
+"true() = 'x'",
+"Boolean",
+"true"
+],
+[
+"op",
+"true() = 1",
+"Boolean",
+"true"
+],
+[
+"op",
+"'' = false()",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/d = '2026-02-03'",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/d = '2026-2-3'",
+"Boolean",
+"false"
+],
+[
+"op",
+"/data/d = 20487",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/d != ''",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/none = ''",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/i = '3'",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/i = '3.0'",
+"Boolean",
+"true"
+],
+[
+"op",
+"1 < 2",
+"Boolean",
+"true"
+],
+[
+"op",
+"'b' > 'a'",
+"Boolean",
+"false"
+],
+[
+"op",
+"2 >= 2 and 2 <= 2",
+"Boolean",
+"true"
+],
+[
+"op",
+"'2026-01-01' < /data/d",
+"Boolean",
+"true"
+],
+[
+"op",
+"1 < 2 < 3",
+"Boolean",
+"true"
+],
+[
+"op",
+"1 = 1 = 1",
+"Boolean",
+"true"
+],
+[
+"op",
+"true() or nope()",
+"Boolean",
+"true"
+],
+[
+"op",
+"false() and nope()",
+"Boolean",
+"false"
+],
+[
+"op",
+"1 or 0",
+"Boolean",
+"true"
+],
+[
+"op",
+"'' or ''",
+"Boolean",
+"false"
+],
+[
+"op",
+"1 - 1 - 1",
+"Double",
+"-1.0"
+],
+[
+"op",
+"8 div 4 div 2",
+"Double",
+"1.0"
+],
+[
+"op",
+"2 * 3 mod 4",
+"Double",
+"2.0"
+],
+[
+"op",
+"number('x') = number('x')",
+"Boolean",
+"false"
+],
+[
+"op",
+"number('x') != number('x')",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/r/n > 1",
+"Error",
+"XPathTypeMismatchException: XPath nodeset has more than one node [/data/r[1]/n[1];/data/r[2]/n[1];/data/r[3]/n[1]]; cannot convert multiple nodes to a raw value. Refine path expression to match only one node."
+],
+[
+"op",
+"/data/b",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/b = true()",
+"Boolean",
+"true"
+],
+[
+"op",
+"/data/t",
+"String",
+"10:20:30.000"
+],
+[
+"op",
+"'a' + 1",
+"Double",
+"NaN"
+],
+[
+"op",
+"/data/dt = /data/dt",
+"Boolean",
+"true"
+],
+[
+"op",
+"1 != 2 and not(false())",
+"Boolean",
+"true"
+],
+[
+"op",
+"'it' = \"it\"",
+"Boolean",
+"true"
+],
+[
+"op",
+"\"it's\"",
+"String",
+"it's"
+],
+[
+"op",
+".5 + 1.",
+"Double",
+"1.5"
+],
+[
+"op",
+"3 -1",
+"Double",
+"2.0"
+],
+[
+"op",
+"/data/i -1",
+"Double",
+"2.0"
+],
+[
+"path",
+"/data/i",
+"Double",
+"3.0"
+],
+[
+"path",
+"/data/zz",
+"Error",
+"XPathTypeMismatchException: Logic references /data/zz which is not a valid question or value."
+],
+[
+"path",
+"/data/r/n",
+"Error",
+"XPathTypeMismatchException: XPath nodeset has more than one node [/data/r[1]/n[1];/data/r[2]/n[1];/data/r[3]/n[1]]; cannot convert multiple nodes to a raw value. Refine path expression to match only one node."
+],
+[
+"path",
+"/data/r[1]/n",
+"Double",
+"1.0"
+],
+[
+"path",
+"/data/r[2]/n",
+"Double",
+"2.0"
+],
+[
+"path",
+"/data/r[3]/n",
+"Double",
+"3.0"
+],
+[
+"path",
+"/data/r[n = 2]/s",
+"String",
+"y"
+],
+[
+"path",
+"/data/r[position() = 1]/n",
+"Double",
+"1.0"
+],
+[
+"path",
+"/data/r[position() = 0]/n",
+"String",
+""
+],
+[
+"path",
+"/data/@name",
+"String",
+"t"
+],
+[
+"path",
+"/data/@zz",
+"String",
+""
+],
+[
+"path",
+"string(/data/hidden)",
+"String",
+""
+],
+[
+"path",
+"/data/child::i",
+"Double",
+"3.0"
+],
+[
+"path",
+"/data/self::node()",
+"String",
+""
+],
+[
+"path",
+"/data/attribute::name",
+"String",
+"t"
+],
+[
+"path",
+"self::node()",
+"Double",
+"3.0"
+],
+[
+"path",
+"parent::node()/i",
+"Double",
+"3.0"
+],
+[
+"path",
+"../i",
+"Double",
+"3.0"
+],
+[
+"path",
+".",
+"Double",
+"3.0"
+],
+[
+"path",
+"./../i",
+"Double",
+"3.0"
+],
+[
+"path",
+"../r[1]/n",
+"Double",
+"1.0"
+],
+[
+"path",
+"/data/r[1][n = 1]/s",
+"String",
+"x"
+],
+[
+"path",
+"/data/r[n > 0][2]/s",
+"String",
+"y"
+],
+[
+"path",
+"/data/r[true()][1]/s",
+"String",
+"x"
+],
+[
+"path",
+"/data/*",
+"Double",
+"3.0"
+],
+[
+"path",
+"/data/r[last()]",
+"Error",
+"XPathUnhandledException: cannot handle function 'last'"
+],
+[
+"path",
+"/data//i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"//i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/i | /data/f",
+"Error",
+"XPathUnsupportedException: unsupported construct [nodeset union operation]"
+],
+[
+"path",
+"ancestor::data",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/descendant::i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/r/following-sibling::r",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/preceding::i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/i/ancestor-or-self::node()",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/text()",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/i/text()",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/comment()",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/processing-instruction()",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/namespace::x",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"$x",
+"Error",
+"NullPointerException: Cannot invoke \"Object.getClass()\" because \"<local18>\" is null"
+],
+[
+"path",
+"(/data/i)",
+"Double",
+"3.0"
+],
+[
+"path",
+"(/data/r)[1]",
+"Error",
+"XPathUnsupportedException: unsupported construct [filter expression]"
+],
+[
+"path",
+"concat('a')[1]",
+"Error",
+"XPathUnsupportedException: unsupported construct [filter expression]"
+],
+[
+"path",
+"/data/x:*",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/descendant-or-self::node()/i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/r/../i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/following::i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/data/preceding-sibling::i",
+"Error",
+"XPathUnsupportedException: unsupported construct [step other than 'child::name', '.', '..']"
+],
+[
+"path",
+"/",
+"Error",
+"ArrayIndexOutOfBoundsException: 1 >= 0"
+],
+[
+"normalize-space",
+"normalize-space(' a ')",
+"Error",
+"XPathUnhandledException: cannot handle function 'normalize-space'"
+],
+[
+"last",
+"last()",
+"Error",
+"XPathUnhandledException: cannot handle function 'last'"
+],
+[
+"name",
+"name()",
+"Error",
+"XPathUnhandledException: cannot handle function 'name'"
+],
+[
+"local-name",
+"local-name()",
+"Error",
+"XPathUnhandledException: cannot handle function 'local-name'"
+],
+[
+"id",
+"id('a')",
+"Error",
+"XPathUnhandledException: cannot handle function 'id'"
+],
+[
+"lang",
+"lang('en')",
+"Error",
+"XPathUnhandledException: cannot handle function 'lang'"
+],
+[
+"substring",
+"substring('abc', 1, 2)",
+"Error",
+"XPathUnhandledException: cannot handle function 'substring'"
+],
+[
+"nope",
+"nope()",
+"Error",
+"XPathUnhandledException: cannot handle function 'nope'"
+]
+]
+},
+{
+"tz": "Asia/Kolkata",
+"context": "/data/i",
+"cases": [
+[
+"date",
+"date('2026-02-03')",
+"Date",
+"2026-02-03T00:00:00.000+05:30"
+],
+[
+"date",
+"date('2026-2-3')",
+"Date",
+"2026-02-03T00:00:00.000+05:30"
+],
+[
+"date",
+"date(0)",
+"Date",
+"1970-01-01T00:00:00.000+05:30"
+],
+[
+"date",
+"date(20000)",
+"Date",
+"2024-10-04T00:00:00.000+05:30"
+],
+[
+"date",
+"date(20000.9)",
+"Date",
+"2024-10-04T00:00:00.000+05:30"
+],
+[
+"date",
+"date(-1.5)",
+"Date",
+"1969-12-31T00:00:00.000+05:30"
+],
+[
+"date",
+"date('2026-02-03T04:05:06.789Z')",
+"Date",
+"2026-02-03T09:35:06.788+05:30"
+],
+[
+"date",
+"date(/data/d)",
+"Date",
+"2026-02-03T00:00:00.000+05:30"
+],
+[
+"date",
+"date(/data/dt)",
+"Date",
+"2026-02-03T00:00:00.000+05:30"
+],
+[
+"date",
+"date(date('2026-02-03') + 30)",
+"Date",
+"2026-03-05T00:00:00.000+05:30"
+],
+[
+"coalesce",
+"coalesce(/data/d, 'x')",
+"Date",
+"2026-02-03T00:00:00.000+05:30"
+],
+[
+"format-date",
+"format-date(/data/dt, '%H:%h:%M:%S.%3 %Z')",
+"String",
+"00:0:00:00.000 +05:30"
+]
+]
+},
+{
+"tz": "UTC",
+"context": "/data/r[2]/n",
+"cases": [
+[
+"concat",
+"concat(/data/r/n)",
+"String",
+"2"
+],
+[
+"join",
+"join(', ', /data/r/n)",
+"String",
+"2"
+],
+[
+"join",
+"join(',', /data/r/zz)",
+"Error",
+"XPathTypeMismatchException: There was a problem with the path /data/r/zz which refers to location which was not found (/data/r[2]/zz). This often means you made a typo in the question reference, or the question no longer exists in the form."
+],
+[
+"join-chunked",
+"join-chunked('-', 2, /data/r/n)",
+"String",
+"2"
+],
+[
+"position",
+"position(/data/r)",
+"Double",
+"1.0"
+],
+[
+"count",
+"count(/data/r)",
+"Double",
+"1.0"
+],
+[
+"count",
+"count(/data/r/n)",
+"Double",
+"1.0"
+],
+[
+"count",
+"count(/data/r/*)",
+"Double",
+"1.0"
+],
+[
+"sum",
+"sum(/data/r/n)",
+"Double",
+"2.0"
+],
+[
+"max",
+"max(/data/r/n)",
+"Double",
+"2.0"
+],
+[
+"min",
+"min(/data/r/n)",
+"Double",
+"2.0"
+],
+[
+"distinct-values",
+"distinct-values(/data/r/s)",
+"Seq",
+"y|"
+],
+[
+"distinct-values",
+"join(',', distinct-values(/data/r/n))",
+"String",
+"2"
+],
+[
+"index-of",
+"index-of(/data/r/s, 'y')",
+"Double",
+"0.0"
+],
+[
+"json-array",
+"json-stringify(json-array(/data/r/n, 'z'))",
+"String",
+"[2,\"z\"]"
+],
+[
+"instance",
+"join('|', instance('t')/root/item[id != current()/../ms]/id)",
+"Error",
+"XPathTypeMismatchException: Logic references current()/../ms which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/../ms). (Expanded reference: /data/r[2]/ms)"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = ../i])",
+"Error",
+"XPathTypeMismatchException: Logic references ../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/../i). (Expanded reference: instance(t)/root/i)"
+],
+[
+"predicates",
+"count(instance('t')/root/item[@k = current()/../i])",
+"Error",
+"XPathTypeMismatchException: Logic references current()/../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/../i). (Expanded reference: /data/r[2]/i)"
+],
+[
+"predicates",
+"count(instance('t')/root/item[id = current()/../s1])",
+"Error",
+"XPathTypeMismatchException: Logic references current()/../s1 which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/../s1). (Expanded reference: /data/r[2]/s1)"
+],
+[
+"current",
+"current()/../i",
+"Error",
+"XPathTypeMismatchException: Logic references current()/../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/../i). (Expanded reference: /data/r[2]/i)"
+],
+[
+"current",
+"current()/none",
+"Error",
+"XPathTypeMismatchException: Logic references current()/none which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/current()/none). (Expanded reference: /data/r[2]/n[1]/none)"
+],
+[
+"op",
+"/data/r/n > 1",
+"Boolean",
+"true"
+],
+[
+"path",
+"/data/r/n",
+"Double",
+"2.0"
+],
+[
+"path",
+"self::node()",
+"Double",
+"2.0"
+],
+[
+"path",
+"parent::node()/i",
+"Error",
+"XPathTypeMismatchException: Logic references ../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/../i). (Expanded reference: /data/r[2]/i)"
+],
+[
+"path",
+"../i",
+"Error",
+"XPathTypeMismatchException: Logic references ../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/../i). (Expanded reference: /data/r[2]/i)"
+],
+[
+"path",
+".",
+"Double",
+"2.0"
+],
+[
+"path",
+"./../i",
+"Error",
+"XPathTypeMismatchException: Logic references ../i which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/../i). (Expanded reference: /data/r[2]/i)"
+],
+[
+"path",
+"../r[1]/n",
+"Error",
+"XPathTypeMismatchException: Logic references ../r[1.0]/n which is not a valid question or value. You may have forgotten to include the full path to the question (e.g. /data/../r[1.0]/n). (Expanded reference: /data/r[2]/r[1.0]/n)"
+],
+[
+"path",
+"/data/*",
+"String",
+""
+]
+]
+}
+]
+}

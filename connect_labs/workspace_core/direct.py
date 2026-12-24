@@ -1,17 +1,15 @@
 """Submitting a form without Formplayer, checked by the form's own contract.
 
-The rules (ACE's design doc "Submitting CommCare forms without Formplayer", §6) run over a
-`Source`: where the build's files and the user's cases come from, and where the form goes. Labs'
-is ``connect_web/direct.py`` (``LabsSource``): CommCare HQ over HTTP, the form POSTed to HQ's
-``/receiver/secure/``. The tests use a fake one over captured fixtures.
+Everything this module reads or writes goes through a `source.Source`: the released build's own
+files, the cases restore gives the user, and HQ's receiver.
 
 What keeps it honest:
 
 * **The form is the app's own.** The XForm is read from the released build and compiled into a
   `contract.Contract`. A form the compiler can't reproduce exactly is refused
   (`FORM_NOT_DIRECT`), never approximated.
-* **The case is the user's.** The suite's session datums say which case a form needs and which
-  ids are new. The case must be one the user's restore holds, open, of that type.
+* **The case is the user's.** The app's suite says what is chosen before a form opens and which ids are
+  new (`suite`). What the browser chose must be in the list the app would offer this user.
 * **The answers are checked by the form's own binds.** Only questions in the body may be
   answered; a select only with its listed values; a non-relevant question not at all. Required
   and constraint are checked as submit-all checks them. Calculates, relevance and the case and
@@ -19,7 +17,7 @@ What keeps it honest:
 * **Identity is the server's.** The browser names a form (its xmlns), a case and answers, never a
   user, domain or build. The `Source` is built server-side.
 
-This module imports nothing from Django or HQ, so its tests run without a database.
+This module imports nothing from Django, HQ or labs, so its tests run without a database.
 """
 
 from __future__ import annotations
@@ -27,11 +25,16 @@ from __future__ import annotations
 import re
 import uuid as uuidlib
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Protocol
 
 from . import contract, xpath
+from .casedb import casedb
+from .cases import Restore, found_case, local, parse_restore, public_case
+from .errors import CASE_NOT_YOURS, CONTRACT_CHANGED, FORM_NOT_DIRECT, FORM_UNKNOWN, InvalidInput, SourceError
+from .files import File
+from .form import Form, Session, walk
+from .source import Cases, Source, Submitted
+from .suite import FormEntry, go_through, parse_suite
 
 #: What a submission's ``meta`` names as its device and app version, so HQ's data shows which forms
 #: came this way.
@@ -39,15 +42,9 @@ DEVICE_ID = "connect-web-direct"
 APP_VERSION = "Connect Web direct submission (labs)"
 MAX_ANSWERS = 500
 
-FORM_NOT_DIRECT = "FORM_NOT_DIRECT"
-CONTRACT_CHANGED = "CONTRACT_CHANGED"
-CASE_NOT_YOURS = "CASE_NOT_YOURS"
-FORM_UNKNOWN = "FORM_UNKNOWN"
-
 XMLNS_RE = re.compile(r"^https?://[\w.\-/:]{1,200}$")
+LANGUAGE_RE = re.compile(r"^[\w-]{1,20}$")
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{1,64}$")
-CASE_TYPE_DATUM_RE = re.compile(r"^instance\('casedb'\)/casedb/case\[@case_type='([\w\-]+)'\](?:\[@status='open'\])?$")
-NS_SUITE_SESSION_VALUE = "instance('commcaresession')/session/data/"
 _NUM = r"-?\d{1,3}(?:\.\d{1,12})?"
 #: ``lat lon [altitude [accuracy]]``; `clean_meta_location` range-checks lat and lon.
 META_LOCATION_RE = re.compile(
@@ -55,142 +52,14 @@ META_LOCATION_RE = re.compile(
 )
 
 
-class InvalidInput(ValueError):
-    """A request this path refuses (HTTP 400); ``code`` is one of the codes above, or "" for a
-    plain invalid input."""
-
-    def __init__(self, message: str, error_code: str = ""):
-        super().__init__(message)
-        self.message = message
-        self.code = error_code
-
-
-class SourceError(RuntimeError):
-    """The build or the case data couldn't be read (HTTP 502-ish; never the browser's fault)."""
-
-
-# ---------------------------------------------------------------------------
-# Where things come from
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class Restore:
-    """Who the acting user is, and every case their restore would hold."""
-
-    user_id: str
-    username: str
-    cases: list[dict]
-    #: HQ's name for this sync, to ask later for what changed since (`caseload.refresh`).
-    sync_token: str = ""
-
-    def case(self, case_id: str) -> dict | None:
-        return next((c for c in self.cases if c["case_id"] == case_id), None)
-
-
-@dataclass
-class Submitted:
-    accepted: bool
-    message: str = ""
-
-
-class Source(Protocol):
-    """Everything the direct path reads or writes, for one user on one released build."""
-
-    #: Identifies the build (the contract cache key). A build never changes.
-    build_key: str
-
-    def suite_xml(self) -> bytes: ...
-
-    def xform(self, location: str) -> bytes: ...
-
-    def restore(self) -> Restore: ...
-
-    def submit(self, xml: bytes) -> Submitted: ...
-
-
 # ---------------------------------------------------------------------------
 # The build: which forms it has, what each needs, and each one's contract
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class FormEntry:
-    xmlns: str
-    location: str  # ./modules-2/forms-0.xml
-    command: str  # m2-f0
-    case_type: str | None  # the case the form opens on, or None
-    new_ids: tuple[str, ...]  # session datums minted with uuid()
-    unsupported: tuple[str, ...]
-
-
-def _safe_xml(content: bytes, what: str) -> ET.Element:
-    if b"<!DOCTYPE" in content[:4096].upper() or b"<!ENTITY" in content:
-        raise SourceError(f"{what} isn't readable.")
-    try:
-        return ET.fromstring(content)
-    except ET.ParseError:
-        raise SourceError(f"{what} isn't readable.") from None
-
-
-def parse_suite(content: bytes) -> dict[str, FormEntry]:
-    """``{xmlns: FormEntry}`` from a build's ``suite.xml``."""
-    root = _safe_xml(content, "The app's suite")
-    locations = {}
-    for xf in root.iter("xform"):
-        res = xf.find("resource")
-        loc = res.find("location[@authority='remote']") if res is not None else None
-        loc = loc if loc is not None else (res.find("location") if res is not None else None)
-        if res is not None and loc is not None and loc.text:
-            locations[res.get("id")] = loc.text.strip()
-    out = {}
-    for entry in root.iter("entry"):
-        xmlns = entry.findtext("form")
-        command = entry.find("command")
-        if not xmlns or command is None:
-            continue
-        case_type, new_ids, unsupported = None, [], []
-        datums = [d for d in entry.iter() if d.tag in ("datum", "instance-datum", "query", "remote-request")]
-        for d in datums:
-            if d.tag != "datum":
-                unsupported.append(f"a {d.tag} step")
-                continue
-            if d.get("function") == "uuid()":
-                new_ids.append(d.get("id"))
-            elif d.get("nodeset"):
-                m = CASE_TYPE_DATUM_RE.match(d.get("nodeset").strip())
-                if not m or d.get("id") != "case_id" or (d.get("value") or "") != "./@case_id":
-                    unsupported.append(f"case selection {d.get('id')}: {d.get('nodeset')}")
-                elif case_type and case_type != m.group(1):
-                    unsupported.append("two case selections")
-                else:
-                    case_type = m.group(1)
-            elif (d.get("value") or "") == NS_SUITE_SESSION_VALUE + (d.get("id") or ""):
-                continue  # a case-list-first module re-stating the chosen case
-            else:
-                unsupported.append(f"session value {d.get('id')}")
-        out[xmlns] = FormEntry(
-            xmlns=xmlns,
-            location=_location_for(command.get("id"), locations),
-            command=command.get("id"),
-            case_type=case_type,
-            new_ids=tuple(new_ids),
-            unsupported=tuple(unsupported),
-        )
-    return out
-
-
-def _location_for(command_id: str, locations: dict[str, str]) -> str:
-    m = re.match(r"^m(\d+)-f(\d+)$", command_id or "")
-    if not m:
-        return ""
-    wanted = f"./modules-{m.group(1)}/forms-{m.group(2)}.xml"
-    return wanted if wanted in locations.values() else ""
-
-
-#: Compiled contracts by (build, form file). A build never changes, so nothing expires; the
+#: Compiled contracts by (build, form file, language). A build never changes, so nothing expires; the
 #: bound keeps a long-lived process from growing without limit.
-_CONTRACTS: dict[tuple[str, str], contract.Contract] = {}
+_CONTRACTS: dict[tuple[str, str, str | None], contract.Contract] = {}
 _SUITES: dict[str, dict[str, FormEntry]] = {}
 _CACHE_MAX = 256
 
@@ -208,14 +77,16 @@ def suite(src: Source) -> dict[str, FormEntry]:
     return _remember(_SUITES, src.build_key, parse_suite(src.suite_xml()))
 
 
-def form_contract(src: Source, entry: FormEntry) -> contract.Contract:
+def form_contract(src: Source, entry: FormEntry, language: str | None = None) -> contract.Contract:
     if not entry.location:
         raise InvalidInput("This form's file isn't in the app's build.", error_code=FORM_NOT_DIRECT)
-    key = (src.build_key, entry.location)
+    if language is not None and not (isinstance(language, str) and LANGUAGE_RE.match(language)):
+        raise InvalidInput("The language isn't valid.")
+    key = (src.build_key, entry.location, language)
     if key in _CONTRACTS:
         return _CONTRACTS[key]
     try:
-        compiled = contract.compile_xform(src.xform(entry.location))
+        compiled = contract.compile_xform(src.xform(entry.location), language)
     except (ValueError, ET.ParseError):
         # Not an XForm at all (a DTD, no model, not XML): the build is broken, not the request.
         raise SourceError(f"The form {entry.location} isn't readable.") from None
@@ -269,10 +140,11 @@ def forms(src: Source) -> list[dict]:
     return out
 
 
-def describe(src: Source, xmlns) -> dict:
+def describe(src: Source, xmlns, language=None) -> dict:
     entry = _entry(src, xmlns)
-    out = form_contract(src, entry).describe()
+    out = form_contract(src, entry, language).describe()
     out["case_type"] = entry.case_type
+    out["session"] = entry.describe()
     out["unsupported"] = [*entry.unsupported, *out["unsupported"]]
     out["eligible"] = not out["unsupported"]
     return out
@@ -281,59 +153,6 @@ def describe(src: Source, xmlns) -> dict:
 # ---------------------------------------------------------------------------
 # The user's cases
 # ---------------------------------------------------------------------------
-
-
-def _local(tag) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
-
-
-def parse_restore(content: bytes) -> Restore:
-    """A restore payload's user (``Registration``) and every case, with properties, owner and
-    indices."""
-    root = _safe_xml(content, "The restore")
-    user_id = username = sync_token = ""
-    cases = []
-    for el in root.iter():
-        name = _local(el.tag)
-        if name == "restore_id":
-            sync_token = (el.text or "").strip()
-        elif name == "Registration":
-            for c in el:
-                if _local(c.tag) == "uuid":
-                    user_id = (c.text or "").strip()
-                elif _local(c.tag) == "username":
-                    username = (c.text or "").strip()
-        elif name == "case" and el.get("case_id"):
-            case = {
-                "case_id": el.get("case_id"),
-                "case_type": "",
-                "case_name": "",
-                "owner_id": "",
-                "properties": {},
-                "index": {},
-                "closed": False,
-            }
-            for block in el:
-                kind = _local(block.tag)
-                if kind == "close":
-                    case["closed"] = True
-                for f in block:
-                    key, value = _local(f.tag), (f.text or "").strip()
-                    if kind in ("create", "update"):
-                        if key in ("case_type", "case_name", "owner_id"):
-                            case[key] = value
-                        else:
-                            case["properties"][key] = value
-                    elif kind == "index":
-                        case["index"][key] = {
-                            "case_id": value,
-                            "case_type": f.get("case_type", ""),
-                            "relationship": f.get("relationship", "child"),
-                        }
-            cases.append(case)
-    if not user_id:
-        raise SourceError("The restore didn't say who the user is.")
-    return Restore(user_id=user_id, username=username, cases=cases, sync_token=sync_token)
 
 
 def _clean_types(types) -> list[str]:
@@ -350,24 +169,10 @@ def _clean_types(types) -> list[str]:
     return types
 
 
-def public_case(c: dict) -> dict:
-    return {
-        "case_id": c["case_id"],
-        "case_type": c["case_type"],
-        "case_name": c["case_name"],
-        "properties": c["properties"],
-        "index": {
-            k: {"case_id": v["case_id"], "case_type": v["case_type"]} for k, v in (c.get("index") or {}).items()
-        },
-        "closed": c["closed"],
-    }
-
-
 def cases(src: Source, case_types=None) -> dict:
     """The user's open cases, optionally of some types."""
     types = _clean_types(case_types)
-    data = src.restore()
-    rows = [c for c in data.cases if not c["closed"] and (not types or c["case_type"] in types)]
+    rows = [c for c in src.cases().find(closed=False) if not types or c["case_type"] in types]
     return {"cases": [public_case(c) for c in rows]}
 
 
@@ -375,7 +180,7 @@ def case_with_family(src: Source, case_id) -> dict:
     """One of the user's cases, its parent chain and its open children."""
     if not isinstance(case_id, str) or not CASE_ID_RE.match(case_id):
         raise InvalidInput("The case id isn't valid.")
-    data = src.restore()
+    data = src.cases()
     case = data.case(case_id)
     if case is None:
         raise InvalidInput("You have no such case.", error_code=CASE_NOT_YOURS)
@@ -385,11 +190,7 @@ def case_with_family(src: Source, case_id) -> dict:
         node = data.case(ref["case_id"])
         if node is not None:
             parents.append(public_case(node))
-    children = [
-        public_case(c)
-        for c in data.cases
-        if not c["closed"] and any(r["case_id"] == case_id for r in (c.get("index") or {}).values())
-    ]
+    children = [public_case(c) for c in data.find(closed=False, index=(None, case_id))]
     return {"case": public_case(case), "parents": parents, "children": children}
 
 
@@ -422,55 +223,136 @@ def clean_meta_location(value) -> str | None:
     return value.strip()
 
 
-def build(
+def clean_width(value) -> str:
+    if value in (None, ""):
+        return ""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 < value < 100_000:
+        raise InvalidInput("The window width isn't valid.")
+    return str(value)
+
+
+class _Way:
+    """What a form's steps need from outside them (`suite.go_through`)."""
+
+    def __init__(self, src: Source, data: Cases, language: str):
+        self.src, self.data, self.language = src, data, language
+        self.found: dict[str, dict] = {}
+
+    def search(self, *args) -> ET.Element:
+        results = self.src.form_search(*args)
+        for el in results:
+            if local(el.tag) == "case":
+                case = found_case(el)
+                self.found[case["case_id"]] = case
+        return results
+
+    def lend(self, case_ids: list[str]) -> None:
+        self.data.lend([self.found[i] for i in case_ids if i in self.found])
+
+    def say(self, text_id: str) -> str:
+        return (self.src.strings(self.language).get(text_id) or "") if text_id else ""
+
+
+def _session(c: contract.Contract, data: Cases, *, now, tz, meta_location, new_id, src, window_width) -> Session:
+    return Session(
+        user_id=data.user_id,
+        username=data.username,
+        device_id=DEVICE_ID,
+        app_version=APP_VERSION,
+        data={},
+        casedb=casedb(data),
+        now=now,
+        tz=tz,
+        uuid=new_id,
+        language=c.language,
+        window_width=window_width,
+        here=meta_location or "",
+        user_data=src.user_data(),
+        outside=src.outside,
+        fetch=src.fetch,
+    )
+
+
+def open_form(
+    src: Source,
     c: contract.Contract,
     entry: FormEntry,
-    data: Restore,
-    answers: dict,
+    data: Cases,
     *,
     case_id: str | None,
     now: datetime,
     tz: timezone = timezone.utc,
     meta_location: str | None = None,
     new_id=lambda: str(uuidlib.uuid4()),
-) -> contract.Form:
-    """The submission for `answers` on `case_id`, checked; raises `ContractError` / `InvalidInput`."""
+    window_width: str = "",
+    session: dict | None = None,
+    files: dict[str, File] | None = None,
+) -> Form:
+    """The form opened for this user, on `case_id` when it needs a case, after the app's steps with what
+    `session` says for them; raises `InvalidInput`."""
     reasons = [*entry.unsupported, *c.unsupported]
     if reasons:
         raise InvalidInput("This form can't be submitted directly: " + "; ".join(reasons), error_code=FORM_NOT_DIRECT)
-    session_data: dict[str, str] = {}
-    if entry.case_type:
-        if not isinstance(case_id, str) or not CASE_ID_RE.match(case_id):
-            raise InvalidInput("This form needs a case.")
-        case = data.case(case_id)
-        if case is None or case["closed"] or case["case_type"] != entry.case_type:
-            raise InvalidInput(f"That isn't one of your open {entry.case_type} cases.", error_code=CASE_NOT_YOURS)
-        session_data["case_id"] = case_id
-    elif case_id not in (None, ""):
-        raise InvalidInput("This form doesn't open on a case.")
-    for name in entry.new_ids:
-        session_data[name] = new_id()
-    session = contract.Session(
-        user_id=data.user_id,
-        username=data.username,
-        device_id=DEVICE_ID,
-        app_version=APP_VERSION,
-        data=session_data,
-        casedb=contract.casedb(data.cases),
-        now=now,
-        tz=tz,
-        uuid=new_id,
+    if case_id not in (None, ""):
+        if entry.main is None:
+            raise InvalidInput("This form doesn't open on a case.")
+        if (
+            session is not None
+            and not isinstance(session, dict)
+            or (session or {}).get(entry.main.id, case_id) != case_id
+        ):
+            raise InvalidInput("The form's session isn't valid.")
+        session = {**(session or {}), entry.main.id: case_id}
+    start = _session(
+        c, data, now=now, tz=tz, meta_location=meta_location, new_id=new_id, src=src, window_width=window_width
     )
-    form = contract.Form(c, session)
-    form.answer(answers)
-    form.validate()
-    form.finalize(meta_location)
+    opened = go_through(entry, start, session, _Way(src, data, c.language))
+    opened.session.files = files
+    form = Form(c, opened.session)
+    form.claims = opened.claims
     return form
 
 
 def now() -> datetime:
     """The submission clock (tests replace it)."""
     return datetime.now(timezone.utc)
+
+
+def _opened(
+    src: Source,
+    xmlns,
+    answers,
+    *,
+    case_id,
+    contract_id,
+    meta_location,
+    tz_offset_minutes,
+    language,
+    window_width,
+    session,
+    files,
+    max_answers=MAX_ANSWERS,
+) -> Form:
+    """The form a request names, opened for its answers."""
+    if not isinstance(answers, dict) or len(answers) > max_answers:
+        raise InvalidInput("The answers aren't valid.")
+    entry = _entry(src, xmlns)
+    c = form_contract(src, entry, language)
+    if contract_id is not None and contract_id != c.sha256[:16]:
+        raise InvalidInput("The app has a new release since this page loaded; reload it.", error_code=CONTRACT_CHANGED)
+    return open_form(
+        src,
+        c,
+        entry,
+        src.cases(),
+        case_id=case_id,
+        now=now(),
+        tz=tz_from_offset(tz_offset_minutes),
+        meta_location=clean_meta_location(meta_location),
+        window_width=clean_width(window_width),
+        session=session,
+        files=files,
+    )
 
 
 def submit(
@@ -482,43 +364,119 @@ def submit(
     contract_id=None,
     meta_location=None,
     tz_offset_minutes=None,
-    max_answers: int = MAX_ANSWERS,
+    language=None,
+    window_width=None,
+    session=None,
+    files=None,
+    max_answers=MAX_ANSWERS,
 ) -> dict:
     """Check and submit one form: ``{submitted, message, form_id, case_transactions}`` or
     ``{submitted: false, errors, message}``. Nothing reaches the receiver unless the contract
     accepts it."""
-    if not isinstance(answers, dict) or len(answers) > max_answers:
-        raise InvalidInput("The answers aren't valid.")
-    location = clean_meta_location(meta_location)
-    tz = tz_from_offset(tz_offset_minutes)
-    entry = _entry(src, xmlns)
-    c = form_contract(src, entry)
-    if contract_id is not None and contract_id != c.sha256[:16]:
-        raise InvalidInput("The app has a new release since this page loaded; reload it.", error_code=CONTRACT_CHANGED)
-    data = src.restore()
     try:
-        form = build(c, entry, data, answers, case_id=case_id, now=now(), tz=tz, meta_location=location)
+        form = _opened(
+            src,
+            xmlns,
+            answers,
+            case_id=case_id,
+            contract_id=contract_id,
+            meta_location=meta_location,
+            tz_offset_minutes=tz_offset_minutes,
+            language=language,
+            window_width=window_width,
+            session=session,
+            files=files or {},
+            max_answers=max_answers,
+        )
+        form.answer(answers)
+        form.validate()
+        form.finalize(clean_meta_location(meta_location))
     except contract.ContractError as exc:
         return {"submitted": False, "errors": exc.errors, "message": exc.message}
     except xpath.EvalError:
-        # The form's own logic failed on these answers (a calculate given something it can't
-        # read): refused like any other answer the form won't take, never sent.
+        # The form's own logic failed on these answers: refused like any other answer it won't take.
         return {
             "submitted": False,
             "errors": {},
             "message": "The form's logic couldn't be worked out for these answers; nothing was saved.",
         }
-    result = src.submit(form.xml())
+    if form.claims:
+        src.claim(form.claims)
+    result = src.submit(form.xml(), form.attachments())
     if not result.accepted:
         return {
             "submitted": False,
             "errors": {},
             "message": result.message or "CommCare refused the form; nothing was saved.",
         }
-    form_id = next((n.text for n in contract._walk(form.doc) if n.name == "instanceID"), "")
+    form_id = next((n.text for n in walk(form.doc) if n.name == "instanceID"), "")
     return {
         "submitted": True,
-        "message": result.message or f"'{c.name}' saved.",
+        "message": result.message or f"'{form.contract.name}' saved.",
         "form_id": form_id,
         "case_transactions": form.case_transactions(),
     }
+
+
+def check(src: Source, xmlns, answers, *, max_answers=MAX_ANSWERS, **given) -> dict:
+    """What the form makes of the answers so far (`Form.check`), taking what `submit` takes. Saves
+    nothing. An answer can name a file that isn't sent: only a save needs the file."""
+    given = {
+        k: given.get(k)
+        for k in (
+            "case_id",
+            "contract_id",
+            "meta_location",
+            "tz_offset_minutes",
+            "language",
+            "window_width",
+            "session",
+        )
+    }
+    try:
+        return {
+            **_opened(src, xmlns, answers, **given, files=None, max_answers=max_answers).check(answers),
+            "message": "",
+        }
+    except contract.ContractError as exc:
+        return {"questions": {}, "choices": {}, "errors": exc.errors, "message": exc.message}
+
+
+def form_search(src: Source, xmlns, session, step, *, tz_offset_minutes=None, language=None) -> dict:
+    """Run one of the searches a form opens from, with what the person typed: ``{cases, related}``. ``cases``
+    are those the form can open on; ``related`` came with them (parents, say)."""
+    entry = _entry(src, xmlns)
+    c = form_contract(src, entry, language)
+    given = session if isinstance(session, dict) else {}
+    if step not in [s["id"] for s in entry.describe() if s["kind"] == "search"]:
+        raise InvalidInput(f"The form has no search {step!r}.")
+    data = src.cases()
+    start = _session(c, data, now=now(), tz=tz_from_offset(tz_offset_minutes), meta_location=None,
+                     new_id=lambda: str(uuidlib.uuid4()), src=src, window_width="")  # fmt: skip
+    results, offered = go_through(entry, start, {step: {}, **given}, _Way(src, data, c.language), stop_at=step)
+    found = [found_case(el) for el in results if local(el.tag) == "case"]
+    choose = set(offered)
+    return {"cases": [public_case(c) for c in found if c["case_id"] in choose],
+            "related": [public_case(c) for c in found if c["case_id"] not in choose]}  # fmt: skip
+
+
+__all__ = [
+    "CASE_NOT_YOURS",
+    "CONTRACT_CHANGED",
+    "FORM_NOT_DIRECT",
+    "FORM_UNKNOWN",
+    "InvalidInput",
+    "Restore",
+    "Source",
+    "SourceError",
+    "Submitted",
+    "case_with_family",
+    "cases",
+    "check",
+    "clean_meta_location",
+    "describe",
+    "form_search",
+    "forms",
+    "parse_restore",
+    "submit",
+]

@@ -94,9 +94,19 @@ def _parse(expr: str | None) -> tuple[X.Expr | None, bool]:
     if "instance(" in text:
         return None, True
     try:
-        return X.parse(text), False
+        parsed = X.parse(text)
+        return (None, True) if X.uses(parsed, "random") else (parsed, False)
     except X.Unsupported:
         return None, True
+
+
+def _reads(expr: X.Expr) -> frozenset[str]:
+    """The questions an expression reads (``/data/x``)."""
+    return frozenset(
+        "/" + "/".join(s.name for s in e.steps if not s.attr)
+        for e in X.walk(expr)
+        if isinstance(e, X.Path) and e.origin == "root"
+    )
 
 
 def _flat(questions: list[dict]) -> list[dict]:
@@ -133,8 +143,8 @@ def compile_form(form: dict[str, Any]) -> FormLogic | None:
         item.calculate, _ = _parse(q.get("calculate"))
         if q.get("calculate") and _CASE_ONLY.match(_localise(str(q["calculate"]))):
             item.from_case = _localise(str(q["calculate"])).strip()
-        item.relevant_reads = frozenset(X.references(item.relevant)) if item.relevant is not None else frozenset()
-        item.calculate_reads = frozenset(X.references(item.calculate)) if item.calculate is not None else frozenset()
+        item.relevant_reads = _reads(item.relevant) if item.relevant is not None else frozenset()
+        item.calculate_reads = _reads(item.calculate) if item.calculate is not None else frozenset()
         item.node = _node_at(nodes, path)
         items[path] = item
     for item in items.values():

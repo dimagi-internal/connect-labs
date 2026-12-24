@@ -1,0 +1,812 @@
+{
+ "repeat 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><total/><n/><visits jr:template=\"\"><day/><weight>2.5</weight><double/><note>x</note></visits><last/></data></instance><bind nodeset=\"/data/total\" type=\"xsd:decimal\" calculate=\"sum(/data/visits/weight)\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" calculate=\"count(/data/visits)\"/><bind nodeset=\"/data/visits/day\" type=\"xsd:date\" required=\"true()\"/><bind nodeset=\"/data/visits/weight\" type=\"xsd:decimal\" constraint=\". &gt; 0\"/><bind nodeset=\"/data/visits/double\" calculate=\"../weight * 2\"/><bind nodeset=\"/data/visits/note\" relevant=\"/data/visits/weight &gt; 5\"/><bind nodeset=\"/data/last\" calculate=\"/data/visits[position() = count(/data/visits)]/day\"/></model></h:head><h:body><group ref=\"/data/visits\"><label>/data/visits</label><repeat nodeset=\"/data/visits\" ><input ref=\"/data/visits/day\"><label>/data/visits/day</label></input><input ref=\"/data/visits/weight\"><label>/data/visits/weight</label></input><input ref=\"/data/visits/note\"><label>/data/visits/note</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "visits": [
+    {
+     "day": "2026-01-02",
+     "weight": 3
+    },
+    {
+     "day": "2026-01-03",
+     "weight": 7.5,
+     "note": "big"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><total>10.5</total><n>2</n><visits><day>2026-01-02</day><weight>3.0</weight><double>6</double></visits><visits><day>2026-01-03</day><weight>7.5</weight><double>15</double><note>big</note></visits><last>2026-01-02</last></data>",
+  "choices": []
+ },
+ "repeat 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><total/><n/><visits jr:template=\"\"><day/><weight>2.5</weight><double/><note>x</note></visits><last/></data></instance><bind nodeset=\"/data/total\" type=\"xsd:decimal\" calculate=\"sum(/data/visits/weight)\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" calculate=\"count(/data/visits)\"/><bind nodeset=\"/data/visits/day\" type=\"xsd:date\" required=\"true()\"/><bind nodeset=\"/data/visits/weight\" type=\"xsd:decimal\" constraint=\". &gt; 0\"/><bind nodeset=\"/data/visits/double\" calculate=\"../weight * 2\"/><bind nodeset=\"/data/visits/note\" relevant=\"/data/visits/weight &gt; 5\"/><bind nodeset=\"/data/last\" calculate=\"/data/visits[position() = count(/data/visits)]/day\"/></model></h:head><h:body><group ref=\"/data/visits\"><label>/data/visits</label><repeat nodeset=\"/data/visits\" ><input ref=\"/data/visits/day\"><label>/data/visits/day</label></input><input ref=\"/data/visits/weight\"><label>/data/visits/weight</label></input><input ref=\"/data/visits/note\"><label>/data/visits/note</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "visits": []
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><total>0</total><n>0</n><last /></data>",
+  "choices": []
+ },
+ "repeat 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><total/><n/><visits jr:template=\"\"><day/><weight>2.5</weight><double/><note>x</note></visits><last/></data></instance><bind nodeset=\"/data/total\" type=\"xsd:decimal\" calculate=\"sum(/data/visits/weight)\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" calculate=\"count(/data/visits)\"/><bind nodeset=\"/data/visits/day\" type=\"xsd:date\" required=\"true()\"/><bind nodeset=\"/data/visits/weight\" type=\"xsd:decimal\" constraint=\". &gt; 0\"/><bind nodeset=\"/data/visits/double\" calculate=\"../weight * 2\"/><bind nodeset=\"/data/visits/note\" relevant=\"/data/visits/weight &gt; 5\"/><bind nodeset=\"/data/last\" calculate=\"/data/visits[position() = count(/data/visits)]/day\"/></model></h:head><h:body><group ref=\"/data/visits\"><label>/data/visits</label><repeat nodeset=\"/data/visits\" ><input ref=\"/data/visits/day\"><label>/data/visits/day</label></input><input ref=\"/data/visits/weight\"><label>/data/visits/weight</label></input><input ref=\"/data/visits/note\"><label>/data/visits/note</label></input></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><total>0</total><n>0</n><last /></data>",
+  "choices": []
+ },
+ "repeat 4": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><total/><n/><visits jr:template=\"\"><day/><weight>2.5</weight><double/><note>x</note></visits><last/></data></instance><bind nodeset=\"/data/total\" type=\"xsd:decimal\" calculate=\"sum(/data/visits/weight)\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" calculate=\"count(/data/visits)\"/><bind nodeset=\"/data/visits/day\" type=\"xsd:date\" required=\"true()\"/><bind nodeset=\"/data/visits/weight\" type=\"xsd:decimal\" constraint=\". &gt; 0\"/><bind nodeset=\"/data/visits/double\" calculate=\"../weight * 2\"/><bind nodeset=\"/data/visits/note\" relevant=\"/data/visits/weight &gt; 5\"/><bind nodeset=\"/data/last\" calculate=\"/data/visits[position() = count(/data/visits)]/day\"/></model></h:head><h:body><group ref=\"/data/visits\"><label>/data/visits</label><repeat nodeset=\"/data/visits\" ><input ref=\"/data/visits/day\"><label>/data/visits/day</label></input><input ref=\"/data/visits/weight\"><label>/data/visits/weight</label></input><input ref=\"/data/visits/note\"><label>/data/visits/note</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "visits": [
+    {
+     "day": "2026-01-02"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><total>0</total><n>1</n><visits><day>2026-01-02</day><weight>2.5</weight><double>5</double></visits><last>2026-01-02</last></data>",
+  "choices": []
+ },
+ "repeat with a first entry 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><k kind=\"old\"><name>first</name><age/></k><count/></data></instance><bind nodeset=\"/data/k/age\" type=\"xsd:int\" /><bind nodeset=\"/data/count\" calculate=\"count(/data/k)\"/></model></h:head><h:body><group ref=\"/data/k\"><label>/data/k</label><repeat nodeset=\"/data/k\" ><input ref=\"/data/k/name\"><label>/data/k/name</label></input><input ref=\"/data/k/age\"><label>/data/k/age</label></input></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><k kind=\"old\"><name>first</name><age /></k><count>1</count></data>",
+  "choices": []
+ },
+ "repeat with a first entry 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><k kind=\"old\"><name>first</name><age/></k><count/></data></instance><bind nodeset=\"/data/k/age\" type=\"xsd:int\" /><bind nodeset=\"/data/count\" calculate=\"count(/data/k)\"/></model></h:head><h:body><group ref=\"/data/k\"><label>/data/k</label><repeat nodeset=\"/data/k\" ><input ref=\"/data/k/name\"><label>/data/k/name</label></input><input ref=\"/data/k/age\"><label>/data/k/age</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "k": []
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><count>0</count></data>",
+  "choices": []
+ },
+ "repeat with a first entry 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><k kind=\"old\"><name>first</name><age/></k><count/></data></instance><bind nodeset=\"/data/k/age\" type=\"xsd:int\" /><bind nodeset=\"/data/count\" calculate=\"count(/data/k)\"/></model></h:head><h:body><group ref=\"/data/k\"><label>/data/k</label><repeat nodeset=\"/data/k\" ><input ref=\"/data/k/name\"><label>/data/k/name</label></input><input ref=\"/data/k/age\"><label>/data/k/age</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "k": [
+    {
+     "name": "A",
+     "age": 3
+    },
+    {
+     "age": 4
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><k kind=\"old\"><name>A</name><age>3</age></k><k kind=\"old\"><name /><age>4</age></k><count>2</count></data>",
+  "choices": []
+ },
+ "nested repeat 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><house jr:template=\"\"><street/><person jr:template=\"\"><name/><age/><label/></person><people/><oldest/></house><everyone/><houses/></data></instance><bind nodeset=\"/data/house/person/age\" type=\"xsd:int\" /><bind nodeset=\"/data/house/person/label\" calculate=\"concat(../../street, '/', ../name, '/', position(..), '/', position(../..))\"/><bind nodeset=\"/data/house/people\" calculate=\"count(../person)\"/><bind nodeset=\"/data/house/oldest\" calculate=\"max(/data/house/person/age)\"/><bind nodeset=\"/data/everyone\" calculate=\"count(/data/house/person)\"/><bind nodeset=\"/data/houses\" calculate=\"join(',', /data/house/street)\"/></model></h:head><h:body><group ref=\"/data/house\"><label>/data/house</label><repeat nodeset=\"/data/house\" ><input ref=\"/data/house/street\"><label>/data/house/street</label></input><group ref=\"/data/house/person\"><label>/data/house/person</label><repeat nodeset=\"/data/house/person\" ><input ref=\"/data/house/person/name\"><label>/data/house/person/name</label></input><input ref=\"/data/house/person/age\"><label>/data/house/person/age</label></input></repeat></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "house": [
+    {
+     "street": "Elm",
+     "person": [
+      {
+       "name": "A",
+       "age": 30
+      },
+      {
+       "name": "B",
+       "age": 40
+      }
+     ]
+    },
+    {
+     "street": "Oak"
+    },
+    {
+     "street": "Ash",
+     "person": [
+      {
+       "name": "C"
+      }
+     ]
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><house><street>Elm</street><people>2</people><oldest>40</oldest><person><name>A</name><age>30</age><label>Elm/A/0/0</label></person><person><name>B</name><age>40</age><label>Elm/B/1/0</label></person></house><house><street>Oak</street><people>0</people><oldest /></house><house><street>Ash</street><people>1</people><oldest /><person><name>C</name><age /><label>Ash/C/0/2</label></person></house><everyone>3</everyone><houses>Elm,Oak,Ash</houses></data>",
+  "choices": []
+ },
+ "nested repeat 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><house jr:template=\"\"><street/><person jr:template=\"\"><name/><age/><label/></person><people/><oldest/></house><everyone/><houses/></data></instance><bind nodeset=\"/data/house/person/age\" type=\"xsd:int\" /><bind nodeset=\"/data/house/person/label\" calculate=\"concat(../../street, '/', ../name, '/', position(..), '/', position(../..))\"/><bind nodeset=\"/data/house/people\" calculate=\"count(../person)\"/><bind nodeset=\"/data/house/oldest\" calculate=\"max(/data/house/person/age)\"/><bind nodeset=\"/data/everyone\" calculate=\"count(/data/house/person)\"/><bind nodeset=\"/data/houses\" calculate=\"join(',', /data/house/street)\"/></model></h:head><h:body><group ref=\"/data/house\"><label>/data/house</label><repeat nodeset=\"/data/house\" ><input ref=\"/data/house/street\"><label>/data/house/street</label></input><group ref=\"/data/house/person\"><label>/data/house/person</label><repeat nodeset=\"/data/house/person\" ><input ref=\"/data/house/person/name\"><label>/data/house/person/name</label></input><input ref=\"/data/house/person/age\"><label>/data/house/person/age</label></input></repeat></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "house": [
+    {
+     "person": []
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><house><street /><people>0</people><oldest /></house><everyone>0</everyone><houses /></data>",
+  "choices": []
+ },
+ "nested repeat with first entries 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a><x>1</x><b><y>2</y></b></a><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/a/b)\"/></model></h:head><h:body><group ref=\"/data/a\"><label>/data/a</label><repeat nodeset=\"/data/a\" ><input ref=\"/data/a/x\"><label>/data/a/x</label></input><group ref=\"/data/a/b\"><label>/data/a/b</label><repeat nodeset=\"/data/a/b\" ><input ref=\"/data/a/b/y\"><label>/data/a/b/y</label></input></repeat></group></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a><x>1</x><b><y>2</y></b></a><n>1</n></data>",
+  "choices": []
+ },
+ "nested repeat with first entries 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a><x>1</x><b><y>2</y></b></a><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/a/b)\"/></model></h:head><h:body><group ref=\"/data/a\"><label>/data/a</label><repeat nodeset=\"/data/a\" ><input ref=\"/data/a/x\"><label>/data/a/x</label></input><group ref=\"/data/a/b\"><label>/data/a/b</label><repeat nodeset=\"/data/a/b\" ><input ref=\"/data/a/b/y\"><label>/data/a/b/y</label></input></repeat></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "a": [
+    {
+     "x": 5,
+     "b": [
+      {
+       "y": 6
+      },
+      {
+       "y": 7
+      }
+     ]
+    },
+    {
+     "b": [
+      {
+       "y": 8
+      }
+     ]
+    },
+    {}
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a><x>5</x><b><y>6</y></b><b><y>7</y></b></a><a><x /><b><y>8</y></b></a><a><x /></a><n>3</n></data>",
+  "choices": []
+ },
+ "counted repeat 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><many/><kid jr:template=\"\"><name/><at/></kid><names/></data></instance><bind nodeset=\"/data/many\" type=\"xsd:int\" constraint=\". &lt; 10\"/><bind nodeset=\"/data/kid/at\" calculate=\"position(..) + 1\"/><bind nodeset=\"/data/names\" calculate=\"join('+', /data/kid/name)\"/></model></h:head><h:body><input ref=\"/data/many\"><label>/data/many</label></input><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" jr:count=\"/data/many\"><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "many": 3,
+   "kid": [
+    {
+     "name": "A"
+    },
+    {
+     "name": "B"
+    },
+    {
+     "name": "C"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><many>3</many><kid><name>A</name><at>1</at></kid><kid><name>B</name><at>2</at></kid><kid><name>C</name><at>3</at></kid><names>A+B+C</names></data>",
+  "choices": []
+ },
+ "counted repeat 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><many/><kid jr:template=\"\"><name/><at/></kid><names/></data></instance><bind nodeset=\"/data/many\" type=\"xsd:int\" constraint=\". &lt; 10\"/><bind nodeset=\"/data/kid/at\" calculate=\"position(..) + 1\"/><bind nodeset=\"/data/names\" calculate=\"join('+', /data/kid/name)\"/></model></h:head><h:body><input ref=\"/data/many\"><label>/data/many</label></input><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" jr:count=\"/data/many\"><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "many": 2,
+   "kid": [
+    {
+     "name": "A"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><many>2</many><kid><name>A</name><at>1</at></kid><kid><name /><at>2</at></kid><names>A+</names></data>",
+  "choices": []
+ },
+ "counted repeat 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><many/><kid jr:template=\"\"><name/><at/></kid><names/></data></instance><bind nodeset=\"/data/many\" type=\"xsd:int\" constraint=\". &lt; 10\"/><bind nodeset=\"/data/kid/at\" calculate=\"position(..) + 1\"/><bind nodeset=\"/data/names\" calculate=\"join('+', /data/kid/name)\"/></model></h:head><h:body><input ref=\"/data/many\"><label>/data/many</label></input><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" jr:count=\"/data/many\"><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "many": 0
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><many>0</many><names /></data>",
+  "choices": []
+ },
+ "counted repeat 4": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><many/><kid jr:template=\"\"><name/><at/></kid><names/></data></instance><bind nodeset=\"/data/many\" type=\"xsd:int\" constraint=\". &lt; 10\"/><bind nodeset=\"/data/kid/at\" calculate=\"position(..) + 1\"/><bind nodeset=\"/data/names\" calculate=\"join('+', /data/kid/name)\"/></model></h:head><h:body><input ref=\"/data/many\"><label>/data/many</label></input><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" jr:count=\"/data/many\"><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><many /><names /></data>",
+  "choices": []
+ },
+ "counted repeat inside a counted repeat": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><fixed>2</fixed><g jr:template=\"\"><n/><i jr:template=\"\"><v/></i></g></data></instance><bind nodeset=\"/data/fixed\" type=\"xsd:int\" /><bind nodeset=\"/data/g/n\" type=\"xsd:int\" /></model></h:head><h:body><group ref=\"/data/g\"><label>/data/g</label><repeat nodeset=\"/data/g\" jr:count=\"/data/fixed\"><input ref=\"/data/g/n\"><label>/data/g/n</label></input><group ref=\"/data/g/i\"><label>/data/g/i</label><repeat nodeset=\"/data/g/i\" jr:count=\"/data/g/n\"><input ref=\"/data/g/i/v\"><label>/data/g/i/v</label></input></repeat></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "g": [
+    {
+     "n": 1,
+     "i": [
+      {
+       "v": "a"
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "i": [
+      {
+       "v": "b"
+      },
+      {
+       "v": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><fixed>2</fixed><g><n>1</n><i><v>a</v></i></g><g><n>2</n><i><v>b</v></i><i><v>c</v></i></g></data>",
+  "choices": []
+ },
+ "fixed repeat": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><slot><when>am</when><done/></slot><slot><when>pm</when><done/></slot></data></instance><bind nodeset=\"/data/slot/when\" readonly=\"true()\"/></model></h:head><h:body><group ref=\"/data/slot\"><label>/data/slot</label><repeat nodeset=\"/data/slot\" jr:noAddRemove=\"\"><input ref=\"/data/slot/when\"><label>/data/slot/when</label></input><select1 ref=\"/data/slot/done\"><label>/data/slot/done</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1></repeat></group></h:body></h:html>",
+  "answers": {
+   "slot": [
+    {
+     "done": "yes"
+    },
+    {
+     "done": "no"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><slot><when>am</when><done>yes</done></slot><slot><when>pm</when><done>no</done></slot></data>",
+  "choices": [
+   "Q /data/slot[1]/done[1] {yes=YES|no=NO|}",
+   "Q /data/slot[2]/done[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "model iteration": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><ids>b2 a1</ids><kids ids=\"\" count=\"\" current_index=\"\"><item id=\"\" index=\"\" jr:template=\"\"><name/><seen/><case xmlns=\"http://commcarehq.org/case/transaction/v2\" case_id=\"\" user_id=\"u\"><update><seen/></update></case></item></kids><done/></data></instance><instance id=\"kids\"><kids><kid id=\"a1\" age=\"3\"><name>Ann</name></kid><kid id=\"z9\" age=\"7\"><name>Zed</name></kid><kid id=\"b2\" age=\"2\"><name>Bob</name></kid></kids></instance><bind nodeset=\"/data/kids/@current_index\" calculate=\"count(/data/kids/item)\"/><bind nodeset=\"/data/kids/item/name\" calculate=\"instance('kids')/kids/kid[@id = current()/../@id]/name\"/><bind nodeset=\"/data/kids/item/seen\" required=\"true()\"/><bind nodeset=\"/data/kids/item/case/@case_id\" calculate=\"/data/kids/item/@id\"/><bind nodeset=\"/data/kids/item/case/update/seen\" calculate=\"/data/kids/item/seen\" relevant=\"count(/data/kids/item/seen) &gt; 0\"/><bind nodeset=\"/data/done\" calculate=\"count(/data/kids/item[seen = 'yes'])\"/><setvalue event=\"xforms-ready\" ref=\"/data/kids/@ids\" value=\"join(' ', instance('kids')/kids/kid[@age &lt; 5]/@id)\"/>\n<setvalue event=\"xforms-ready\" ref=\"/data/kids/@count\" value=\"count-selected(/data/kids/@ids)\"/>\n<setvalue event=\"jr-insert\" ref=\"/data/kids/item/@index\" value=\"int(/data/kids/@current_index)\"/>\n<setvalue event=\"jr-insert\" ref=\"/data/kids/item/@id\" value=\"selected-at(/data/kids/@ids, ../@index)\"/></model></h:head><h:body><group ref=\"/data/kids/item\"><label>/data/kids/item</label><repeat nodeset=\"/data/kids/item\" jr:count=\"/data/kids/@count\"><select1 ref=\"/data/kids/item/seen\"><label>/data/kids/item/seen</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1></repeat></group></h:body></h:html>",
+  "answers": {
+   "kids": [
+    {
+     "@id": "b2",
+     "seen": "no"
+    },
+    {
+     "@id": "a1",
+     "seen": "yes"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><ids>b2 a1</ids><kids ids=\"a1 b2\" count=\"2\" current_index=\"2\"><item id=\"a1\" index=\"0\"><name>Ann</name><seen>yes</seen><n0:case case_id=\"a1\" user_id=\"u\" xmlns:n0=\"http://commcarehq.org/case/transaction/v2\"><n0:update><n0:seen>yes</n0:seen></n0:update></n0:case></item><item id=\"b2\" index=\"1\"><name>Bob</name><seen>no</seen><n1:case case_id=\"b2\" user_id=\"u\" xmlns:n1=\"http://commcarehq.org/case/transaction/v2\"><n1:update><n1:seen>no</n1:seen></n1:update></n1:case></item></kids><done>1</done></data>",
+  "choices": [
+   "Q /data/kids[1]/item[1]/seen[1] req {yes=YES|no=NO|}",
+   "Q /data/kids[1]/item[2]/seen[1] req {yes=YES|no=NO|}"
+  ]
+ },
+ "case blocks in a repeat 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><child jr:template=\"\"><name/><sex/><close_it/><case xmlns=\"http://commcarehq.org/case/transaction/v2\" case_id=\"\" date_modified=\"2026-01-01\" user_id=\"u\"><create><case_name/><owner_id>u</owner_id><case_type/></create><update><sex/><order/></update><index><parent case_type=\"mother\"/></index><close/></case></child></data></instance><bind nodeset=\"/data/child/case/create/case_name\" calculate=\"/data/child/name\"/><bind nodeset=\"/data/child/case/create/case_type\" calculate=\"'child'\"/><bind nodeset=\"/data/child/case/update/sex\" calculate=\"/data/child/sex\" relevant=\"count(/data/child/sex) &gt; 0\"/><bind nodeset=\"/data/child/case/update/order\" calculate=\"position(..)\"/><bind nodeset=\"/data/child/case/index/parent\" calculate=\"'mother-1'\"/><bind nodeset=\"/data/child/case/close\" relevant=\"/data/child/close_it = 'yes'\"/><bind nodeset=\"/data/child/sex\" relevant=\"../name != 'skip'\"/><setvalue event=\"jr-insert\" ref=\"/data/child/case/@case_id\" value=\"uuid()\"/></model></h:head><h:body><group ref=\"/data/child\"><label>/data/child</label><repeat nodeset=\"/data/child\" ><input ref=\"/data/child/name\"><label>/data/child/name</label></input><select1 ref=\"/data/child/sex\"><label>/data/child/sex</label><item><label>M</label><value>m</value></item><item><label>F</label><value>f</value></item></select1><select1 ref=\"/data/child/close_it\"><label>/data/child/close_it</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1></repeat></group></h:body></h:html>",
+  "answers": {
+   "child": [
+    {
+     "name": "A",
+     "sex": "m"
+    },
+    {
+     "name": "skip",
+     "close_it": "yes"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><child><name>A</name><sex>m</sex><close_it /><n0:case case_id=\"2f39bfa9-f80c-4ebe-b447-b9636014661f\" date_modified=\"2026-01-01\" user_id=\"u\" xmlns:n0=\"http://commcarehq.org/case/transaction/v2\"><n0:create><n0:case_name>A</n0:case_name><n0:owner_id>u</n0:owner_id><n0:case_type>child</n0:case_type></n0:create><n0:update><n0:sex>m</n0:sex><n0:order>0</n0:order></n0:update><n0:index><n0:parent case_type=\"mother\">mother-1</n0:parent></n0:index></n0:case></child><child><name>skip</name><close_it>yes</close_it><n1:case case_id=\"1de39125-0247-469e-9646-13fc2bb6f15a\" date_modified=\"2026-01-01\" user_id=\"u\" xmlns:n1=\"http://commcarehq.org/case/transaction/v2\"><n1:create><n1:case_name>skip</n1:case_name><n1:owner_id>u</n1:owner_id><n1:case_type>child</n1:case_type></n1:create><n1:update><n1:order>0</n1:order></n1:update><n1:index><n1:parent case_type=\"mother\">mother-1</n1:parent></n1:index><n1:close /></n1:case></child></data>",
+  "choices": [
+   "Q /data/child[1]/sex[1] {m=M|f=F|}",
+   "Q /data/child[1]/close_it[1] {yes=YES|no=NO|}",
+   "Q /data/child[2]/close_it[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "case blocks in a repeat 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><child jr:template=\"\"><name/><sex/><close_it/><case xmlns=\"http://commcarehq.org/case/transaction/v2\" case_id=\"\" date_modified=\"2026-01-01\" user_id=\"u\"><create><case_name/><owner_id>u</owner_id><case_type/></create><update><sex/><order/></update><index><parent case_type=\"mother\"/></index><close/></case></child></data></instance><bind nodeset=\"/data/child/case/create/case_name\" calculate=\"/data/child/name\"/><bind nodeset=\"/data/child/case/create/case_type\" calculate=\"'child'\"/><bind nodeset=\"/data/child/case/update/sex\" calculate=\"/data/child/sex\" relevant=\"count(/data/child/sex) &gt; 0\"/><bind nodeset=\"/data/child/case/update/order\" calculate=\"position(..)\"/><bind nodeset=\"/data/child/case/index/parent\" calculate=\"'mother-1'\"/><bind nodeset=\"/data/child/case/close\" relevant=\"/data/child/close_it = 'yes'\"/><bind nodeset=\"/data/child/sex\" relevant=\"../name != 'skip'\"/><setvalue event=\"jr-insert\" ref=\"/data/child/case/@case_id\" value=\"uuid()\"/></model></h:head><h:body><group ref=\"/data/child\"><label>/data/child</label><repeat nodeset=\"/data/child\" ><input ref=\"/data/child/name\"><label>/data/child/name</label></input><select1 ref=\"/data/child/sex\"><label>/data/child/sex</label><item><label>M</label><value>m</value></item><item><label>F</label><value>f</value></item></select1><select1 ref=\"/data/child/close_it\"><label>/data/child/close_it</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1></repeat></group></h:body></h:html>",
+  "answers": {
+   "child": []
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\" />",
+  "choices": []
+ },
+ "repeat asked only sometimes 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><any/><kid jr:template=\"\"><name/><g><old/><why/></g></kid><n/></data></instance><bind nodeset=\"/data/kid\" relevant=\"/data/any = 'yes'\"/><bind nodeset=\"/data/kid/g\" relevant=\"../name = 'B'\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/kid)\"/></model></h:head><h:body><select1 ref=\"/data/any\"><label>/data/any</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" ><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input><group ref=\"/data/kid/g\"><input ref=\"/data/kid/g/old\"><label>/data/kid/g/old</label></input><input ref=\"/data/kid/g/why\"><label>/data/kid/g/why</label></input></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "any": "yes",
+   "kid": [
+    {
+     "name": "A"
+    },
+    {
+     "name": "B",
+     "why": "so"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><any>yes</any><kid><name>A</name></kid><kid><name>B</name><g><old /><why>so</why></g></kid><n>2</n></data>",
+  "choices": [
+   "Q /data/any[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "repeat asked only sometimes 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><any/><kid jr:template=\"\"><name/><g><old/><why/></g></kid><n/></data></instance><bind nodeset=\"/data/kid\" relevant=\"/data/any = 'yes'\"/><bind nodeset=\"/data/kid/g\" relevant=\"../name = 'B'\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/kid)\"/></model></h:head><h:body><select1 ref=\"/data/any\"><label>/data/any</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" ><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input><group ref=\"/data/kid/g\"><input ref=\"/data/kid/g/old\"><label>/data/kid/g/old</label></input><input ref=\"/data/kid/g/why\"><label>/data/kid/g/why</label></input></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "any": "no"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><any>no</any><n>0</n></data>",
+  "choices": [
+   "Q /data/any[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "repeat asked only sometimes 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><any/><kid jr:template=\"\"><name/><g><old/><why/></g></kid><n/></data></instance><bind nodeset=\"/data/kid\" relevant=\"/data/any = 'yes'\"/><bind nodeset=\"/data/kid/g\" relevant=\"../name = 'B'\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/kid)\"/></model></h:head><h:body><select1 ref=\"/data/any\"><label>/data/any</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" ><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input><group ref=\"/data/kid/g\"><input ref=\"/data/kid/g/old\"><label>/data/kid/g/old</label></input><input ref=\"/data/kid/g/why\"><label>/data/kid/g/why</label></input></group></repeat></group></h:body></h:html>",
+  "answers": {
+   "any": "no",
+   "kid": []
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><any>no</any><n>0</n></data>",
+  "choices": [
+   "Q /data/any[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "entries that read each other": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><r jr:template=\"\"><v/><prev/><first/><run/></r></data></instance><bind nodeset=\"/data/r/v\" type=\"xsd:int\" /><bind nodeset=\"/data/r/prev\" calculate=\"/data/r[position() = position(current()/..)]/v\"/><bind nodeset=\"/data/r/first\" calculate=\"/data/r[1]/v\"/><bind nodeset=\"/data/r/run\" calculate=\"sum(/data/r[position() &lt;= position(current()/..) + 1]/v)\"/></model></h:head><h:body><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/v\"><label>/data/r/v</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "r": [
+    {
+     "v": 1
+    },
+    {
+     "v": 2
+    },
+    {
+     "v": 4
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><r><v>1</v><prev /><first>1</first><run>1</run></r><r><v>2</v><prev>1</prev><first>1</first><run>3</run></r><r><v>4</v><prev>2</prev><first>1</first><run>7</run></r></data>",
+  "choices": []
+ },
+ "multi-select 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><signs>cough</signs><other/><n/><first/><names/></data></instance><bind nodeset=\"/data/other\" relevant=\"selected(/data/signs, 'other')\" required=\"true()\"/><bind nodeset=\"/data/n\" calculate=\"count-selected(/data/signs)\"/><bind nodeset=\"/data/first\" calculate=\"if(count-selected(/data/signs) > 0, selected-at(/data/signs, 0), '')\"/><bind nodeset=\"/data/names\" calculate=\"jr:choice-name('fever', '/data/signs')\"/></model></h:head><h:body><select ref=\"/data/signs\"><label>/data/signs</label><item><label>FEVER</label><value>fever</value></item><item><label>COUGH</label><value>cough</value></item><item><label>OTHER</label><value>other</value></item></select><input ref=\"/data/other\"><label>/data/other</label></input></h:body></h:html>",
+  "answers": {
+   "signs": [
+    "fever",
+    "other"
+   ],
+   "other": "rash"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><signs>fever other</signs><other>rash</other><n>2</n><first>fever</first><names>FEVER</names></data>",
+  "choices": [
+   "Q /data/signs[1] {fever=FEVER|cough=COUGH|other=OTHER|}"
+  ]
+ },
+ "multi-select 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><signs>cough</signs><other/><n/><first/><names/></data></instance><bind nodeset=\"/data/other\" relevant=\"selected(/data/signs, 'other')\" required=\"true()\"/><bind nodeset=\"/data/n\" calculate=\"count-selected(/data/signs)\"/><bind nodeset=\"/data/first\" calculate=\"if(count-selected(/data/signs) > 0, selected-at(/data/signs, 0), '')\"/><bind nodeset=\"/data/names\" calculate=\"jr:choice-name('fever', '/data/signs')\"/></model></h:head><h:body><select ref=\"/data/signs\"><label>/data/signs</label><item><label>FEVER</label><value>fever</value></item><item><label>COUGH</label><value>cough</value></item><item><label>OTHER</label><value>other</value></item></select><input ref=\"/data/other\"><label>/data/other</label></input></h:body></h:html>",
+  "answers": {
+   "signs": []
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><signs /><n>0</n><first /><names>FEVER</names></data>",
+  "choices": [
+   "Q /data/signs[1] {fever=FEVER|cough=COUGH|other=OTHER|}"
+  ]
+ },
+ "multi-select 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><signs>cough</signs><other/><n/><first/><names/></data></instance><bind nodeset=\"/data/other\" relevant=\"selected(/data/signs, 'other')\" required=\"true()\"/><bind nodeset=\"/data/n\" calculate=\"count-selected(/data/signs)\"/><bind nodeset=\"/data/first\" calculate=\"if(count-selected(/data/signs) > 0, selected-at(/data/signs, 0), '')\"/><bind nodeset=\"/data/names\" calculate=\"jr:choice-name('fever', '/data/signs')\"/></model></h:head><h:body><select ref=\"/data/signs\"><label>/data/signs</label><item><label>FEVER</label><value>fever</value></item><item><label>COUGH</label><value>cough</value></item><item><label>OTHER</label><value>other</value></item></select><input ref=\"/data/other\"><label>/data/other</label></input></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><signs>cough</signs><n>1</n><first>cough</first><names>FEVER</names></data>",
+  "choices": [
+   "Q /data/signs[1] {fever=FEVER|cough=COUGH|other=OTHER|}"
+  ]
+ },
+ "every type answered": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><string/><int/><long/><decimal/><date/><dateTime/><time/><geopoint/><barcode/><gYear/><seen/></data></instance><bind nodeset=\"/data/string\" type=\"xsd:string\" /><bind nodeset=\"/data/int\" type=\"xsd:int\" /><bind nodeset=\"/data/long\" type=\"xsd:long\" /><bind nodeset=\"/data/decimal\" type=\"xsd:decimal\" /><bind nodeset=\"/data/date\" type=\"xsd:date\" /><bind nodeset=\"/data/dateTime\" type=\"xsd:dateTime\" /><bind nodeset=\"/data/time\" type=\"xsd:time\" /><bind nodeset=\"/data/geopoint\" type=\"geopoint\" /><bind nodeset=\"/data/barcode\" type=\"barcode\" /><bind nodeset=\"/data/gYear\" type=\"xsd:gYear\" /><bind nodeset=\"/data/seen\" calculate=\"concat(/data/string, '|', /data/int, '|', /data/long, '|', /data/decimal, '|', /data/date, '|', /data/dateTime, '|', /data/time, '|', /data/geopoint, '|', /data/barcode, '|', /data/gYear)\"/></model></h:head><h:body><input ref=\"/data/string\"><label>/data/string</label></input><input ref=\"/data/int\"><label>/data/int</label></input><input ref=\"/data/long\"><label>/data/long</label></input><input ref=\"/data/decimal\"><label>/data/decimal</label></input><input ref=\"/data/date\"><label>/data/date</label></input><input ref=\"/data/dateTime\"><label>/data/dateTime</label></input><input ref=\"/data/time\"><label>/data/time</label></input><input ref=\"/data/geopoint\"><label>/data/geopoint</label></input><input ref=\"/data/barcode\"><label>/data/barcode</label></input><input ref=\"/data/gYear\"><label>/data/gYear</label></input></h:body></h:html>",
+  "answers": {
+   "string": "a b",
+   "int": 5,
+   "long": 30000000000,
+   "decimal": 2.5,
+   "date": "2026-02-03",
+   "dateTime": "2026-02-03T04:05",
+   "time": "14:30",
+   "geopoint": "1.5 -2.25 10.129",
+   "barcode": "0012",
+   "gYear": "2026"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><string>a b</string><int>5</int><long>30000000000</long><decimal>2.5</decimal><date>2026-02-03</date><dateTime>2026-02-03T04:05:00.000Z</dateTime><time>14:30:00.000</time><geopoint>1.5 -2.25 10.12 0.0</geopoint><barcode>0012</barcode><gYear>2026</gYear><seen>a b|5|3.0E10|2.5|2026-02-03|2026-02-03|14:30:00.000|1.5 -2.25 10.12 0.0|0012|2026</seen></data>",
+  "choices": []
+ },
+ "every type calculated": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><c0_0/><c0_1/><c0_2/><c0_3/><c0_4/><c0_5/><c0_6/><c0_7/><c0_8/><c0_9/><c0_10/><c0_11/><c0_12/><c0_13/><c0_14/><c1_0/><c1_1/><c1_2/><c1_3/><c1_4/><c1_5/><c1_6/><c1_7/><c1_8/><c1_9/><c1_10/><c1_11/><c1_12/><c1_13/><c1_14/><c2_0/><c2_1/><c2_2/><c2_3/><c2_4/><c2_5/><c2_6/><c2_7/><c2_8/><c2_9/><c2_10/><c2_11/><c2_12/><c2_13/><c2_14/><c3_0/><c3_1/><c3_2/><c3_3/><c3_4/><c3_5/><c3_6/><c3_7/><c3_8/><c3_9/><c3_10/><c3_11/><c3_12/><c3_13/><c3_14/><c4_0/><c4_1/><c4_2/><c4_3/><c4_4/><c4_5/><c4_6/><c4_7/><c4_8/><c4_9/><c4_10/><c4_11/><c4_12/><c4_13/><c4_14/><c5_0/><c5_1/><c5_2/><c5_3/><c5_4/><c5_5/><c5_6/><c5_7/><c5_8/><c5_9/><c5_10/><c5_11/><c5_12/><c5_13/><c5_14/><c6_0/><c6_1/><c6_2/><c6_3/><c6_4/><c6_5/><c6_6/><c6_7/><c6_8/><c6_9/><c6_10/><c6_11/><c6_12/><c6_13/><c6_14/><c7_0/><c7_1/><c7_2/><c7_3/><c7_4/><c7_5/><c7_6/><c7_7/><c7_8/><c7_9/><c7_10/><c7_11/><c7_12/><c7_13/><c7_14/><c8_0/><c8_1/><c8_2/><c8_3/><c8_4/><c8_5/><c8_6/><c8_7/><c8_8/><c8_9/><c8_10/><c8_11/><c8_12/><c8_13/><c8_14/><c9_0/><c9_1/><c9_2/><c9_3/><c9_4/><c9_5/><c9_6/><c9_7/><c9_8/><c9_9/><c9_10/><c9_11/><c9_12/><c9_13/><c9_14/></data></instance><bind nodeset=\"/data/c0_0\" calculate=\"'abc'\"/><bind nodeset=\"/data/c0_1\" calculate=\"'12'\"/><bind nodeset=\"/data/c0_2\" calculate=\"12\"/><bind nodeset=\"/data/c0_3\" calculate=\"12.5\"/><bind nodeset=\"/data/c0_4\" calculate=\"true()\"/><bind nodeset=\"/data/c0_5\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c0_6\" calculate=\"number('x')\"/><bind nodeset=\"/data/c0_7\" calculate=\"''\"/><bind nodeset=\"/data/c0_8\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c0_9\" calculate=\"30000000000\"/><bind nodeset=\"/data/c0_10\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c0_11\" calculate=\"-0.4\"/><bind nodeset=\"/data/c0_12\" calculate=\"false()\"/><bind nodeset=\"/data/c0_13\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c0_14\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c1_0\" type=\"xsd:string\" calculate=\"'abc'\"/><bind nodeset=\"/data/c1_1\" type=\"xsd:string\" calculate=\"'12'\"/><bind nodeset=\"/data/c1_2\" type=\"xsd:string\" calculate=\"12\"/><bind nodeset=\"/data/c1_3\" type=\"xsd:string\" calculate=\"12.5\"/><bind nodeset=\"/data/c1_4\" type=\"xsd:string\" calculate=\"true()\"/><bind nodeset=\"/data/c1_5\" type=\"xsd:string\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c1_6\" type=\"xsd:string\" calculate=\"number('x')\"/><bind nodeset=\"/data/c1_7\" type=\"xsd:string\" calculate=\"''\"/><bind nodeset=\"/data/c1_8\" type=\"xsd:string\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c1_9\" type=\"xsd:string\" calculate=\"30000000000\"/><bind nodeset=\"/data/c1_10\" type=\"xsd:string\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c1_11\" type=\"xsd:string\" calculate=\"-0.4\"/><bind nodeset=\"/data/c1_12\" type=\"xsd:string\" calculate=\"false()\"/><bind nodeset=\"/data/c1_13\" type=\"xsd:string\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c1_14\" type=\"xsd:string\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c2_0\" type=\"xsd:int\" calculate=\"'abc'\"/><bind nodeset=\"/data/c2_1\" type=\"xsd:int\" calculate=\"'12'\"/><bind nodeset=\"/data/c2_2\" type=\"xsd:int\" calculate=\"12\"/><bind nodeset=\"/data/c2_3\" type=\"xsd:int\" calculate=\"12.5\"/><bind nodeset=\"/data/c2_4\" type=\"xsd:int\" calculate=\"true()\"/><bind nodeset=\"/data/c2_5\" type=\"xsd:int\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c2_6\" type=\"xsd:int\" calculate=\"number('x')\"/><bind nodeset=\"/data/c2_7\" type=\"xsd:int\" calculate=\"''\"/><bind nodeset=\"/data/c2_8\" type=\"xsd:int\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c2_9\" type=\"xsd:int\" calculate=\"30000000000\"/><bind nodeset=\"/data/c2_10\" type=\"xsd:int\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c2_11\" type=\"xsd:int\" calculate=\"-0.4\"/><bind nodeset=\"/data/c2_12\" type=\"xsd:int\" calculate=\"false()\"/><bind nodeset=\"/data/c2_13\" type=\"xsd:int\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c2_14\" type=\"xsd:int\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c3_0\" type=\"xsd:long\" calculate=\"'abc'\"/><bind nodeset=\"/data/c3_1\" type=\"xsd:long\" calculate=\"'12'\"/><bind nodeset=\"/data/c3_2\" type=\"xsd:long\" calculate=\"12\"/><bind nodeset=\"/data/c3_3\" type=\"xsd:long\" calculate=\"12.5\"/><bind nodeset=\"/data/c3_4\" type=\"xsd:long\" calculate=\"true()\"/><bind nodeset=\"/data/c3_5\" type=\"xsd:long\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c3_6\" type=\"xsd:long\" calculate=\"number('x')\"/><bind nodeset=\"/data/c3_7\" type=\"xsd:long\" calculate=\"''\"/><bind nodeset=\"/data/c3_8\" type=\"xsd:long\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c3_9\" type=\"xsd:long\" calculate=\"30000000000\"/><bind nodeset=\"/data/c3_10\" type=\"xsd:long\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c3_11\" type=\"xsd:long\" calculate=\"-0.4\"/><bind nodeset=\"/data/c3_12\" type=\"xsd:long\" calculate=\"false()\"/><bind nodeset=\"/data/c3_13\" type=\"xsd:long\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c3_14\" type=\"xsd:long\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c4_0\" type=\"xsd:decimal\" calculate=\"'abc'\"/><bind nodeset=\"/data/c4_1\" type=\"xsd:decimal\" calculate=\"'12'\"/><bind nodeset=\"/data/c4_2\" type=\"xsd:decimal\" calculate=\"12\"/><bind nodeset=\"/data/c4_3\" type=\"xsd:decimal\" calculate=\"12.5\"/><bind nodeset=\"/data/c4_4\" type=\"xsd:decimal\" calculate=\"true()\"/><bind nodeset=\"/data/c4_5\" type=\"xsd:decimal\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c4_6\" type=\"xsd:decimal\" calculate=\"number('x')\"/><bind nodeset=\"/data/c4_7\" type=\"xsd:decimal\" calculate=\"''\"/><bind nodeset=\"/data/c4_8\" type=\"xsd:decimal\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c4_9\" type=\"xsd:decimal\" calculate=\"30000000000\"/><bind nodeset=\"/data/c4_10\" type=\"xsd:decimal\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c4_11\" type=\"xsd:decimal\" calculate=\"-0.4\"/><bind nodeset=\"/data/c4_12\" type=\"xsd:decimal\" calculate=\"false()\"/><bind nodeset=\"/data/c4_13\" type=\"xsd:decimal\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c4_14\" type=\"xsd:decimal\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c5_0\" type=\"xsd:date\" calculate=\"'abc'\"/><bind nodeset=\"/data/c5_1\" type=\"xsd:date\" calculate=\"'12'\"/><bind nodeset=\"/data/c5_2\" type=\"xsd:date\" calculate=\"12\"/><bind nodeset=\"/data/c5_3\" type=\"xsd:date\" calculate=\"12.5\"/><bind nodeset=\"/data/c5_4\" type=\"xsd:date\" calculate=\"true()\"/><bind nodeset=\"/data/c5_5\" type=\"xsd:date\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c5_6\" type=\"xsd:date\" calculate=\"number('x')\"/><bind nodeset=\"/data/c5_7\" type=\"xsd:date\" calculate=\"''\"/><bind nodeset=\"/data/c5_8\" type=\"xsd:date\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c5_9\" type=\"xsd:date\" calculate=\"30000000000\"/><bind nodeset=\"/data/c5_10\" type=\"xsd:date\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c5_11\" type=\"xsd:date\" calculate=\"-0.4\"/><bind nodeset=\"/data/c5_12\" type=\"xsd:date\" calculate=\"false()\"/><bind nodeset=\"/data/c5_13\" type=\"xsd:date\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c5_14\" type=\"xsd:date\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c6_0\" type=\"xsd:dateTime\" calculate=\"'abc'\"/><bind nodeset=\"/data/c6_1\" type=\"xsd:dateTime\" calculate=\"'12'\"/><bind nodeset=\"/data/c6_2\" type=\"xsd:dateTime\" calculate=\"12\"/><bind nodeset=\"/data/c6_3\" type=\"xsd:dateTime\" calculate=\"12.5\"/><bind nodeset=\"/data/c6_4\" type=\"xsd:dateTime\" calculate=\"true()\"/><bind nodeset=\"/data/c6_5\" type=\"xsd:dateTime\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c6_6\" type=\"xsd:dateTime\" calculate=\"number('x')\"/><bind nodeset=\"/data/c6_7\" type=\"xsd:dateTime\" calculate=\"''\"/><bind nodeset=\"/data/c6_8\" type=\"xsd:dateTime\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c6_9\" type=\"xsd:dateTime\" calculate=\"30000000000\"/><bind nodeset=\"/data/c6_10\" type=\"xsd:dateTime\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c6_11\" type=\"xsd:dateTime\" calculate=\"-0.4\"/><bind nodeset=\"/data/c6_12\" type=\"xsd:dateTime\" calculate=\"false()\"/><bind nodeset=\"/data/c6_13\" type=\"xsd:dateTime\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c6_14\" type=\"xsd:dateTime\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c7_0\" type=\"xsd:time\" calculate=\"'abc'\"/><bind nodeset=\"/data/c7_1\" type=\"xsd:time\" calculate=\"'12'\"/><bind nodeset=\"/data/c7_2\" type=\"xsd:time\" calculate=\"12\"/><bind nodeset=\"/data/c7_3\" type=\"xsd:time\" calculate=\"12.5\"/><bind nodeset=\"/data/c7_4\" type=\"xsd:time\" calculate=\"true()\"/><bind nodeset=\"/data/c7_5\" type=\"xsd:time\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c7_6\" type=\"xsd:time\" calculate=\"number('x')\"/><bind nodeset=\"/data/c7_7\" type=\"xsd:time\" calculate=\"''\"/><bind nodeset=\"/data/c7_8\" type=\"xsd:time\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c7_9\" type=\"xsd:time\" calculate=\"30000000000\"/><bind nodeset=\"/data/c7_10\" type=\"xsd:time\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c7_11\" type=\"xsd:time\" calculate=\"-0.4\"/><bind nodeset=\"/data/c7_12\" type=\"xsd:time\" calculate=\"false()\"/><bind nodeset=\"/data/c7_13\" type=\"xsd:time\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c7_14\" type=\"xsd:time\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c8_0\" type=\"geopoint\" calculate=\"'abc'\"/><bind nodeset=\"/data/c8_1\" type=\"geopoint\" calculate=\"'12'\"/><bind nodeset=\"/data/c8_2\" type=\"geopoint\" calculate=\"12\"/><bind nodeset=\"/data/c8_3\" type=\"geopoint\" calculate=\"12.5\"/><bind nodeset=\"/data/c8_4\" type=\"geopoint\" calculate=\"true()\"/><bind nodeset=\"/data/c8_5\" type=\"geopoint\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c8_6\" type=\"geopoint\" calculate=\"number('x')\"/><bind nodeset=\"/data/c8_7\" type=\"geopoint\" calculate=\"''\"/><bind nodeset=\"/data/c8_8\" type=\"geopoint\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c8_9\" type=\"geopoint\" calculate=\"30000000000\"/><bind nodeset=\"/data/c8_10\" type=\"geopoint\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c8_11\" type=\"geopoint\" calculate=\"-0.4\"/><bind nodeset=\"/data/c8_12\" type=\"geopoint\" calculate=\"false()\"/><bind nodeset=\"/data/c8_13\" type=\"geopoint\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c8_14\" type=\"geopoint\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c9_0\" type=\"xsd:gYear\" calculate=\"'abc'\"/><bind nodeset=\"/data/c9_1\" type=\"xsd:gYear\" calculate=\"'12'\"/><bind nodeset=\"/data/c9_2\" type=\"xsd:gYear\" calculate=\"12\"/><bind nodeset=\"/data/c9_3\" type=\"xsd:gYear\" calculate=\"12.5\"/><bind nodeset=\"/data/c9_4\" type=\"xsd:gYear\" calculate=\"true()\"/><bind nodeset=\"/data/c9_5\" type=\"xsd:gYear\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c9_6\" type=\"xsd:gYear\" calculate=\"number('x')\"/><bind nodeset=\"/data/c9_7\" type=\"xsd:gYear\" calculate=\"''\"/><bind nodeset=\"/data/c9_8\" type=\"xsd:gYear\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c9_9\" type=\"xsd:gYear\" calculate=\"30000000000\"/><bind nodeset=\"/data/c9_10\" type=\"xsd:gYear\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c9_11\" type=\"xsd:gYear\" calculate=\"-0.4\"/><bind nodeset=\"/data/c9_12\" type=\"xsd:gYear\" calculate=\"false()\"/><bind nodeset=\"/data/c9_13\" type=\"xsd:gYear\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c9_14\" type=\"xsd:gYear\" calculate=\"0.1 + 0.2\"/></model></h:head><h:body></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><c0_0>abc</c0_0><c0_1>12</c0_1><c0_2>12</c0_2><c0_3>12.5</c0_3><c0_4>1</c0_4><c0_5>2026-02-03</c0_5><c0_6 /><c0_7 /><c0_8>10:20:30</c0_8><c0_9>30000000000</c0_9><c0_10>Infinity</c0_10><c0_11>-0.4</c0_11><c0_12>0</c0_12><c0_13>1.0E21</c0_13><c0_14>0.30000000000000004</c0_14><c1_0>abc</c1_0><c1_1>12</c1_1><c1_2>12</c1_2><c1_3>12.5</c1_3><c1_4>1</c1_4><c1_5>2026-02-03</c1_5><c1_6 /><c1_7 /><c1_8>10:20:30</c1_8><c1_9>30000000000</c1_9><c1_10>Infinity</c1_10><c1_11>-0.4</c1_11><c1_12>0</c1_12><c1_13>1.0E21</c1_13><c1_14>0.30000000000000004</c1_14><c2_0>abc</c2_0><c2_1>12</c2_1><c2_2>12</c2_2><c2_3>12</c2_3><c2_4>1</c2_4><c2_5>2026-02-03</c2_5><c2_6 /><c2_7 /><c2_8>10:20:30</c2_8><c2_9>2147483647</c2_9><c2_10>2147483647</c2_10><c2_11>0</c2_11><c2_12>0</c2_12><c2_13>2147483647</c2_13><c2_14>0</c2_14><c3_0>abc</c3_0><c3_1>12</c3_1><c3_2>12</c3_2><c3_3>12</c3_3><c3_4>1</c3_4><c3_5>2026-02-03</c3_5><c3_6 /><c3_7 /><c3_8>10:20:30</c3_8><c3_9>30000000000</c3_9><c3_10>9223372036854775807</c3_10><c3_11>0</c3_11><c3_12>0</c3_12><c3_13>9223372036854775807</c3_13><c3_14>0</c3_14><c4_0>abc</c4_0><c4_1>12</c4_1><c4_2>12</c4_2><c4_3>12.5</c4_3><c4_4>1</c4_4><c4_5>2026-02-03</c4_5><c4_6 /><c4_7 /><c4_8>10:20:30</c4_8><c4_9>30000000000</c4_9><c4_10>Infinity</c4_10><c4_11>-0.4</c4_11><c4_12>0</c4_12><c4_13>1.0E21</c4_13><c4_14>0.30000000000000004</c4_14><c5_0>abc</c5_0><c5_1>12</c5_1><c5_2>12</c5_2><c5_3>12.5</c5_3><c5_4>1</c5_4><c5_5>2026-02-03</c5_5><c5_6 /><c5_7 /><c5_8>10:20:30</c5_8><c5_9>30000000000</c5_9><c5_10>Infinity</c5_10><c5_11>-0.4</c5_11><c5_12>0</c5_12><c5_13>1.0E21</c5_13><c5_14>0.30000000000000004</c5_14><c6_0>abc</c6_0><c6_1>12</c6_1><c6_2>12</c6_2><c6_3>12.5</c6_3><c6_4>1</c6_4><c6_5>2026-02-03T00:00:00.000Z</c6_5><c6_6 /><c6_7 /><c6_8>10:20:30</c6_8><c6_9>30000000000</c6_9><c6_10>Infinity</c6_10><c6_11>-0.4</c6_11><c6_12>0</c6_12><c6_13>1.0E21</c6_13><c6_14>0.30000000000000004</c6_14><c7_0>abc</c7_0><c7_1>12</c7_1><c7_2>12</c7_2><c7_3>12.5</c7_3><c7_4>1</c7_4><c7_5>00:00:00.000</c7_5><c7_6 /><c7_7 /><c7_8>10:20:30</c7_8><c7_9>30000000000</c7_9><c7_10>Infinity</c7_10><c7_11>-0.4</c7_11><c7_12>0</c7_12><c7_13>1.0E21</c7_13><c7_14>0.30000000000000004</c7_14><c8_0>abc</c8_0><c8_1>12</c8_1><c8_2>12</c8_2><c8_3>12.5</c8_3><c8_4>1</c8_4><c8_5>2026-02-03</c8_5><c8_6 /><c8_7 /><c8_8>10:20:30</c8_8><c8_9>30000000000</c8_9><c8_10>Infinity</c8_10><c8_11>-0.4</c8_11><c8_12>0</c8_12><c8_13>1.0E21</c8_13><c8_14>0.30000000000000004</c8_14><c9_0>abc</c9_0><c9_1>12</c9_1><c9_2>12</c9_2><c9_3>12.5</c9_3><c9_4>1</c9_4><c9_5>2026-02-03</c9_5><c9_6 /><c9_7 /><c9_8>10:20:30</c9_8><c9_9>30000000000</c9_9><c9_10>Infinity</c9_10><c9_11>-0.4</c9_11><c9_12>0</c9_12><c9_13>1.0E21</c9_13><c9_14>0.30000000000000004</c9_14></data>",
+  "choices": []
+ },
+ "starting values 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><i>012</i><f>1e3</f><d>2026-2-3</d><t>10:20</t><g>1.5 2.5</g><s> pad </s><r><v>7</v></r><sum/></data></instance><bind nodeset=\"/data/i\" type=\"xsd:int\" /><bind nodeset=\"/data/f\" type=\"xsd:float\" /><bind nodeset=\"/data/d\" type=\"date\" /><bind nodeset=\"/data/t\" type=\"xsd:time\" /><bind nodeset=\"/data/g\" type=\"geopoint\" /><bind nodeset=\"/data/r/v\" type=\"xsd:integer\" /><bind nodeset=\"/data/sum\" calculate=\"/data/i + /data/f + /data/r/v\"/></model></h:head><h:body><input ref=\"/data/i\"><label>/data/i</label></input></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><i>12</i><f>1000.0</f><d>2026-02-03</d><t>10:20:00.000</t><g>1.5 2.5 0.0 0.0</g><s>pad</s><r><v>7</v></r><sum>1019</sum></data>",
+  "choices": []
+ },
+ "starting values 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><i>012</i><f>1e3</f><d>2026-2-3</d><t>10:20</t><g>1.5 2.5</g><s> pad </s><r><v>7</v></r><sum/></data></instance><bind nodeset=\"/data/i\" type=\"xsd:int\" /><bind nodeset=\"/data/f\" type=\"xsd:float\" /><bind nodeset=\"/data/d\" type=\"date\" /><bind nodeset=\"/data/t\" type=\"xsd:time\" /><bind nodeset=\"/data/g\" type=\"geopoint\" /><bind nodeset=\"/data/r/v\" type=\"xsd:integer\" /><bind nodeset=\"/data/sum\" calculate=\"/data/i + /data/f + /data/r/v\"/></model></h:head><h:body><input ref=\"/data/i\"><label>/data/i</label></input></h:body></h:html>",
+  "answers": {
+   "i": 4
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><i>4</i><f>1000.0</f><d>2026-02-03</d><t>10:20:00.000</t><g>1.5 2.5 0.0 0.0</g><s>pad</s><r><v>7</v></r><sum>1011</sum></data>",
+  "choices": []
+ },
+ "actions 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a/><b>keep</b><c/><d/><n>0</n><r jr:template=\"\"><x/><y/><z/></r><w id=\"1\"><v/></w><w id=\"2\"><v/></w><e at=\"\"/></data></instance><bind nodeset=\"/data/c\" type=\"xsd:int\" id=\"see\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" /><bind nodeset=\"/data/r/z\" calculate=\"concat(../y, '!')\"/><setvalue event=\"xforms-ready\" ref=\"/data/b\" value=\"concat(/data/b, '-', 'more')\"/>\n<setvalue event=\"xforms-ready\" bind=\"see\" value=\"12.7\"/>\n<setvalue event=\"xforms-ready\" ref=\"/data/w[@id = '2']/v\" value=\"'two'\"/>\n<setvalue event=\"jr-insert\" ref=\"/data/r/y\" value=\"count(/data/r)\"/>\n<setvalue event=\"xforms-revalidate\" ref=\"/data/e/@at\" value=\"concat('end', /data/n)\"/></model></h:head><h:body><input ref=\"/data/a\"><label>/data/a</label><setvalue event=\"xforms-value-changed\" ref=\"/data/n\" value=\"/data/n + 1\"/><setvalue event=\"xforms-value-changed\" ref=\"/data/d\">said</setvalue></input><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/x\"><label>/data/r/x</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "a": "hi",
+   "r": [
+    {
+     "x": 1
+    },
+    {}
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a>hi</a><b>keep-more</b><c>12</c><d>said</d><n>1</n><r><x>1</x><y>1</y><z>1!</z></r><r><x /><y>1</y><z>1!</z></r><w id=\"1\"><v /></w><w id=\"2\"><v>two</v></w><e at=\"end1\" /></data>",
+  "choices": []
+ },
+ "actions 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a/><b>keep</b><c/><d/><n>0</n><r jr:template=\"\"><x/><y/><z/></r><w id=\"1\"><v/></w><w id=\"2\"><v/></w><e at=\"\"/></data></instance><bind nodeset=\"/data/c\" type=\"xsd:int\" id=\"see\"/><bind nodeset=\"/data/n\" type=\"xsd:int\" /><bind nodeset=\"/data/r/z\" calculate=\"concat(../y, '!')\"/><setvalue event=\"xforms-ready\" ref=\"/data/b\" value=\"concat(/data/b, '-', 'more')\"/>\n<setvalue event=\"xforms-ready\" bind=\"see\" value=\"12.7\"/>\n<setvalue event=\"xforms-ready\" ref=\"/data/w[@id = '2']/v\" value=\"'two'\"/>\n<setvalue event=\"jr-insert\" ref=\"/data/r/y\" value=\"count(/data/r)\"/>\n<setvalue event=\"xforms-revalidate\" ref=\"/data/e/@at\" value=\"concat('end', /data/n)\"/></model></h:head><h:body><input ref=\"/data/a\"><label>/data/a</label><setvalue event=\"xforms-value-changed\" ref=\"/data/n\" value=\"/data/n + 1\"/><setvalue event=\"xforms-value-changed\" ref=\"/data/d\">said</setvalue></input><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/x\"><label>/data/r/x</label></input></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a /><b>keep-more</b><c>12</c><d /><n>0</n><w id=\"1\"><v /></w><w id=\"2\"><v>two</v></w><e at=\"end0\" /></data>",
+  "choices": []
+ },
+ "one expression on two nodes 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><one/><two/><r jr:template=\"\"><id/><same/></r></data></instance><bind nodeset=\"/data/one\" calculate=\"uuid()\"/><bind nodeset=\"/data/two\" calculate=\"uuid()\"/><bind nodeset=\"/data/r/id\" calculate=\"string-length(/data/one)\"/><bind nodeset=\"/data/r/same\" calculate=\"string-length(/data/one)\"/></model></h:head><h:body><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/id\"><label>/data/r/id</label></input></repeat></group></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><one>b09c316f-ae48-4cd2-b250-c7d2b03d85bb</one><two>98c081db-e7c4-453e-ab36-2a8d9c64b215</two></data>",
+  "choices": []
+ },
+ "one expression on two nodes 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><one/><two/><r jr:template=\"\"><id/><same/></r></data></instance><bind nodeset=\"/data/one\" calculate=\"uuid()\"/><bind nodeset=\"/data/two\" calculate=\"uuid()\"/><bind nodeset=\"/data/r/id\" calculate=\"string-length(/data/one)\"/><bind nodeset=\"/data/r/same\" calculate=\"string-length(/data/one)\"/></model></h:head><h:body><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/id\"><label>/data/r/id</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "r": [
+    {},
+    {}
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><one>9c6ff2c9-919c-4d56-b322-5b1d471167e1</one><two>a68e2ab9-f586-426d-b566-32e3f0cb77fa</two><r><id>36</id><same>36</same></r><r><id>36</id><same>36</same></r></data>",
+  "choices": []
+ },
+ "relative paths and repeated names": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a/><mother><name/><age/></mother><baby><name/><age/><twin><name/></twin></baby><sum/></data></instance><bind nodeset=\"a\" id=\"a\"/><bind nodeset=\"./mother/age\" type=\"xsd:int\" id=\"mage\"/><bind nodeset=\"baby/age\" type=\"xsd:int\" /><bind nodeset=\"/data/baby/twin/name\" calculate=\"concat(../../name, ' 2')\" readonly=\"true()\"/><bind nodeset=\"sum\" calculate=\"/data/mother/age + /data/baby/age\"/></model></h:head><h:body><input bind=\"a\"><label>a</label></input><group ref=\"mother\"><input ref=\"name\"><label>n</label></input><input bind=\"mage\"><label>x</label></input></group><group ref=\"baby\"><input ref=\"./name\"><label>n</label></input><input ref=\"age\"><label>x</label></input><group><input ref=\"twin/name\"><label>t</label></input></group></group></h:body></h:html>",
+  "answers": {
+   "a": 1,
+   "mother/name": "M",
+   "mother/age": 30,
+   "/data/baby/name": "B",
+   "baby/age": 1
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a>1</a><mother><name>M</name><age>30</age></mother><baby><name>B</name><age>1</age><twin><name>B 2</name></twin></baby><sum>31</sum></data>",
+  "choices": []
+ },
+ "relevance 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><q/><g><a>1</a><b/><h><c>3</c></h></g><seen/><x m=\"1\" n=\"\"/><never>9</never></data></instance><bind nodeset=\"/data/g\" relevant=\"/data/q = 'yes'\"/><bind nodeset=\"/data/g/b\" calculate=\"/data/g/a + 1\"/><bind nodeset=\"/data/g/h\" relevant=\"/data/g/b &gt; 1\"/><bind nodeset=\"/data/seen\" calculate=\"concat(count(/data/g/h/c), '-', /data/g/h/c, '-', count(/data/g), '-', /data/x/@m)\"/><bind nodeset=\"/data/x/@m\" relevant=\"/data/q != 'yes'\"/><bind nodeset=\"/data/x/@n\" type=\"xsd:date\" calculate=\"date('2026-03-04')\"/><bind nodeset=\"/data/never\" relevant=\"false()\"/></model></h:head><h:body><select1 ref=\"/data/q\"><label>/data/q</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/g\"><input ref=\"/data/g/a\"><label>/data/g/a</label></input></group><input ref=\"/data/never\"><label>/data/never</label></input></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><q /><seen>0--0-1</seen><x m=\"1\" n=\"2026-03-04\" /></data>",
+  "choices": [
+   "Q /data/q[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "relevance 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><q/><g><a>1</a><b/><h><c>3</c></h></g><seen/><x m=\"1\" n=\"\"/><never>9</never></data></instance><bind nodeset=\"/data/g\" relevant=\"/data/q = 'yes'\"/><bind nodeset=\"/data/g/b\" calculate=\"/data/g/a + 1\"/><bind nodeset=\"/data/g/h\" relevant=\"/data/g/b &gt; 1\"/><bind nodeset=\"/data/seen\" calculate=\"concat(count(/data/g/h/c), '-', /data/g/h/c, '-', count(/data/g), '-', /data/x/@m)\"/><bind nodeset=\"/data/x/@m\" relevant=\"/data/q != 'yes'\"/><bind nodeset=\"/data/x/@n\" type=\"xsd:date\" calculate=\"date('2026-03-04')\"/><bind nodeset=\"/data/never\" relevant=\"false()\"/></model></h:head><h:body><select1 ref=\"/data/q\"><label>/data/q</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/g\"><input ref=\"/data/g/a\"><label>/data/g/a</label></input></group><input ref=\"/data/never\"><label>/data/never</label></input></h:body></h:html>",
+  "answers": {
+   "q": "yes"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><q>yes</q><g><a>1</a><b>2</b><h><c>3</c></h></g><seen>1-3-1-</seen><x m=\"1\" n=\"2026-03-04\" /></data>",
+  "choices": [
+   "Q /data/q[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "relevance 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><q/><g><a>1</a><b/><h><c>3</c></h></g><seen/><x m=\"1\" n=\"\"/><never>9</never></data></instance><bind nodeset=\"/data/g\" relevant=\"/data/q = 'yes'\"/><bind nodeset=\"/data/g/b\" calculate=\"/data/g/a + 1\"/><bind nodeset=\"/data/g/h\" relevant=\"/data/g/b &gt; 1\"/><bind nodeset=\"/data/seen\" calculate=\"concat(count(/data/g/h/c), '-', /data/g/h/c, '-', count(/data/g), '-', /data/x/@m)\"/><bind nodeset=\"/data/x/@m\" relevant=\"/data/q != 'yes'\"/><bind nodeset=\"/data/x/@n\" type=\"xsd:date\" calculate=\"date('2026-03-04')\"/><bind nodeset=\"/data/never\" relevant=\"false()\"/></model></h:head><h:body><select1 ref=\"/data/q\"><label>/data/q</label><item><label>YES</label><value>yes</value></item><item><label>NO</label><value>no</value></item></select1><group ref=\"/data/g\"><input ref=\"/data/g/a\"><label>/data/g/a</label></input></group><input ref=\"/data/never\"><label>/data/never</label></input></h:body></h:html>",
+  "answers": {
+   "q": "yes",
+   "a": 5
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><q>yes</q><g><a>5</a><b>6</b><h><c>3</c></h></g><seen>1-3-1-</seen><x m=\"1\" n=\"2026-03-04\" /></data>",
+  "choices": [
+   "Q /data/q[1] {yes=YES|no=NO|}"
+  ]
+ },
+ "a calculated question answered over 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a>1</a><b/><c/></data></instance><bind nodeset=\"/data/b\" type=\"xsd:int\" calculate=\"/data/a * 10\"/><bind nodeset=\"/data/c\" calculate=\"/data/b + 1\"/></model></h:head><h:body><input ref=\"/data/a\"><label>/data/a</label></input><input ref=\"/data/b\"><label>/data/b</label></input></h:body></h:html>",
+  "answers": {
+   "b": 7
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a>1</a><b>7</b><c>8</c></data>",
+  "choices": []
+ },
+ "a calculated question answered over 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a>1</a><b/><c/></data></instance><bind nodeset=\"/data/b\" type=\"xsd:int\" calculate=\"/data/a * 10\"/><bind nodeset=\"/data/c\" calculate=\"/data/b + 1\"/></model></h:head><h:body><input ref=\"/data/a\"><label>/data/a</label></input><input ref=\"/data/b\"><label>/data/b</label></input></h:body></h:html>",
+  "answers": {
+   "a": 2,
+   "b": 7
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a>2</a><b>7</b><c>8</c></data>",
+  "choices": []
+ },
+ "a calculated question answered over 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><a>1</a><b/><c/></data></instance><bind nodeset=\"/data/b\" type=\"xsd:int\" calculate=\"/data/a * 10\"/><bind nodeset=\"/data/c\" calculate=\"/data/b + 1\"/></model></h:head><h:body><input ref=\"/data/a\"><label>/data/a</label></input><input ref=\"/data/b\"><label>/data/b</label></input></h:body></h:html>",
+  "answers": {
+   "a": 2
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><a>2</a><b>20</b><c>21</c></data>",
+  "choices": []
+ },
+ "any child": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><g><a>1</a><b>2</b></g><sum/><n/></data></instance><bind nodeset=\"/data/sum\" calculate=\"sum(/data/g/*)\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/*)\"/></model></h:head><h:body><input ref=\"/data/g/a\"><label>/data/g/a</label></input></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><g><a>1</a><b>2</b></g><sum>3</sum><n>1</n></data>",
+  "choices": []
+ },
+ "secret and trigger": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><pin/><ok/><note/></data></instance><bind nodeset=\"/data/ok\" required=\"true()\"/></model></h:head><h:body><secret ref=\"/data/pin\"><label>/data/pin</label></secret><trigger ref=\"/data/ok\"><label>/data/ok</label></trigger><trigger ref=\"/data/note\" appearance=\"minimal\"><label>x</label></trigger></h:body></h:html>",
+  "answers": {
+   "pin": "1234",
+   "ok": true
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><pin>1234</pin><ok>OK</ok><note /></data>",
+  "choices": []
+ },
+ "choices from data 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><country/><town/><towns/><kid jr:template=\"\"><name/><town/></kid><fav/></data></instance><instance id=\"places\"><places><p id=\"k1\" in=\"ke\"><name>Kisumu</name><rank>2</rank></p><p id=\"k2\" in=\"ke\"><name>Embu</name><rank>1</rank></p><p id=\"u1\" in=\"ug\"><name>Gulu</name><rank>1</rank></p></places></instance><itext><translation lang=\"en\" default=\"\"><text id=\"k1\"><value>K one</value></text></translation></itext></model></h:head><h:body><select1 ref=\"/data/country\"><label>/data/country</label><item><label>KE</label><value>ke</value></item><item><label>UG</label><value>ug</value></item></select1><select1 ref=\"/data/town\"><label>/data/town</label><itemset nodeset=\"instance('places')/places/p[@in = /data/country]\"><label ref=\"name\"/><value ref=\"@id\"/><sort ref=\"rank\"/></itemset></select1><select ref=\"/data/towns\"><label>/data/towns</label><itemset nodeset=\"instance('places')/places/p\"><label ref=\"jr:itext(@id)\"/><value ref=\"@id\"/></itemset></select><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" ><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input><select1 ref=\"/data/kid/town\"><label>/data/kid/town</label><itemset nodeset=\"instance('places')/places/p[@in = current()/../../country]\"><label ref=\"name\"/><value ref=\"@id\"/></itemset></select1></repeat></group><select1 ref=\"/data/fav\"><label>/data/fav</label><itemset nodeset=\"/data/kid[name != '']\"><label ref=\"name\"/><value ref=\"name\"/></itemset></select1></h:body></h:html>",
+  "answers": {
+   "country": "ke",
+   "town": "k2",
+   "towns": [
+    "k1",
+    "u1"
+   ],
+   "kid": [
+    {
+     "name": "A",
+     "town": "k1"
+    },
+    {
+     "name": "B"
+    }
+   ],
+   "fav": "B"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><country>ke</country><town>k2</town><towns>k1 u1</towns><kid><name>A</name><town>k1</town></kid><kid><name>B</name><town /></kid><fav>B</fav></data>",
+  "choices": [
+   "Q /data/country[1] {ke=KE|ug=UG|}",
+   "Q /data/town[1] {k2=Embu|k1=Kisumu|}",
+   "Q /data/towns[1] {k1=K one|k2=null|u1=null|}",
+   "Q /data/kid[1]/town[1] {k1=Kisumu|k2=Embu|}",
+   "Q /data/kid[2]/town[1] {k1=Kisumu|k2=Embu|}",
+   "Q /data/fav[1] {A=A|B=B|}"
+  ]
+ },
+ "choices from data 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><country/><town/><towns/><kid jr:template=\"\"><name/><town/></kid><fav/></data></instance><instance id=\"places\"><places><p id=\"k1\" in=\"ke\"><name>Kisumu</name><rank>2</rank></p><p id=\"k2\" in=\"ke\"><name>Embu</name><rank>1</rank></p><p id=\"u1\" in=\"ug\"><name>Gulu</name><rank>1</rank></p></places></instance><itext><translation lang=\"en\" default=\"\"><text id=\"k1\"><value>K one</value></text></translation></itext></model></h:head><h:body><select1 ref=\"/data/country\"><label>/data/country</label><item><label>KE</label><value>ke</value></item><item><label>UG</label><value>ug</value></item></select1><select1 ref=\"/data/town\"><label>/data/town</label><itemset nodeset=\"instance('places')/places/p[@in = /data/country]\"><label ref=\"name\"/><value ref=\"@id\"/><sort ref=\"rank\"/></itemset></select1><select ref=\"/data/towns\"><label>/data/towns</label><itemset nodeset=\"instance('places')/places/p\"><label ref=\"jr:itext(@id)\"/><value ref=\"@id\"/></itemset></select><group ref=\"/data/kid\"><label>/data/kid</label><repeat nodeset=\"/data/kid\" ><input ref=\"/data/kid/name\"><label>/data/kid/name</label></input><select1 ref=\"/data/kid/town\"><label>/data/kid/town</label><itemset nodeset=\"instance('places')/places/p[@in = current()/../../country]\"><label ref=\"name\"/><value ref=\"@id\"/></itemset></select1></repeat></group><select1 ref=\"/data/fav\"><label>/data/fav</label><itemset nodeset=\"/data/kid[name != '']\"><label ref=\"name\"/><value ref=\"name\"/></itemset></select1></h:body></h:html>",
+  "answers": {
+   "country": "ug",
+   "town": "u1"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><country>ug</country><town>u1</town><towns /><fav /></data>",
+  "choices": [
+   "Q /data/country[1] {ke=KE|ug=UG|}",
+   "Q /data/town[1] {u1=Gulu|}",
+   "Q /data/towns[1] {k1=K one|k2=null|u1=null|}",
+   "Q /data/fav[1] {}"
+  ]
+ },
+ "chosen items copied into the form 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name/><rank/></item></picked><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/picked/item)\"/></model></h:head><h:body><select ref=\"/data/picked\"><label>/data/picked</label><itemset nodeset=\"/data/shelf/item\"><label ref=\"name\"/><value ref=\"rank\"/><copy ref=\".\"/></itemset></select></h:body></h:html>",
+  "answers": {
+   "picked": [
+    "2",
+    "1"
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name>Two</name><rank>2</rank></item><item id=\"new\"><name>One</name><rank>1</rank></item></picked><n>2</n></data>",
+  "choices": [
+   "Q /data/picked[1] {1=One|2=Two|}"
+  ]
+ },
+ "chosen items copied into the form 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name/><rank/></item></picked><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/picked/item)\"/></model></h:head><h:body><select ref=\"/data/picked\"><label>/data/picked</label><itemset nodeset=\"/data/shelf/item\"><label ref=\"name\"/><value ref=\"rank\"/><copy ref=\".\"/></itemset></select></h:body></h:html>",
+  "answers": {
+   "picked": [
+    "1",
+    "2"
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name>One</name><rank>1</rank></item><item id=\"new\"><name>Two</name><rank>2</rank></item></picked><n>2</n></data>",
+  "choices": [
+   "Q /data/picked[1] {1=One|2=Two|}"
+  ]
+ },
+ "chosen items copied into the form 3": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name/><rank/></item></picked><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/picked/item)\"/></model></h:head><h:body><select ref=\"/data/picked\"><label>/data/picked</label><itemset nodeset=\"/data/shelf/item\"><label ref=\"name\"/><value ref=\"rank\"/><copy ref=\".\"/></itemset></select></h:body></h:html>",
+  "answers": {
+   "picked": [
+    "2"
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name>Two</name><rank>2</rank></item></picked><n>1</n></data>",
+  "choices": [
+   "Q /data/picked[1] {1=One|2=Two|}"
+  ]
+ },
+ "chosen items copied into the form 4": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name/><rank/></item></picked><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/picked/item)\"/></model></h:head><h:body><select ref=\"/data/picked\"><label>/data/picked</label><itemset nodeset=\"/data/shelf/item\"><label ref=\"name\"/><value ref=\"rank\"/><copy ref=\".\"/></itemset></select></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name /><rank /></item></picked><n>1</n></data>",
+  "choices": [
+   "Q /data/picked[1] {1=One|2=Two|}"
+  ]
+ },
+ "a value from a web address 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><name/><born/><asked><who/><empty/><year/></asked><told/><seven/><twice/><none>as it was</none><start/></data></instance><bind nodeset=\"/data/born\" type=\"xsd:date\" /><bind nodeset=\"/data/asked/who\" calculate=\"upper-case(/data/name)\"/><bind nodeset=\"/data/asked/year\" type=\"xsd:int\" calculate=\"format-date(/data/born, '%Y')\"/><bind nodeset=\"/data/seven\" type=\"xsd:int\" /><bind nodeset=\"/data/twice\" calculate=\"/data/seven * 2\"/><send event=\"xforms-ready\" submission=\"start\"/><submission id=\"ask\" resource=\"http://t/echo\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/told\" ref=\"/data/asked\"/><submission id=\"seven\" resource=\"http://t/seven\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/seven\"/><submission id=\"none\" resource=\"http://t/none\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/none\"/><submission id=\"start\" resource=\"http://t/echo\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/start\"/></model></h:head><h:body><input ref=\"/data/name\"><label>/data/name</label></input><input ref=\"/data/born\"><label>/data/born</label><send event=\"xforms-value-changed\" submission=\"ask\"/><send event=\"xforms-value-changed\" submission=\"seven\"/><send event=\"xforms-value-changed\" submission=\"none\"/></input></h:body></h:html>",
+  "answers": {
+   "name": "Ada",
+   "born": "2020-02-03"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><name>Ada</name><born>2020-02-03</born><asked><who>ADA</who><empty /><year>2020</year></asked><told>[who=ADA&amp;year=2020]</told><seven>7</seven><twice>14</twice><none>as it was</none><start>[]</start></data>",
+  "choices": []
+ },
+ "a value from a web address 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><name/><born/><asked><who/><empty/><year/></asked><told/><seven/><twice/><none>as it was</none><start/></data></instance><bind nodeset=\"/data/born\" type=\"xsd:date\" /><bind nodeset=\"/data/asked/who\" calculate=\"upper-case(/data/name)\"/><bind nodeset=\"/data/asked/year\" type=\"xsd:int\" calculate=\"format-date(/data/born, '%Y')\"/><bind nodeset=\"/data/seven\" type=\"xsd:int\" /><bind nodeset=\"/data/twice\" calculate=\"/data/seven * 2\"/><send event=\"xforms-ready\" submission=\"start\"/><submission id=\"ask\" resource=\"http://t/echo\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/told\" ref=\"/data/asked\"/><submission id=\"seven\" resource=\"http://t/seven\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/seven\"/><submission id=\"none\" resource=\"http://t/none\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/none\"/><submission id=\"start\" resource=\"http://t/echo\" method=\"get\" replace=\"text\" mode=\"synchronous\" targetref=\"/data/start\"/></model></h:head><h:body><input ref=\"/data/name\"><label>/data/name</label></input><input ref=\"/data/born\"><label>/data/born</label><send event=\"xforms-value-changed\" submission=\"ask\"/><send event=\"xforms-value-changed\" submission=\"seven\"/><send event=\"xforms-value-changed\" submission=\"none\"/></input></h:body></h:html>",
+  "answers": {
+   "name": "Ada"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><name>Ada</name><born /><asked><who>ADA</who><empty /><year /></asked><told /><seven /><twice /><none>as it was</none><start>[]</start></data>",
+  "choices": []
+ },
+ "binds and a repeat with a filter 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><r id=\"a\"><v/><w/><n/></r><r id=\"b\"><v/><w/><n/></r><x/></data></instance><bind nodeset=\"/data/r[@id = 'a']/v\" type=\"xsd:int\" required=\"true()\" constraint=\". &gt; 1\"/><bind nodeset=\"/data/r[@id = 'b']/w\" calculate=\"concat(../v, '!')\"/><bind nodeset=\"/data/r[v = 'hide']/n\" relevant=\"false()\"/><bind nodeset=\"/data/x\" calculate=\"count(/data/r[w != ''])\"/></model></h:head><h:body><group ref=\"/data/r[@id = 'a']\"><label>/data/r[@id = 'a']</label><repeat nodeset=\"/data/r[@id = 'a']\" ><input ref=\"/data/r/v\"><label>/data/r/v</label></input><input ref=\"/data/r/n\"><label>/data/r/n</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "r": [
+    {
+     "v": 5,
+     "n": "1"
+    },
+    {
+     "v": "word"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><r id=\"a\"><v>5</v><w /><n>1</n></r><r id=\"b\"><v>word</v><w>word!</w><n /></r><x>1</x></data>",
+  "choices": []
+ },
+ "binds and a repeat with a filter 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><r id=\"a\"><v/><w/><n/></r><r id=\"b\"><v/><w/><n/></r><x/></data></instance><bind nodeset=\"/data/r[@id = 'a']/v\" type=\"xsd:int\" required=\"true()\" constraint=\". &gt; 1\"/><bind nodeset=\"/data/r[@id = 'b']/w\" calculate=\"concat(../v, '!')\"/><bind nodeset=\"/data/r[v = 'hide']/n\" relevant=\"false()\"/><bind nodeset=\"/data/x\" calculate=\"count(/data/r[w != ''])\"/></model></h:head><h:body><group ref=\"/data/r[@id = 'a']\"><label>/data/r[@id = 'a']</label><repeat nodeset=\"/data/r[@id = 'a']\" ><input ref=\"/data/r/v\"><label>/data/r/v</label></input><input ref=\"/data/r/n\"><label>/data/r/n</label></input></repeat></group></h:body></h:html>",
+  "answers": {
+   "r": [
+    {
+     "v": 5
+    },
+    {
+     "v": "hide"
+    }
+   ]
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><r id=\"a\"><v>5</v><w /><n /></r><r id=\"b\"><v>hide</v><w>hide!</w><n /></r><x>1</x></data>",
+  "choices": []
+ },
+ "one place shown in two ways 1": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><how/><g1><none/></g1><g2><none/></g2><r jr:template=\"\"><v/><w/></r><y/><n/></data></instance><bind nodeset=\"/data/g1\" relevant=\"/data/how != 'b'\"/><bind nodeset=\"/data/g2\" relevant=\"/data/how = 'b'\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/r)\"/></model></h:head><h:body><input ref=\"/data/how\"><label>/data/how</label></input><group ref=\"/data/g1\"><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/v\"><label>/data/r/v</label></input></repeat></group><select1 ref=\"/data/y\"><label>/data/y</label><item><label>P</label><value>p</value></item><item><label>Q</label><value>q</value></item></select1></group><group ref=\"/data/g2\"><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/w\"><label>/data/r/w</label></input></repeat></group><input ref=\"/data/y\"><label>/data/y</label></input></group></h:body></h:html>",
+  "answers": {
+   "how": "a",
+   "r": [
+    {
+     "v": "1"
+    },
+    {
+     "v": "2"
+    }
+   ],
+   "y": "q"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><how>a</how><g1><none /></g1><r><v>1</v><w /></r><r><v>2</v><w /></r><y>q</y><n>2</n></data>",
+  "choices": [
+   "Q /data/y[1] {p=P|q=Q|}"
+  ]
+ },
+ "one place shown in two ways 2": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><how/><g1><none/></g1><g2><none/></g2><r jr:template=\"\"><v/><w/></r><y/><n/></data></instance><bind nodeset=\"/data/g1\" relevant=\"/data/how != 'b'\"/><bind nodeset=\"/data/g2\" relevant=\"/data/how = 'b'\"/><bind nodeset=\"/data/n\" calculate=\"count(/data/r)\"/></model></h:head><h:body><input ref=\"/data/how\"><label>/data/how</label></input><group ref=\"/data/g1\"><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/v\"><label>/data/r/v</label></input></repeat></group><select1 ref=\"/data/y\"><label>/data/y</label><item><label>P</label><value>p</value></item><item><label>Q</label><value>q</value></item></select1></group><group ref=\"/data/g2\"><group ref=\"/data/r\"><label>/data/r</label><repeat nodeset=\"/data/r\" ><input ref=\"/data/r/w\"><label>/data/r/w</label></input></repeat></group><input ref=\"/data/y\"><label>/data/y</label></input></group></h:body></h:html>",
+  "answers": {
+   "how": "b",
+   "r": [
+    {
+     "w": "1"
+    }
+   ],
+   "y": "words"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><how>b</how><g2><none /></g2><r><v /><w>1</w></r><y>words</y><n>1</n></data>",
+  "choices": []
+ },
+ "copied choices without a value": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name/><rank/></item></picked><n/></data></instance><bind nodeset=\"/data/n\" calculate=\"count(/data/picked/item)\"/></model></h:head><h:body><select ref=\"/data/picked\"><label>/data/picked</label><itemset nodeset=\"/data/shelf/item\"><label ref=\"name\"/><copy ref=\".\"/></itemset></select></h:body></h:html>",
+  "answers": {},
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><shelf><item id=\"k1\"><name>One</name><rank>1</rank></item><item id=\"u1\"><name>Two</name><rank>2</rank></item></shelf><picked><item id=\"new\"><name /><rank /></item></picked><n>1</n></data>",
+  "choices": [
+   "Q /data/picked[1] {dynamic:0=One|dynamic:1=Two|}"
+  ]
+ },
+ "another app's answer and a background location": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><read/><note/><where/></data></instance><bind nodeset=\"/data/read\" type=\"xsd:int\" constraint=\". &lt; 50\"/><bind nodeset=\"/data/where\" type=\"xsd:string\" /><orx:pollsensor xmlns:orx=\"http://openrosa.org/xforms\" event=\"xforms-ready\" ref=\"/data/where\"/></model><odkx:intent xmlns:odkx=\"http://opendatakit.org/xforms\" id=\"read\" class=\"org.example.READ\">\n       <extra key=\"who\" ref=\"/data/note\"/><response key=\"odk_intent_data\" ref=\"/data/read\"/></odkx:intent></h:head><h:body><input appearance=\"intent:read\" ref=\"/data/read\"><label>/data/read</label></input><input ref=\"/data/note\"><label>/data/note</label></input></h:body></h:html>",
+  "answers": {
+   "read": 7,
+   "note": "n"
+  },
+  "tz": "UTC",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><read>7</read><note>n</note><where /></data>",
+  "choices": []
+ },
+ "every type answered, in India": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><string/><int/><long/><decimal/><date/><dateTime/><time/><geopoint/><barcode/><gYear/><seen/></data></instance><bind nodeset=\"/data/string\" type=\"xsd:string\" /><bind nodeset=\"/data/int\" type=\"xsd:int\" /><bind nodeset=\"/data/long\" type=\"xsd:long\" /><bind nodeset=\"/data/decimal\" type=\"xsd:decimal\" /><bind nodeset=\"/data/date\" type=\"xsd:date\" /><bind nodeset=\"/data/dateTime\" type=\"xsd:dateTime\" /><bind nodeset=\"/data/time\" type=\"xsd:time\" /><bind nodeset=\"/data/geopoint\" type=\"geopoint\" /><bind nodeset=\"/data/barcode\" type=\"barcode\" /><bind nodeset=\"/data/gYear\" type=\"xsd:gYear\" /><bind nodeset=\"/data/seen\" calculate=\"concat(/data/string, '|', /data/int, '|', /data/long, '|', /data/decimal, '|', /data/date, '|', /data/dateTime, '|', /data/time, '|', /data/geopoint, '|', /data/barcode, '|', /data/gYear)\"/></model></h:head><h:body><input ref=\"/data/string\"><label>/data/string</label></input><input ref=\"/data/int\"><label>/data/int</label></input><input ref=\"/data/long\"><label>/data/long</label></input><input ref=\"/data/decimal\"><label>/data/decimal</label></input><input ref=\"/data/date\"><label>/data/date</label></input><input ref=\"/data/dateTime\"><label>/data/dateTime</label></input><input ref=\"/data/time\"><label>/data/time</label></input><input ref=\"/data/geopoint\"><label>/data/geopoint</label></input><input ref=\"/data/barcode\"><label>/data/barcode</label></input><input ref=\"/data/gYear\"><label>/data/gYear</label></input></h:body></h:html>",
+  "answers": {
+   "string": "a b",
+   "int": 5,
+   "long": 30000000000,
+   "decimal": 2.5,
+   "date": "2026-02-03",
+   "dateTime": "2026-02-03T04:05",
+   "time": "14:30",
+   "geopoint": "1.5 -2.25 10.129",
+   "barcode": "0012",
+   "gYear": "2026"
+  },
+  "tz": "Asia/Kolkata",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><string>a b</string><int>5</int><long>30000000000</long><decimal>2.5</decimal><date>2026-02-03</date><dateTime>2026-02-03T04:05:00.000+05:30</dateTime><time>14:30:00.000</time><geopoint>1.5 -2.25 10.12 0.0</geopoint><barcode>0012</barcode><gYear>2026</gYear><seen>a b|5|3.0E10|2.5|2026-02-03|2026-02-03|14:30:00.000|1.5 -2.25 10.12 0.0|0012|2026</seen></data>",
+  "choices": []
+ },
+ "every type calculated, in India": {
+  "form": "<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\" xmlns=\"http://www.w3.org/2002/xforms\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:jr=\"http://openrosa.org/javarosa\"><h:head><h:title>t</h:title><model><instance><data xmlns=\"http://t/f\" name=\"t\"><c0_0/><c0_1/><c0_2/><c0_3/><c0_4/><c0_5/><c0_6/><c0_7/><c0_8/><c0_9/><c0_10/><c0_11/><c0_12/><c0_13/><c0_14/><c1_0/><c1_1/><c1_2/><c1_3/><c1_4/><c1_5/><c1_6/><c1_7/><c1_8/><c1_9/><c1_10/><c1_11/><c1_12/><c1_13/><c1_14/><c2_0/><c2_1/><c2_2/><c2_3/><c2_4/><c2_5/><c2_6/><c2_7/><c2_8/><c2_9/><c2_10/><c2_11/><c2_12/><c2_13/><c2_14/><c3_0/><c3_1/><c3_2/><c3_3/><c3_4/><c3_5/><c3_6/><c3_7/><c3_8/><c3_9/><c3_10/><c3_11/><c3_12/><c3_13/><c3_14/><c4_0/><c4_1/><c4_2/><c4_3/><c4_4/><c4_5/><c4_6/><c4_7/><c4_8/><c4_9/><c4_10/><c4_11/><c4_12/><c4_13/><c4_14/><c5_0/><c5_1/><c5_2/><c5_3/><c5_4/><c5_5/><c5_6/><c5_7/><c5_8/><c5_9/><c5_10/><c5_11/><c5_12/><c5_13/><c5_14/><c6_0/><c6_1/><c6_2/><c6_3/><c6_4/><c6_5/><c6_6/><c6_7/><c6_8/><c6_9/><c6_10/><c6_11/><c6_12/><c6_13/><c6_14/><c7_0/><c7_1/><c7_2/><c7_3/><c7_4/><c7_5/><c7_6/><c7_7/><c7_8/><c7_9/><c7_10/><c7_11/><c7_12/><c7_13/><c7_14/><c8_0/><c8_1/><c8_2/><c8_3/><c8_4/><c8_5/><c8_6/><c8_7/><c8_8/><c8_9/><c8_10/><c8_11/><c8_12/><c8_13/><c8_14/><c9_0/><c9_1/><c9_2/><c9_3/><c9_4/><c9_5/><c9_6/><c9_7/><c9_8/><c9_9/><c9_10/><c9_11/><c9_12/><c9_13/><c9_14/></data></instance><bind nodeset=\"/data/c0_0\" calculate=\"'abc'\"/><bind nodeset=\"/data/c0_1\" calculate=\"'12'\"/><bind nodeset=\"/data/c0_2\" calculate=\"12\"/><bind nodeset=\"/data/c0_3\" calculate=\"12.5\"/><bind nodeset=\"/data/c0_4\" calculate=\"true()\"/><bind nodeset=\"/data/c0_5\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c0_6\" calculate=\"number('x')\"/><bind nodeset=\"/data/c0_7\" calculate=\"''\"/><bind nodeset=\"/data/c0_8\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c0_9\" calculate=\"30000000000\"/><bind nodeset=\"/data/c0_10\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c0_11\" calculate=\"-0.4\"/><bind nodeset=\"/data/c0_12\" calculate=\"false()\"/><bind nodeset=\"/data/c0_13\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c0_14\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c1_0\" type=\"xsd:string\" calculate=\"'abc'\"/><bind nodeset=\"/data/c1_1\" type=\"xsd:string\" calculate=\"'12'\"/><bind nodeset=\"/data/c1_2\" type=\"xsd:string\" calculate=\"12\"/><bind nodeset=\"/data/c1_3\" type=\"xsd:string\" calculate=\"12.5\"/><bind nodeset=\"/data/c1_4\" type=\"xsd:string\" calculate=\"true()\"/><bind nodeset=\"/data/c1_5\" type=\"xsd:string\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c1_6\" type=\"xsd:string\" calculate=\"number('x')\"/><bind nodeset=\"/data/c1_7\" type=\"xsd:string\" calculate=\"''\"/><bind nodeset=\"/data/c1_8\" type=\"xsd:string\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c1_9\" type=\"xsd:string\" calculate=\"30000000000\"/><bind nodeset=\"/data/c1_10\" type=\"xsd:string\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c1_11\" type=\"xsd:string\" calculate=\"-0.4\"/><bind nodeset=\"/data/c1_12\" type=\"xsd:string\" calculate=\"false()\"/><bind nodeset=\"/data/c1_13\" type=\"xsd:string\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c1_14\" type=\"xsd:string\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c2_0\" type=\"xsd:int\" calculate=\"'abc'\"/><bind nodeset=\"/data/c2_1\" type=\"xsd:int\" calculate=\"'12'\"/><bind nodeset=\"/data/c2_2\" type=\"xsd:int\" calculate=\"12\"/><bind nodeset=\"/data/c2_3\" type=\"xsd:int\" calculate=\"12.5\"/><bind nodeset=\"/data/c2_4\" type=\"xsd:int\" calculate=\"true()\"/><bind nodeset=\"/data/c2_5\" type=\"xsd:int\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c2_6\" type=\"xsd:int\" calculate=\"number('x')\"/><bind nodeset=\"/data/c2_7\" type=\"xsd:int\" calculate=\"''\"/><bind nodeset=\"/data/c2_8\" type=\"xsd:int\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c2_9\" type=\"xsd:int\" calculate=\"30000000000\"/><bind nodeset=\"/data/c2_10\" type=\"xsd:int\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c2_11\" type=\"xsd:int\" calculate=\"-0.4\"/><bind nodeset=\"/data/c2_12\" type=\"xsd:int\" calculate=\"false()\"/><bind nodeset=\"/data/c2_13\" type=\"xsd:int\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c2_14\" type=\"xsd:int\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c3_0\" type=\"xsd:long\" calculate=\"'abc'\"/><bind nodeset=\"/data/c3_1\" type=\"xsd:long\" calculate=\"'12'\"/><bind nodeset=\"/data/c3_2\" type=\"xsd:long\" calculate=\"12\"/><bind nodeset=\"/data/c3_3\" type=\"xsd:long\" calculate=\"12.5\"/><bind nodeset=\"/data/c3_4\" type=\"xsd:long\" calculate=\"true()\"/><bind nodeset=\"/data/c3_5\" type=\"xsd:long\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c3_6\" type=\"xsd:long\" calculate=\"number('x')\"/><bind nodeset=\"/data/c3_7\" type=\"xsd:long\" calculate=\"''\"/><bind nodeset=\"/data/c3_8\" type=\"xsd:long\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c3_9\" type=\"xsd:long\" calculate=\"30000000000\"/><bind nodeset=\"/data/c3_10\" type=\"xsd:long\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c3_11\" type=\"xsd:long\" calculate=\"-0.4\"/><bind nodeset=\"/data/c3_12\" type=\"xsd:long\" calculate=\"false()\"/><bind nodeset=\"/data/c3_13\" type=\"xsd:long\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c3_14\" type=\"xsd:long\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c4_0\" type=\"xsd:decimal\" calculate=\"'abc'\"/><bind nodeset=\"/data/c4_1\" type=\"xsd:decimal\" calculate=\"'12'\"/><bind nodeset=\"/data/c4_2\" type=\"xsd:decimal\" calculate=\"12\"/><bind nodeset=\"/data/c4_3\" type=\"xsd:decimal\" calculate=\"12.5\"/><bind nodeset=\"/data/c4_4\" type=\"xsd:decimal\" calculate=\"true()\"/><bind nodeset=\"/data/c4_5\" type=\"xsd:decimal\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c4_6\" type=\"xsd:decimal\" calculate=\"number('x')\"/><bind nodeset=\"/data/c4_7\" type=\"xsd:decimal\" calculate=\"''\"/><bind nodeset=\"/data/c4_8\" type=\"xsd:decimal\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c4_9\" type=\"xsd:decimal\" calculate=\"30000000000\"/><bind nodeset=\"/data/c4_10\" type=\"xsd:decimal\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c4_11\" type=\"xsd:decimal\" calculate=\"-0.4\"/><bind nodeset=\"/data/c4_12\" type=\"xsd:decimal\" calculate=\"false()\"/><bind nodeset=\"/data/c4_13\" type=\"xsd:decimal\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c4_14\" type=\"xsd:decimal\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c5_0\" type=\"xsd:date\" calculate=\"'abc'\"/><bind nodeset=\"/data/c5_1\" type=\"xsd:date\" calculate=\"'12'\"/><bind nodeset=\"/data/c5_2\" type=\"xsd:date\" calculate=\"12\"/><bind nodeset=\"/data/c5_3\" type=\"xsd:date\" calculate=\"12.5\"/><bind nodeset=\"/data/c5_4\" type=\"xsd:date\" calculate=\"true()\"/><bind nodeset=\"/data/c5_5\" type=\"xsd:date\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c5_6\" type=\"xsd:date\" calculate=\"number('x')\"/><bind nodeset=\"/data/c5_7\" type=\"xsd:date\" calculate=\"''\"/><bind nodeset=\"/data/c5_8\" type=\"xsd:date\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c5_9\" type=\"xsd:date\" calculate=\"30000000000\"/><bind nodeset=\"/data/c5_10\" type=\"xsd:date\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c5_11\" type=\"xsd:date\" calculate=\"-0.4\"/><bind nodeset=\"/data/c5_12\" type=\"xsd:date\" calculate=\"false()\"/><bind nodeset=\"/data/c5_13\" type=\"xsd:date\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c5_14\" type=\"xsd:date\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c6_0\" type=\"xsd:dateTime\" calculate=\"'abc'\"/><bind nodeset=\"/data/c6_1\" type=\"xsd:dateTime\" calculate=\"'12'\"/><bind nodeset=\"/data/c6_2\" type=\"xsd:dateTime\" calculate=\"12\"/><bind nodeset=\"/data/c6_3\" type=\"xsd:dateTime\" calculate=\"12.5\"/><bind nodeset=\"/data/c6_4\" type=\"xsd:dateTime\" calculate=\"true()\"/><bind nodeset=\"/data/c6_5\" type=\"xsd:dateTime\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c6_6\" type=\"xsd:dateTime\" calculate=\"number('x')\"/><bind nodeset=\"/data/c6_7\" type=\"xsd:dateTime\" calculate=\"''\"/><bind nodeset=\"/data/c6_8\" type=\"xsd:dateTime\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c6_9\" type=\"xsd:dateTime\" calculate=\"30000000000\"/><bind nodeset=\"/data/c6_10\" type=\"xsd:dateTime\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c6_11\" type=\"xsd:dateTime\" calculate=\"-0.4\"/><bind nodeset=\"/data/c6_12\" type=\"xsd:dateTime\" calculate=\"false()\"/><bind nodeset=\"/data/c6_13\" type=\"xsd:dateTime\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c6_14\" type=\"xsd:dateTime\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c7_0\" type=\"xsd:time\" calculate=\"'abc'\"/><bind nodeset=\"/data/c7_1\" type=\"xsd:time\" calculate=\"'12'\"/><bind nodeset=\"/data/c7_2\" type=\"xsd:time\" calculate=\"12\"/><bind nodeset=\"/data/c7_3\" type=\"xsd:time\" calculate=\"12.5\"/><bind nodeset=\"/data/c7_4\" type=\"xsd:time\" calculate=\"true()\"/><bind nodeset=\"/data/c7_5\" type=\"xsd:time\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c7_6\" type=\"xsd:time\" calculate=\"number('x')\"/><bind nodeset=\"/data/c7_7\" type=\"xsd:time\" calculate=\"''\"/><bind nodeset=\"/data/c7_8\" type=\"xsd:time\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c7_9\" type=\"xsd:time\" calculate=\"30000000000\"/><bind nodeset=\"/data/c7_10\" type=\"xsd:time\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c7_11\" type=\"xsd:time\" calculate=\"-0.4\"/><bind nodeset=\"/data/c7_12\" type=\"xsd:time\" calculate=\"false()\"/><bind nodeset=\"/data/c7_13\" type=\"xsd:time\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c7_14\" type=\"xsd:time\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c8_0\" type=\"geopoint\" calculate=\"'abc'\"/><bind nodeset=\"/data/c8_1\" type=\"geopoint\" calculate=\"'12'\"/><bind nodeset=\"/data/c8_2\" type=\"geopoint\" calculate=\"12\"/><bind nodeset=\"/data/c8_3\" type=\"geopoint\" calculate=\"12.5\"/><bind nodeset=\"/data/c8_4\" type=\"geopoint\" calculate=\"true()\"/><bind nodeset=\"/data/c8_5\" type=\"geopoint\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c8_6\" type=\"geopoint\" calculate=\"number('x')\"/><bind nodeset=\"/data/c8_7\" type=\"geopoint\" calculate=\"''\"/><bind nodeset=\"/data/c8_8\" type=\"geopoint\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c8_9\" type=\"geopoint\" calculate=\"30000000000\"/><bind nodeset=\"/data/c8_10\" type=\"geopoint\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c8_11\" type=\"geopoint\" calculate=\"-0.4\"/><bind nodeset=\"/data/c8_12\" type=\"geopoint\" calculate=\"false()\"/><bind nodeset=\"/data/c8_13\" type=\"geopoint\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c8_14\" type=\"geopoint\" calculate=\"0.1 + 0.2\"/><bind nodeset=\"/data/c9_0\" type=\"xsd:gYear\" calculate=\"'abc'\"/><bind nodeset=\"/data/c9_1\" type=\"xsd:gYear\" calculate=\"'12'\"/><bind nodeset=\"/data/c9_2\" type=\"xsd:gYear\" calculate=\"12\"/><bind nodeset=\"/data/c9_3\" type=\"xsd:gYear\" calculate=\"12.5\"/><bind nodeset=\"/data/c9_4\" type=\"xsd:gYear\" calculate=\"true()\"/><bind nodeset=\"/data/c9_5\" type=\"xsd:gYear\" calculate=\"date('2026-02-03')\"/><bind nodeset=\"/data/c9_6\" type=\"xsd:gYear\" calculate=\"number('x')\"/><bind nodeset=\"/data/c9_7\" type=\"xsd:gYear\" calculate=\"''\"/><bind nodeset=\"/data/c9_8\" type=\"xsd:gYear\" calculate=\"'10:20:30'\"/><bind nodeset=\"/data/c9_9\" type=\"xsd:gYear\" calculate=\"30000000000\"/><bind nodeset=\"/data/c9_10\" type=\"xsd:gYear\" calculate=\"1 div 0\"/><bind nodeset=\"/data/c9_11\" type=\"xsd:gYear\" calculate=\"-0.4\"/><bind nodeset=\"/data/c9_12\" type=\"xsd:gYear\" calculate=\"false()\"/><bind nodeset=\"/data/c9_13\" type=\"xsd:gYear\" calculate=\"1000000000000000000000\"/><bind nodeset=\"/data/c9_14\" type=\"xsd:gYear\" calculate=\"0.1 + 0.2\"/></model></h:head><h:body></h:body></h:html>",
+  "answers": {},
+  "tz": "Asia/Kolkata",
+  "xml": "<?xml version='1.0' ?><data name=\"t\" xmlns=\"http://t/f\"><c0_0>abc</c0_0><c0_1>12</c0_1><c0_2>12</c0_2><c0_3>12.5</c0_3><c0_4>1</c0_4><c0_5>2026-02-03</c0_5><c0_6 /><c0_7 /><c0_8>10:20:30</c0_8><c0_9>30000000000</c0_9><c0_10>Infinity</c0_10><c0_11>-0.4</c0_11><c0_12>0</c0_12><c0_13>1.0E21</c0_13><c0_14>0.30000000000000004</c0_14><c1_0>abc</c1_0><c1_1>12</c1_1><c1_2>12</c1_2><c1_3>12.5</c1_3><c1_4>1</c1_4><c1_5>2026-02-03</c1_5><c1_6 /><c1_7 /><c1_8>10:20:30</c1_8><c1_9>30000000000</c1_9><c1_10>Infinity</c1_10><c1_11>-0.4</c1_11><c1_12>0</c1_12><c1_13>1.0E21</c1_13><c1_14>0.30000000000000004</c1_14><c2_0>abc</c2_0><c2_1>12</c2_1><c2_2>12</c2_2><c2_3>12</c2_3><c2_4>1</c2_4><c2_5>2026-02-03</c2_5><c2_6 /><c2_7 /><c2_8>10:20:30</c2_8><c2_9>2147483647</c2_9><c2_10>2147483647</c2_10><c2_11>0</c2_11><c2_12>0</c2_12><c2_13>2147483647</c2_13><c2_14>0</c2_14><c3_0>abc</c3_0><c3_1>12</c3_1><c3_2>12</c3_2><c3_3>12</c3_3><c3_4>1</c3_4><c3_5>2026-02-03</c3_5><c3_6 /><c3_7 /><c3_8>10:20:30</c3_8><c3_9>30000000000</c3_9><c3_10>9223372036854775807</c3_10><c3_11>0</c3_11><c3_12>0</c3_12><c3_13>9223372036854775807</c3_13><c3_14>0</c3_14><c4_0>abc</c4_0><c4_1>12</c4_1><c4_2>12</c4_2><c4_3>12.5</c4_3><c4_4>1</c4_4><c4_5>2026-02-03</c4_5><c4_6 /><c4_7 /><c4_8>10:20:30</c4_8><c4_9>30000000000</c4_9><c4_10>Infinity</c4_10><c4_11>-0.4</c4_11><c4_12>0</c4_12><c4_13>1.0E21</c4_13><c4_14>0.30000000000000004</c4_14><c5_0>abc</c5_0><c5_1>12</c5_1><c5_2>12</c5_2><c5_3>12.5</c5_3><c5_4>1</c5_4><c5_5>2026-02-03</c5_5><c5_6 /><c5_7 /><c5_8>10:20:30</c5_8><c5_9>30000000000</c5_9><c5_10>Infinity</c5_10><c5_11>-0.4</c5_11><c5_12>0</c5_12><c5_13>1.0E21</c5_13><c5_14>0.30000000000000004</c5_14><c6_0>abc</c6_0><c6_1>12</c6_1><c6_2>12</c6_2><c6_3>12.5</c6_3><c6_4>1</c6_4><c6_5>2026-02-03T00:00:00.000+05:30</c6_5><c6_6 /><c6_7 /><c6_8>10:20:30</c6_8><c6_9>30000000000</c6_9><c6_10>Infinity</c6_10><c6_11>-0.4</c6_11><c6_12>0</c6_12><c6_13>1.0E21</c6_13><c6_14>0.30000000000000004</c6_14><c7_0>abc</c7_0><c7_1>12</c7_1><c7_2>12</c7_2><c7_3>12.5</c7_3><c7_4>1</c7_4><c7_5>00:00:00.000</c7_5><c7_6 /><c7_7 /><c7_8>10:20:30</c7_8><c7_9>30000000000</c7_9><c7_10>Infinity</c7_10><c7_11>-0.4</c7_11><c7_12>0</c7_12><c7_13>1.0E21</c7_13><c7_14>0.30000000000000004</c7_14><c8_0>abc</c8_0><c8_1>12</c8_1><c8_2>12</c8_2><c8_3>12.5</c8_3><c8_4>1</c8_4><c8_5>2026-02-03</c8_5><c8_6 /><c8_7 /><c8_8>10:20:30</c8_8><c8_9>30000000000</c8_9><c8_10>Infinity</c8_10><c8_11>-0.4</c8_11><c8_12>0</c8_12><c8_13>1.0E21</c8_13><c8_14>0.30000000000000004</c8_14><c9_0>abc</c9_0><c9_1>12</c9_1><c9_2>12</c9_2><c9_3>12.5</c9_3><c9_4>1</c9_4><c9_5>2026-02-03</c9_5><c9_6 /><c9_7 /><c9_8>10:20:30</c9_8><c9_9>30000000000</c9_9><c9_10>Infinity</c9_10><c9_11>-0.4</c9_11><c9_12>0</c9_12><c9_13>1.0E21</c9_13><c9_14>0.30000000000000004</c9_14></data>",
+  "choices": []
+ }
+}

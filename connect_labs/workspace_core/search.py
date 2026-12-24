@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-from .direct import InvalidInput, SourceError, _local, _safe_xml, public_case
+from .cases import found_case, local, public_case, safe_xml
+from .errors import InvalidInput, SourceError
 
 #: HQ's own limit on one answer.
 ROW_LIMIT = 500
@@ -98,14 +99,14 @@ def read_owners(chunks: Iterable[bytes]) -> Owners:
                     raise SourceError("The restore isn't readable.")
             parser.feed(chunk)
             for event, el in parser.read_events():
-                name = _local(el.tag)
+                name = local(el.tag)
                 if event == "start":
                     root = el if root is None else root
                     complete = complete or name == "case"
                 elif name == "Registration":
-                    user_id = next(((c.text or "").strip() for c in el if _local(c.tag) == "uuid"), "")
+                    user_id = next(((c.text or "").strip() for c in el if local(c.tag) == "uuid"), "")
                 elif name == "fixture" and el.get("id") == "user-groups":
-                    groups = [g.get("id") for g in el.iter() if _local(g.tag) == "group" and g.get("id")]
+                    groups = [g.get("id") for g in el.iter() if local(g.tag) == "group" and g.get("id")]
                     complete = True
                 elif el is root:
                     complete = True
@@ -166,35 +167,10 @@ def _pairs(filters) -> Params:
 
 
 def _elements(content: bytes) -> list[ET.Element]:
-    root = _safe_xml(content, "CommCare HQ's answer")
-    if _local(root.tag) != "results":
+    root = safe_xml(content, "CommCare HQ's answer")
+    if local(root.tag) != "results":
         raise SourceError("CommCare HQ's answer isn't a list of cases.")
-    return [el for el in root if _local(el.tag) == "case"]
-
-
-def _case(el: ET.Element) -> dict:
-    case = {
-        "case_id": el.get("case_id") or "",
-        "case_type": el.get("case_type") or "",
-        "case_name": "",
-        "owner_id": el.get("owner_id") or "",
-        "properties": {},
-        "index": {},
-        "closed": el.get("status") == "closed",
-    }
-    for child in el:
-        name, value = _local(child.tag), (child.text or "").strip()
-        if name == "case_name":
-            case["case_name"] = value
-        elif name == "index":
-            for ref in child:
-                case["index"][_local(ref.tag)] = {
-                    "case_id": (ref.text or "").strip(),
-                    "case_type": ref.get("case_type", ""),
-                }
-        elif name != "attachment" and not name.startswith("commcare_"):
-            case["properties"][name] = value
-    return case
+    return [el for el in root if local(el.tag) == "case"]
 
 
 def search(src: SearchSource, case_type, filters=None) -> dict:
@@ -216,7 +192,9 @@ def search(src: SearchSource, case_type, filters=None) -> dict:
         )
     found, more = {}, False
     for owner_id in owner_ids:
-        rows = [_case(el) for el in _elements(src.search([("case_type", case_type), ("owner_id", owner_id), *pairs]))]
+        rows = [
+            found_case(el) for el in _elements(src.search([("case_type", case_type), ("owner_id", owner_id), *pairs]))
+        ]
         if any(not c["case_id"] or c["owner_id"] != owner_id or c["case_type"] != case_type for c in rows):
             raise SourceError("CommCare HQ's answer had cases that weren't asked for.")
         more = more or len(rows) >= ROW_LIMIT
@@ -272,5 +250,5 @@ def run_query(src: SearchSource, allowed: Iterable[SavedQuery], name, values=Non
     answer = src.search(
         [("case_type", query.case_type), ("x_commcare_endpoint_id", str(query.endpoint_id)), *ours, *pairs]
     )
-    rows = [{_local(c.tag): (c.text or "").strip() for c in el} for el in _elements(answer)]
+    rows = [{local(c.tag): (c.text or "").strip() for c in el} for el in _elements(answer)]
     return {"rows": rows, "more": len(rows) >= ROW_LIMIT}

@@ -1,41 +1,34 @@
-"""A form's submission contract: what the direct path may submit, compiled from the app's own XForm.
+"""A form's submission contract: what may be submitted, compiled from the app's own XForm.
 
-The direct path (`direct.py`) builds a submission without Formplayer. What makes that safe is that
-labs does not describe the form by hand: it **compiles the released XForm** (the same file
-Formplayer would run, read from the build by id) into a `Contract`, and every submission is
-produced by running the form's own binds over the answers:
+`direct.py` builds a submission without Formplayer. What makes that safe is that nothing describes
+the form by hand: this module **compiles the released XForm** (the same file Formplayer would run,
+read from the build by id) into a `Contract`, and every submission is produced by running the form's
+own logic over the answers (`form.py`):
 
-* the instance skeleton (element order, namespaces, attributes, default values);
-* each bind: type, ``required``, ``constraint`` (+ message), ``relevant``, ``calculate``,
+* the instance: element order, namespaces, attributes, starting values, each repeat's template;
+* each bind: type, ``required``, ``constraint`` (and its message), ``relevant``, ``calculate``,
   ``readonly``;
-* the ``setvalue`` actions on ``xforms-ready`` (defaults from the case, meta, new case ids) and
-  ``xforms-revalidate`` (``timeEnd``, ``drift``);
-* the body's controls: which nodes a person may answer, and a select's allowed values.
+* the actions: ``setvalue`` when the form opens, when a repeat gains an entry, when an answer
+  changes and when the form is saved;
+* the body: which nodes a person may answer, the choices a question has, and the repeats.
 
 Case blocks (create / update / close / index) and Connect's ``deliver`` block are ordinary nodes
-with binds, so they come out of the same evaluation, exactly as commcore makes them.
+with binds, so they come out of the same evaluation, exactly as commcare-core makes them.
 
-`compile_xform` **fails closed**: anything it can't reproduce exactly -- a repeat, an itemset,
-a lookup table, an upload, an unknown function, an event other than ``xforms-ready`` /
-``xforms-revalidate`` -- is listed in ``Contract.unsupported``, and `direct.py` refuses such a
-form. The proof that "reproduce exactly" holds is the differential test
-(``connect_web/tests/test_direct.py``): Formplayer's instance for the same answers, captured
-live, must equal this module's, node for node.
+`compile_xform` **fails closed**: what it can't run exactly is listed in ``Contract.unsupported``
+and `direct.py` refuses such a form.
 """
 
 from __future__ import annotations
 
 import hashlib
-import math
 import re
-import uuid as uuidlib
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
 
-from . import xpath
-from .xpath import Attr, Context, Node
+from . import files, values, xpath
 
 NS_XFORMS = "http://www.w3.org/2002/xforms"
 NS_HTML = "http://www.w3.org/1999/xhtml"
@@ -44,30 +37,29 @@ NS_CASE = "http://commcarehq.org/case/transaction/v2"
 NS_CONNECT = "http://commcareconnect.com/data/v1/learn"
 NS_ORX = "http://openrosa.org/jr/xforms"
 
-#: Body controls a person answers, and the ones the direct path can't take.
-ANSWERABLE = {"input", "select1", "select", "textarea"}
-UNSUPPORTED_CONTROLS = {"upload", "range", "rank", "odk:rank", "secret"}
-TYPES = {
-    "xsd:string",
-    "xsd:date",
-    "xsd:int",
-    "xsd:integer",
-    "xsd:long",
-    "xsd:decimal",
-    "xsd:double",
-    "xsd:dateTime",
-    "xsd:time",
-    "geopoint",
-    "",
-}
-#: Longest answer accepted for one question.
-MAX_ANSWER = 10_000
-#: How many recalculation passes may run before a form is called cyclic.
-MAX_PASSES = 25
+QUESTIONS = {"input", "secret", "select", "select1", "textarea", "trigger", "upload", "range", "rank"}
+#: Inside a control, but nothing to answer.
+CAPTIONS = {"label", "hint", "help", "alert", "constraint", "output"}
+#: The bind attributes that change a submission. commcare-core reads ``preload`` and does nothing with it.
+BIND_ATTRIBUTES = {
+    "id", "nodeset", "ref", "type", "required", "constraint", "relevant", "calculate", "readonly", "constraintMsg",
+    "requiredMsg", "preload", "preloadParams",
+}  # fmt: skip
+EVENTS = {"xforms-ready", "xforms-revalidate", "xforms-value-changed", "jr-insert"}
+#: The instances the server fills for a form, and where each comes from.
+CASEDB, SESSION = "jr://instance/casedb", "jr://instance/session"
+#: What a form can read from outside itself: the cases, the session, and what restore sends a device
+#: (lookup tables, locations, groups, products, reports, stock).
+OUTSIDE = re.compile(
+    r"jr://(instance/(casedb|session|ledgerdb|(selected-entities|remote|search-input)(/.+)?)|fixture/.+)"
+)
+
+Names = tuple[str, ...]  # a place in the form, from the root: ("data", "visits", "@id")
 
 
 class ContractError(ValueError):
-    """A payload the contract refuses: ``errors`` is ``{question id: why}``."""
+    """A payload the contract refuses: ``errors`` is ``{question: why}``; a question inside a repeat
+    is ``visits[0].date``, counting entries from 0 as the answers do."""
 
     def __init__(self, errors: dict[str, str], message: str = "Some answers need attention; nothing was sent."):
         super().__init__(message)
@@ -82,29 +74,127 @@ def _local(tag: str) -> tuple[str, str]:
     return "", tag
 
 
+def _child_text(el: ET.Element, name: str) -> str:
+    return next(((c.text or "").strip() for c in el if _local(c.tag)[1] == name), "")
+
+
+def path_text(names: Names) -> str:
+    return "/" + "/".join(names)
+
+
 @dataclass
 class Bind:
-    path: str
-    dtype: str = ""
+    names: Names
+    kind: str = ""
+    #: The bind's own path when it filters (``/data/r[@id = 'a']/v``): it holds for those nodes only.
+    where: xpath.Path | None = None
     required: xpath.Expr | None = None
     constraint: xpath.Expr | None = None
     constraint_msg: str = ""
+    required_msg: str = ""
     relevant: xpath.Expr | None = None
     calculate: xpath.Expr | None = None
     readonly: xpath.Expr | None = None
 
 
 @dataclass
-class Question:
-    """One question a person answers: its id (the node name), path, type and, for a select, the
-    allowed values with their labels."""
+class Action:
+    """A ``setvalue``: `target` is a path, which may filter (``/data/r[@id = 'x']/v``). Or a ``send``: its
+    value is what a web address answers."""
 
-    id: str
-    path: str
+    target: xpath.Path
+    names: Names
+    value: xpath.Expr
+    address: str = ""  # a send's
+    sends: Names = ()  # the place whose children go with it, each as a parameter
+
+
+@dataclass
+class Itemset:
+    """Choices read from data: `nodes` finds them, the rest are read from each one."""
+
+    nodes: xpath.Path
+    label: xpath.Expr
+    value: xpath.Expr | None
+    sort: xpath.Expr | None = None
+    copy: Names | None = None  # <copy>: a chosen item is copied here, not just named
+
+
+@dataclass(eq=False)
+class Question:
+    """One question a person answers. `id` is what the answers call it: its node's name, or its path
+    from the repeat (or form) it is in when two questions there have that name."""
+
+    names: Names
     control: str
-    dtype: str
+    kind: str
     label: str
+    groups: tuple[Names, ...] = ()  # the groups around it, which hide it when they aren't relevant
     options: list[tuple[str, str]] = field(default_factory=list)
+    itemset: Itemset | None = None
+    changed: list[Action] = field(default_factory=list)
+    constraint_msg: str = ""
+    takes: tuple[str, ...] = ()  # an upload's file extensions
+    span: tuple[str, str] = ("", "")  # a range's start and end
+    also: list[Question] = field(default_factory=list)  # other controls on the same node
+    id: str = ""
+
+    @property
+    def path(self) -> str:
+        return path_text(self.names)
+
+
+@dataclass(eq=False)
+class Scope:
+    """Where answers are given: the form, or one entry of a repeat. `items` are its questions and
+    repeats in the form's order; `keys` finds one by id, by path from here, or by full path."""
+
+    names: Names
+    items: list[Question | Repeat] = field(default_factory=list)
+    keys: dict[str, Question | Repeat] = field(default_factory=dict)
+
+    def walk(self) -> Iterator[Question | Repeat]:
+        for item in self.items:
+            yield item
+            if isinstance(item, Repeat):
+                yield from item.scope.walk()
+
+
+@dataclass(eq=False)
+class Repeat:
+    names: Names
+    label: str
+    scope: Scope
+    groups: tuple[Names, ...] = ()  # the groups around it
+    count: Names | None = None  # jr:count: the node that says how many entries there are
+    fixed: bool = False  # jr:noAddRemove: the entries it starts with, no more and no fewer
+    keyed: bool = False  # each entry is about one thing (model iteration), named in its @id
+    start: int = 0  # entries when the form opens
+    also: list[Repeat] = field(default_factory=list)  # the same list, shown again elsewhere
+    id: str = ""
+
+    @property
+    def path(self) -> str:
+        return path_text(self.names)
+
+
+@dataclass(eq=False)
+class Trigger:
+    """A ``calculate`` or ``relevant``, with every node that has it. Binds with the same expression
+    over the same nodes are one, as in commcare-core (two ``uuid()`` give one id)."""
+
+    kind: str  # calculate | relevant
+    expr: xpath.Expr
+    at: Names  # where its paths are read from
+    context: Names  # the deepest place all its targets share
+    reads: dict[Names, int | None]
+    targets: list[Names]
+    #: From this level down it runs for every entry, not only the one that changed: a filter there
+    #: may look at the others.
+    wide_from: int | None = None
+    where: xpath.Path | None = None  # only for the nodes this finds
+    down: list[Trigger] = field(default_factory=list)  # what a change to its targets sets off
+    down_new: list[Trigger] = field(default_factory=list)  # the same, inside an entry just added
 
 
 @dataclass
@@ -113,68 +203,130 @@ class Contract:
     name: str
     sha256: str
     skeleton: ET.Element
-    binds: dict[str, Bind]
-    ready: list[tuple[str, xpath.Expr]]
-    revalidate: list[tuple[str, xpath.Expr]]
-    questions: dict[str, Question]
+    binds: dict[Names, Bind]
+    kinds: dict[Names, str]
+    form: Scope
+    repeats: list[Repeat]
+    actions: dict[str, list[Action]]  # by event
+    triggers: list[Trigger]  # in the order they run
     itext: dict[str, str]
+    language: str
+    languages: list[str]
+    instances: dict[str, ET.Element | str]  # inline content, or the address it comes from
+    exprs: list[xpath.Expr]
     unsupported: list[str]
+    #: What reads each place in the form: run when it changes.
+    readers: dict[Names, list[Trigger]] = field(default_factory=dict)
+    #: Binds that hold for some of the nodes at a place.
+    some: dict[Names, list[Bind]] = field(default_factory=dict)
 
     @property
     def eligible(self) -> bool:
         return not self.unsupported
 
+    @property
+    def questions(self) -> dict[str, Question]:
+        """The form's own questions (not those inside repeats), by id."""
+        return {i.id: i for i in self.form.items if isinstance(i, Question)}
+
+    def bind(self, names: Names) -> Bind:
+        return self.binds.get(names) or Bind(names, self.kinds.get(names, ""))
+
     def describe(self) -> dict:
-        """What a UI binds to (and the design doc shows): questions, case operations, deliver units."""
-        skeleton = _tree(self.skeleton, None, self.binds)
+        """What a UI binds to (and the docs show): questions and repeats, case operations, deliver units."""
         return {
             "xmlns": self.xmlns,
             "name": self.name,
             "contract": self.sha256[:16],
+            "language": self.language,
+            "languages": self.languages,
             "eligible": self.eligible,
             "unsupported": self.unsupported,
-            "questions": [
-                {
-                    "id": q.id,
-                    "type": _ui_type(q),
-                    "label": q.label,
-                    "required": _expr_hint(self.binds.get(q.path, Bind(q.path)).required),
-                    "relevant": _expr_hint(self.binds.get(q.path, Bind(q.path)).relevant),
-                    "constraint_message": self.binds.get(q.path, Bind(q.path)).constraint_msg or None,
-                    "options": [{"value": v, "label": lbl} for v, lbl in q.options] or None,
-                }
-                for q in self.questions.values()
-            ],
-            "case_operations": _case_operations(skeleton, self.binds),
+            "questions": [self._describe(i, self.form) for i in self.form.items],
+            "case_operations": case_operations(self),
             "deliver_units": [
-                {"id": n.attrs.get("id", ""), "name": (n.child("name").text if n.child("name") else "")}
-                for n in _walk(skeleton)
-                if n.ns == NS_CONNECT and n.name == "deliver"
+                {"id": el.get("id", ""), "name": _child_text(el, "name")}
+                for el in self.skeleton.iter()
+                if _local(el.tag) == (NS_CONNECT, "deliver")
             ],
+        }  # fmt: skip
+
+    def _describe(self, item: Question | Repeat, scope: Scope) -> dict:
+        bind = self.bind(item.names)
+        out = {"id": item.id, "type": "repeat" if isinstance(item, Repeat) else _ui_type(item), "label": item.label}
+        relevant = _expr_hint(bind.relevant, scope, unset=True)
+        if isinstance(item, Repeat):
+            return {**out, "relevant": relevant, "entries": self._entries(item, scope),
+                    "questions": [self._describe(i, item.scope) for i in item.scope.items]}  # fmt: skip
+        out |= {
+            "required": (
+                "server"
+                if any(b.required for b in self.some.get(item.names, ()))
+                else _expr_hint(bind.required, scope)
+            ),
+            "relevant": relevant,
+            "constraint_message": bind.constraint_msg or item.constraint_msg or None,
+            "options": [{"value": v, "label": lbl} for v, lbl in _all_options(item)] or None,
         }
+        if item.itemset is not None:
+            out["options_from"] = "data"  # they depend on the data, and may on other answers
+        if item.control == "upload":
+            out |= {"takes": list(item.takes), "max_size": files.MAX_FILE}
+        return out
+
+    def _entries(self, repeat: Repeat, scope: Scope) -> dict:
+        """How many entries a repeat has and who decides: ``user`` (add and remove), ``fixed`` (always
+        `min`) or ``calculated`` (`from` names the question that sets it, if one does)."""
+        if repeat.fixed:
+            return {"set_by": "fixed", "min": repeat.start, "max": repeat.start, "start": repeat.start}
+        if repeat.count is None:
+            return {"set_by": "user", "min": 0, "max": None, "start": repeat.start}
+        n = self._constant_count(repeat.count)
+        if n is not None:
+            return {"set_by": "fixed", "min": n, "max": n, "start": n}
+        source = next((i.id for i in scope.items if i.names == repeat.count), None)
+        out = {"set_by": "calculated", "min": 0, "max": None, "start": repeat.start, "from": source}
+        return {**out, "key": "@id"} if repeat.keyed else out
+
+    def _constant_count(self, names: Names) -> int | None:
+        bind = self.binds.get(names)
+        found = [bind.calculate] if bind and bind.calculate is not None else []
+        found += [a.value for acts in self.actions.values() for a in acts if a.names == names]
+        if len(found) != 1 or found[0].kind not in ("num", "str"):
+            return None
+        try:
+            return max(0, int(float(found[0].value)))
+        except ValueError:
+            return None
+
+
+def _all_options(q: Question) -> list[tuple[str, str]]:
+    return list(dict.fromkeys(o for c in (q, *q.also) for o in c.options))
 
 
 def _ui_type(q: Question) -> str:
-    if q.control == "select1":
-        return "select"
-    if q.control == "select":
-        return "multiselect"
-    return {"xsd:date": "date", "xsd:int": "int", "xsd:integer": "int", "xsd:decimal": "decimal"}.get(q.dtype, "text")
+    named = {"select1": "select", "select": "multiselect", "rank": "rank", "secret": "secret", "upload": "upload",
+             "trigger": "acknowledge"}.get(q.control)  # fmt: skip
+    return named or {
+        "xsd:date": "date", "xsd:dateTime": "datetime", "xsd:time": "time", "xsd:int": "int", "xsd:long": "int",
+        "xsd:decimal": "decimal", "xsd:boolean": "boolean", "geopoint": "geopoint", "barcode": "barcode",
+    }.get(q.kind, "text")  # fmt: skip
 
 
-def _expr_hint(expr: xpath.Expr | None) -> Any:
+def _expr_hint(expr: xpath.Expr | None, scope: Scope, unset: bool = False) -> Any:
     """A client-side hint for an expression: True / False for a constant, ``{"question", "equals"}``
-    for ``/data/q = 'v'``, else ``"server"`` (the server decides; the client shows the question)."""
+    for ``/data/q = 'v'`` where `q` is asked beside it, else ``"server"`` (the server decides; the
+    client shows the question). `unset` when the form has no such rule."""
     if expr is None:
-        return False
+        return unset
     if expr.kind == "fn" and expr.value in ("true", "false"):
         return expr.value == "true"
     if expr.kind == "op" and expr.value == "=":
         a, b = expr.args
-        if a.kind == "path" and a.value[0] == "root" and b.kind == "str":
-            steps = [s for s in a.args if s.kind == "child"]
-            if len(steps) == 2:
-                return {"question": steps[-1].name, "equals": b.value}
+        if isinstance(a, xpath.Path) and a.origin == "root" and b.kind == "str":
+            q = scope.keys.get(path_text(tuple(s.name for s in a.steps)))
+            if isinstance(q, Question) and not any(s.predicates or s.attr for s in a.steps):
+                return {"question": q.id, "equals": b.value}
     return "server"
 
 
@@ -183,166 +335,498 @@ def _expr_hint(expr: xpath.Expr | None) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def compile_xform(xml: bytes | str) -> Contract:
-    """The contract of one XForm. Never raises for an unsupported feature: it lists it."""
+def compile_xform(xml: bytes | str, language: str | None = None) -> Contract:
+    """The contract of one XForm, its texts in `language` where the form has them. Never raises
+    for an unsupported feature: it lists it."""
     raw = xml.encode() if isinstance(xml, str) else xml
     if b"<!DOCTYPE" in raw[:4096].upper() or b"<!ENTITY" in raw:
         raise ValueError("A form with a DTD isn't accepted.")
-    root = ET.fromstring(raw)
-    unsupported: list[str] = []
-    head = root.find(f"{{{NS_HTML}}}head")
-    model = head.find(f"{{{NS_XFORMS}}}model") if head is not None else None
-    if model is None:
-        raise ValueError("This isn't an XForm (no model).")
-    instances = model.findall(f"{{{NS_XFORMS}}}instance")
-    main = next((i for i in instances if not i.get("id") and not i.get("src")), None)
-    if main is None or len(main) != 1:
-        raise ValueError("The form has no main instance.")
-    skeleton = main[0]
-    for inst in instances:
-        if inst is main:
-            continue
-        iid = inst.get("id")
-        if iid not in xpath.INSTANCES:
-            unsupported.append(f"secondary instance {iid!r} ({inst.get('src')})")
-        elif iid == "casedb" and inst.get("src") != "jr://instance/casedb":
-            unsupported.append("casedb from an unexpected source")
-        elif iid == "commcaresession" and inst.get("src") != "jr://instance/session":
-            unsupported.append("session from an unexpected source")
-    if any(n.get(f"{{{NS_JR}}}template") is not None for n in skeleton.iter()):
-        unsupported.append("repeat groups (jr:template)")
+    return _Compiler(raw, language).contract()
 
-    def expr(text: str | None, where: str):
+
+def _x(name: str) -> str:
+    return f"{{{NS_XFORMS}}}{name}"
+
+
+class _Compiler:
+    def __init__(self, raw: bytes, language: str | None = None):
+        self.sha = hashlib.sha256(raw).hexdigest()
+        root = ET.fromstring(raw)
+        head = root.find(f"{{{NS_HTML}}}head")
+        model = head.find(_x("model")) if head is not None else None
+        if model is None:
+            raise ValueError("This isn't an XForm (no model).")
+        self.model, self.body = model, root.find(f"{{{NS_HTML}}}body")
+        self.unsupported: list[str] = []
+        self.exprs: list[xpath.Expr] = []
+        self.binds: dict[Names, Bind] = {}
+        self.some: dict[Names, list[Bind]] = {}
+        self.by_id: dict[str, Names] = {}
+        #: Each relevant and calculate, in bind order, with the bind's path if that filters.
+        self.logic: list[tuple[str, xpath.Expr, Names, xpath.Path | None]] = []
+        self.actions: dict[str, list[Action]] = {}
+        self.repeats: list[Repeat] = []
+        self.instances: dict[str, ET.Element | str] = {}
+        self.skeleton = self._instances()
+        self.root: Names = (_local(self.skeleton.tag)[1],)
+        self.places: set[Names] = set()
+        self._places(self.skeleton, ())
+        self.language, self.languages, self.itext = _itext(model, language)
+
+    def no(self, what: str) -> None:
+        self.unsupported.append(what)
+
+    def expr(self, text: str | None, where: str) -> xpath.Expr | None:
         if text is None:
             return None
         try:
-            return xpath.parse(text)
+            found = xpath.parse(text)
         except xpath.Unsupported as exc:
-            unsupported.append(f"{where}: {exc}")
+            self.no(f"{where}: {exc}")
             return None
+        self.exprs.append(found)
+        return found
 
-    itext = _itext(model)
-    binds: dict[str, Bind] = {}
-    for b in model.findall(f"{{{NS_XFORMS}}}bind"):
-        path = b.get("nodeset") or b.get("ref") or ""
-        if not path.startswith("/"):
-            unsupported.append(f"a bind on a relative path {path!r}")
-            continue
-        dtype = b.get("type") or ""
-        if dtype not in TYPES:
-            unsupported.append(f"{path}: type {dtype!r}")
-        if path in binds:
-            unsupported.append(f"{path}: two binds on one node")
+    def names(self, ref: str, base: Names, where: str, filters: bool = False) -> Names | None:
+        """A binding path (``/data/x``, ``../x``) as names from the root. `filters`: it may filter, and the
+        names leave that out."""
+        try:
+            path = xpath.parse(ref)
+        except xpath.Unsupported as exc:
+            self.no(f"{where}: {exc}")
+            return None
+        if not isinstance(path, xpath.Path) or path.origin not in ("root", "context") or path.up > len(base):
+            self.no(f"{where}: {ref!r} isn't a place in the form")
+        elif any(s.predicates and not filters or s.name == "*" for s in path.steps):
+            self.no(f"{where}: a path that filters ({ref})")
+        else:
+            start = base[: len(base) - path.up] if path.origin == "context" else ()
+            return start + tuple(("@" if s.attr else "") + s.name for s in path.steps)
+        return None
+
+    # -- the model -------------------------------------------------------------
+
+    def _instances(self) -> ET.Element:
+        main = None
+        for inst in self.model.findall(_x("instance")):
+            iid, src = inst.get("id"), inst.get("src")
+            if main is None and not src and len(inst) == 1 and not iid:
+                main = inst[0]
+            elif not iid:
+                self.no(f"an instance with no id ({src})")
+            elif len(inst):
+                self.instances[iid] = inst[0]
+            elif OUTSIDE.fullmatch(src or ""):
+                self.instances[iid] = src
+            else:
+                self.no(f"secondary instance {iid!r} ({src})")
+        if main is None:
+            raise ValueError("The form has no main instance.")
+        return main
+
+    def _places(self, el: ET.Element, at: Names) -> None:
+        here = at + (_local(el.tag)[1],)
+        self.places.add(here)
+        for key in el.attrib:
+            if _local(key)[0] != NS_JR:
+                self.places.add(here + ("@" + _local(key)[1],))
+        for child in el:
+            self._places(child, here)
+
+    def _message(self, text: str) -> str:
+        m = re.fullmatch(r"\s*jr:itext\(\s*'([^']*)'\s*\)\s*", text)
+        return self.itext.get(m.group(1), "") if m else text
+
+    def _bind(self, b: ET.Element) -> None:
+        ref = b.get("nodeset") or b.get("ref") or ""
+        names = self.names(ref, self.root, f"bind {ref}", filters=True) if ref else None
+        if names is None:
+            if not ref:
+                self.no("a bind with no nodeset")
+            return
+        path = path_text(names)
         for attr in b.attrib:
             ns, name = _local(attr)
-            if ns == NS_JR and name not in ("constraintMsg", "requiredMsg"):
-                unsupported.append(f"{path}: jr:{name}")
-            if ns == "" and name not in (
-                "nodeset",
-                "ref",
-                "type",
-                "required",
-                "constraint",
-                "relevant",
-                "calculate",
-                "readonly",
-            ):
-                unsupported.append(f"{path}: bind attribute {name!r}")
-        msg = b.get(f"{{{NS_JR}}}constraintMsg") or ""
-        if msg.startswith("jr:itext("):
-            msg = itext.get(msg[len("jr:itext('") : -2], msg)
-        binds[path] = Bind(
-            path=path,
-            dtype=dtype,
-            required=expr(b.get("required"), f"{path} required"),
-            constraint=expr(b.get("constraint"), f"{path} constraint"),
-            constraint_msg=msg,
-            relevant=expr(b.get("relevant"), f"{path} relevant"),
-            calculate=expr(b.get("calculate"), f"{path} calculate"),
-            readonly=expr(b.get("readonly"), f"{path} readonly"),
+            if ns in ("", NS_JR) and name not in BIND_ATTRIBUTES:
+                self.no(f"{path}: bind attribute {name!r}")
+        kind = values.kind(b.get("type"))
+        if kind is None:
+            self.no(f"{path}: type {b.get('type')!r}")
+        if b.get("id"):
+            self.by_id[b.get("id")] = names
+        exprs = {name: self.expr(b.get(name), f"{path} {name}")
+                 for name in ("required", "constraint", "relevant", "calculate", "readonly")}  # fmt: skip
+        if names not in self.places:
+            return  # commcare-core ignores a bind on a node the form doesn't have
+        where = self._place(xpath.parse(ref))
+        if any(s.predicates for s in where.steps):
+            bind = Bind(names, where=where)
+            self.some.setdefault(names, []).append(bind)
+        else:
+            where, bind = None, self.binds.setdefault(names, Bind(names))
+        bind.kind = kind or bind.kind
+        for name, value in exprs.items():
+            if value is not None:
+                setattr(bind, name, value)
+                if name in ("relevant", "calculate"):
+                    self.logic.append((name, value, names, where))
+        bind.constraint_msg = self._message(b.get(f"{{{NS_JR}}}constraintMsg") or "") or bind.constraint_msg
+        bind.required_msg = self._message(b.get(f"{{{NS_JR}}}requiredMsg") or "") or bind.required_msg
+
+    def _place(self, path: xpath.Path) -> xpath.Path:
+        """A path read from the form's root, as one from the document."""
+        if path.origin != "context":
+            return path
+        return xpath.Path(steps=(xpath.Step(self.root[0]), *path.steps))
+
+    def _send(self, el: ET.Element) -> tuple[str, Action] | None:
+        """``<send event submission>``, with the ``<submission>`` it names."""
+        event, name = el.get("event"), el.get("submission") or ""
+        about = next((s for s in self.model.findall(_x("submission")) if s.get("id") == name), None)
+        if event not in EVENTS or about is None:
+            self.no(f"send on event {event!r} (submission {name!r})")
+            return None
+        how = {k: about.get(k) for k in ("method", "replace", "mode")}
+        places = []
+        for ref in (about.get("targetref") or "", about.get("ref") or ""):
+            path = self.expr(ref, f"submission {name}") if ref else None
+            places.append(tuple(s.name for s in path.steps) if isinstance(path, xpath.Path) and path.origin == "root"
+                          and not any(s.predicates or s.attr for s in path.steps) else ())  # fmt: skip
+        address = about.get("resource") or ""
+        if (how != {"method": "get", "replace": "text", "mode": "synchronous"}
+                or not address.startswith(("http://", "https://"))
+                or places[0] not in self.places or about.get("ref") and places[1] not in self.places):  # fmt: skip
+            self.no(f"submission {name!r}: only a synchronous get of a web address, into a place in the form")
+            return None
+        target = xpath.parse(path_text(places[0]))
+        return event, Action(target, places[0], xpath.Expr("str", ""), address, places[1])
+
+    def _action(self, el: ET.Element, base: Names) -> tuple[str, Action] | None:
+        event, ref = el.get("event"), el.get("ref") or ""
+        if event not in EVENTS:
+            self.no(f"setvalue on event {event!r} ({ref})")
+            return None
+        if el.get("bind"):
+            names = self.by_id.get(el.get("bind"))
+            target = xpath.parse(path_text(names)) if names else None
+        else:
+            target = self.expr(ref, f"setvalue {ref}") if ref else None
+            names = None
+            if isinstance(target, xpath.Path) and target.origin in ("root", "context"):
+                steps = tuple(("@" if s.attr else "") + s.name for s in target.steps)
+                names = steps if target.origin == "root" else self.root + steps
+                target = self._place(target)
+        text = el.get("value")
+        value = self.expr(text, f"setvalue {ref}") if text is not None else xpath.Expr("str", el.text or "")
+        if names is None or names not in self.places:
+            self.no(f"setvalue on a place the form doesn't have ({ref or el.get('bind')})")
+            return None
+        return None if value is None else (event, Action(target, names, value))
+
+    # -- the body ----------------------------------------------------------------
+
+    def _controls(self, parent: ET.Element, base: Names, groups: tuple[Names, ...], scope: Scope) -> None:
+        for el in parent:
+            ns, name = _local(el.tag) if isinstance(el.tag, str) else ("", "")
+            if name in CAPTIONS or ns not in (NS_XFORMS, "") or name in ("setvalue", "send"):
+                continue  # an action on a group: commcare-core never runs it
+            ref = el.get("nodeset") if name == "repeat" else el.get("ref")
+            if el.get("bind"):
+                names = self.by_id.get(el.get("bind"))
+                if names is None:
+                    self.no(f"<{name}> on an unknown bind {el.get('bind')!r}")
+                    continue
+            elif ref:
+                names = self.names(ref, base, f"<{name}>", filters=name in ("group", "repeat"))  # it shows them all
+                if names is None:
+                    continue
+            else:
+                names = base if name == "group" else None
+            if name in ("group", "repeat") and names is not None and names not in self.places:
+                self.no(f"<{name}> on a place the form doesn't have ({ref})")
+            elif name == "group":
+                self._controls(el, names, groups + (names,), scope)
+            elif name == "repeat" and names is not None:
+                self._repeat(el, names, base, groups, scope)
+            elif name in QUESTIONS:
+                self._question(el, name, names, groups, scope)
+            else:
+                self.no(f"<{name}> in the form's body")
+
+    def _repeat(self, el, names: Names, base: Names, groups, scope: Scope) -> None:
+        count = el.get(f"{{{NS_JR}}}count")
+        repeat = Repeat(
+            names=names,
+            label=_label(el, self.itext) or self._around(el),
+            scope=Scope(names),
+            groups=groups,
+            count=self.names(count, base, f"{path_text(names)} jr:count") if count is not None else None,
+            fixed=count is None and el.get(f"{{{NS_JR}}}noAddRemove") is not None,
+        )
+        same = next((r for r in self.repeats if r.names == names), None)
+        if same is not None:  # one list, shown twice: its questions are those of both
+            if repeat.count not in (None, same.count) and same.count is not None:
+                self.no(f"two counts for one list ({repeat.path})")
+            same.count, same.fixed = same.count or repeat.count, same.fixed and repeat.fixed
+            same.also.append(repeat)
+            for item in same.scope.items:  # each is asked where its own way of showing the list is
+                for way in (item, *item.also):
+                    way.groups = same.groups + way.groups
+            return self._controls(el, names, groups, same.scope)
+        self.repeats.append(repeat)
+        scope.items.append(repeat)
+        self._controls(el, names, (), repeat.scope)
+
+    def _around(self, repeat: ET.Element) -> str:
+        """A repeat's caption is its group's: ``<group><label/><repeat/></group>``."""
+        group = next((g for g in self.body.iter(_x("group")) if repeat in list(g)), None)
+        return _label(group, self.itext) if group is not None else ""
+
+    def _question(self, el, control: str, names: Names | None, groups, scope: Scope) -> None:
+        if names is None:
+            if control != "trigger":  # a caption bound to nothing
+                self.no(f"<{control}> with no ref")
+            return
+        if names not in self.places:
+            self.no(f"<{control}> on a place the form doesn't have ({path_text(names)})")
+            return
+        if control == "trigger" and (el.get("appearance") or "") in ("", "minimal") and not self._required(names):
+            return  # text on the screen: Web Apps offers nothing to press
+        if names[: len(scope.names)] != scope.names or names == scope.names:
+            self.no(f"a question outside its repeat ({path_text(names)})")
+            return
+        q = Question(
+            names=names, control="input" if control == "textarea" else control, kind="", label=_label(el, self.itext),
+            groups=groups, span=(el.get("start") or "", el.get("end") or ""),
+        )  # fmt: skip
+        if control == "upload":
+            q.takes = files.accepted(el.get("mediatype") or "", "signature" in (el.get("appearance") or "").split())
+        alert = next((c for c in el if _local(c.tag)[1] in ("alert", "constraint")), None)
+        if alert is not None:
+            q.constraint_msg = self._message(alert.get("ref") or "") or "".join(alert.itertext()).strip()
+        for item in el.findall(_x("item")):
+            value = (item.findtext(_x("value")) or "").strip()
+            q.options.append((value, _label(item, self.itext) or value))
+        itemset = el.find(_x("itemset"))
+        if itemset is not None:
+            q.itemset = self._itemset(itemset, names)
+        for act in el:
+            kind = _local(act.tag)[1]
+            found = self._action(act, names) if kind == "setvalue" else self._send(act) if kind == "send" else None
+            if found and found[0] == "xforms-value-changed":
+                q.changed.append(found[1])
+        same = next((i for i in scope.items if isinstance(i, Question) and i.names == names), None)
+        if same is None:
+            scope.items.append(q)
+        else:
+            same.also.append(q)
+
+    def _required(self, names: Names) -> bool:
+        return names in self.binds and self.binds[names].required is not None
+
+    def _itemset(self, el: ET.Element, names: Names) -> Itemset | None:
+        where = f"{path_text(names)} choices"
+        nodes = self.expr(el.get("nodeset"), where)
+        parts = {_local(c.tag)[1]: c for c in el}
+        label = self.expr(parts["label"].get("ref"), where) if "label" in parts else None
+        value = self.expr(parts["value"].get("ref"), where) if "value" in parts else None
+        sort = self.expr(parts["sort"].get("ref"), where) if "sort" in parts else None
+        copy = self.expr(parts["copy"].get("ref"), where) if "copy" in parts else None
+        if not isinstance(nodes, xpath.Path) or label is None or (value is None and copy is None):
+            self.no(f"{where}: an itemset without its nodeset, label or value")
+            return None
+        if copy is not None:
+            # a chosen item is copied under the question, by its own name; choices are told apart by value
+            # or, without one, by their place in the list
+            if not isinstance(copy, xpath.Path) or not nodes.steps:
+                self.no(f"{where}: a <copy> that isn't a path")
+                return None
+            return Itemset(nodes, label, value, sort, names + ((copy.steps or nodes.steps)[-1].name,))
+        return Itemset(nodes, label, value, sort)
+
+    # -- putting it together -------------------------------------------------------
+
+    def contract(self) -> Contract:
+        for b in self.model.findall(_x("bind")):
+            self._bind(b)
+        for child in self.model:
+            ns, name = _local(child.tag)
+            if ns == NS_XFORMS and name in ("setvalue", "send"):
+                found = self._action(child, self.root) if name == "setvalue" else self._send(child)
+                if found:
+                    self.actions.setdefault(found[0], []).append(found[1])
+            elif ns == NS_XFORMS and name not in ("instance", "bind", "itext", "submission"):
+                self.no(f"model action <{name}>")
+            # other namespaces (pollsensor) are for the phone: commcare-core skips them too
+        form = Scope(self.root)
+        if self.body is not None:
+            self._controls(self.body, self.root, (), form)
+        self._name(form)
+        kinds = self._kinds(form)
+        for repeat in self.repeats:
+            self._starts(repeat)
+        triggers = self._triggers()
+        for e in self.exprs:
+            for x in xpath.walk(e):
+                if isinstance(x, xpath.Path) and x.origin == "instance" and x.instance not in self.instances:
+                    self.no(f"the form reads instance({x.instance!r}), which it doesn't declare")
+        return Contract(
+            xmlns=self.skeleton.get("xmlns") or _local(self.skeleton.tag)[0],
+            name=self.skeleton.get("name") or "",
+            sha256=self.sha,
+            skeleton=self.skeleton,
+            binds=self.binds,
+            kinds=kinds,
+            form=form,
+            repeats=sorted(self.repeats, key=lambda r: len(r.names)),
+            actions=self.actions,
+            triggers=triggers,
+            itext=self.itext,
+            language=self.language,
+            languages=self.languages,
+            instances=self.instances,
+            exprs=self.exprs,
+            unsupported=sorted(set(self.unsupported)),
+            readers=self.readers,
+            some=self.some,
         )
 
-    ready, revalidate = [], []
-    for child in model:
-        ns, name = _local(child.tag)
-        if name == "setvalue":
-            event, ref = child.get("event"), child.get("ref") or ""
-            value = expr(
-                child.get("value") if child.get("value") is not None else repr(child.text or ""), f"setvalue {ref}"
+    def _name(self, scope: Scope) -> None:
+        """Give each question and repeat its id, unique in its scope, and the other names it goes by."""
+
+        def short(item):
+            names = item.names
+            if isinstance(item, Repeat):
+                self._name(item.scope)
+                if names[-1] == "item" and item.count is not None and item.count[:-1] == names[:-1]:
+                    names = names[:-1]  # model iteration: <visits><item/></visits>
+            return names[-1]
+
+        ids = [short(i) for i in scope.items]
+        for item, name in zip(scope.items, ids):
+            rest = "/".join(item.names[len(scope.names) :])
+            item.id = name if ids.count(name) == 1 else rest
+            scope.keys[rest] = scope.keys[path_text(item.names)] = item
+        for item in scope.items:
+            scope.keys[item.id] = item
+
+    def _kinds(self, form: Scope) -> dict[Names, str]:
+        kinds = {names: b.kind for names, b in self.binds.items()}
+        for item in form.walk():
+            if isinstance(item, Question):
+                controls = {c.control for c in (item, *item.also)}
+                chosen = "select1" if "select1" in controls else "select" if controls & {"select", "rank"} else None
+                if chosen and kinds.get(item.names, "") in ("", "xsd:string"):
+                    kinds[item.names] = chosen
+                item.kind = kinds.get(item.names, "")
+                for other in item.also:
+                    other.kind = item.kind
+        return kinds
+
+    def _starts(self, repeat: Repeat) -> None:
+        def look(el: ET.Element, names: Names):
+            """The elements at `names` under `el`: entries, and the template."""
+            if not names:
+                yield el
+                return
+            for c in el:
+                if _local(c.tag)[1] == names[0]:
+                    yield from look(c, names[1:])
+
+        found = list(look(self.skeleton, repeat.names[1:]))
+        template = f"{{{NS_JR}}}template"
+        repeat.start = sum(el.get(template) is None for el in found)
+        repeat.keyed = repeat.count is not None and any(
+            a.names == repeat.names + ("@id",) for a in self.actions.get("jr-insert", []))  # fmt: skip
+
+    def _triggers(self) -> list[Trigger]:
+        """Every calculate and relevant in the order commcare-core runs them: each after those it reads."""
+        out: list[Trigger] = []
+        for kind, expr, names, where in self.logic:
+            reads = xpath.triggers(expr, names)
+            # commcare-core runs one expression once for all the places that have it, except a random one
+            same = (
+                None
+                if where or xpath.uses(expr, "uuid", "random")
+                else next(
+                    (
+                        t
+                        for t in out
+                        if not t.where and t.kind == kind and t.expr == expr and set(t.reads) == set(reads)
+                    ),
+                    None,
+                )
             )
-            if event == "xforms-ready":
-                ready.append((ref, value))
-            elif event == "xforms-revalidate":
-                revalidate.append((ref, value))
-            else:
-                unsupported.append(f"setvalue on event {event!r} ({ref})")
-        elif name == "pollsensor":
-            continue  # Android only; labs writes meta/location itself, as Formplayer's labs mode does
-        elif name not in ("instance", "bind", "itext"):
-            unsupported.append(f"model action <{name}>")
-    for sv in root.iter(f"{{{NS_XFORMS}}}setvalue"):
-        if sv not in list(model):
-            unsupported.append(f"setvalue in the body ({sv.get('ref')})")
+            if same is not None:
+                same.context = same.context[: _shared(names, same.context)]
+                if names not in same.targets:
+                    same.targets.append(names)
+                continue
+            t = Trigger(kind, expr, names, names, reads, [names], where=where)
+            for place, level in reads.items():
+                if level is not None and place[: level + 1] == names[: level + 1]:
+                    t.wide_from = level if t.wide_from is None else min(t.wide_from, level)
+            out.append(t)
+        readers: dict[Names, list[Trigger]] = {}
+        for t in out:
+            for place in t.reads:
+                for real in [place] if "*" not in place else [p for p in self.places if _matches(place, p)]:
+                    if real is place or real not in t.targets:  # count(/data/*) isn't a reader of itself
+                        readers.setdefault(real, []).append(t)
+        for t in out:
+            for target in t.targets:
+                inside = [p for p in sorted(self.places) if len(p) > len(target) and p[: len(target)] == target]
+                t.down_new += [r for r in readers.get(target, []) if r not in t.down_new]
+                for place in [target, *(inside if t.kind == "relevant" else ())]:
+                    t.down += [r for r in readers.get(place, []) if r not in t.down]
+        self.readers = readers
+        ordered, left = [], list(out)
+        while left:
+            later = {id(d) for t in left for d in t.down}
+            ready = [t for t in left if id(t) not in later]
+            if not ready:
+                self.no("calculations that depend on each other: "
+                        + ", ".join(path_text(t.targets[0]) for t in left[:5]))  # fmt: skip
+                return ordered + left
+            for t in left:
+                for d in t.down:
+                    if t.wide_from is not None and (d.wide_from is None or t.wide_from < d.wide_from):
+                        if _shared(t.context, d.context) >= t.wide_from:
+                            d.wide_from = t.wide_from
+            ordered += ready
+            left = [t for t in left if t not in ready]
+        return ordered
 
-    questions: dict[str, Question] = {}
-    body = root.find(f"{{{NS_HTML}}}body")
-    for el in body.iter() if body is not None else []:
-        ns, name = _local(el.tag)
-        if name == "repeat":
-            unsupported.append(f"repeat {el.get('nodeset')}")
-        if name in UNSUPPORTED_CONTROLS:
-            unsupported.append(f"{name} control {el.get('ref')}")
-        if name == "itemset":
-            unsupported.append("a dynamic choice list (itemset)")
-        if name == "trigger":
-            continue
-        if name in ANSWERABLE:
-            ref = el.get("ref") or ""
-            qid = ref.rstrip("/").rsplit("/", 1)[-1]
-            if qid in questions:
-                unsupported.append(f"two questions named {qid!r}")
-            bind = binds.get(ref, Bind(ref))
-            options = []
-            for item in el.findall(f"{{{NS_XFORMS}}}item"):
-                value = (item.findtext(f"{{{NS_XFORMS}}}value") or "").strip()
-                options.append((value, _label(item, itext) or value))
-            questions[qid] = Question(qid, ref, name, bind.dtype, _label(el, itext) or qid, options)
-            if name == "select":
-                unsupported.append(f"multi-select {ref} (not yet checked against Formplayer)")
-            if bind.dtype in ("xsd:dateTime", "xsd:time", "geopoint"):
-                unsupported.append(f"{ref}: answers of type {bind.dtype} (not yet checked against Formplayer)")
 
-    sha = hashlib.sha256(raw).hexdigest()
-    return Contract(
-        xmlns=skeleton.get("xmlns") or _local(skeleton.tag)[0],
-        name=skeleton.get("name") or "",
-        sha256=sha,
-        skeleton=skeleton,
-        binds=binds,
-        ready=ready,
-        revalidate=revalidate,
-        questions=questions,
-        itext=itext,
-        unsupported=sorted(set(unsupported)),
+def _shared(a: Names, b: Names) -> int:
+    """How many levels `a` and `b` have in common, from the root."""
+    return next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+
+
+def _matches(pattern: Names, place: Names) -> bool:
+    return len(pattern) == len(place) and all(
+        a == b or (a == "*" and not b.startswith("@")) for a, b in zip(pattern, place))  # fmt: skip
+
+
+def _itext(model: ET.Element, wanted: str | None) -> tuple[str, list[str], dict[str, str]]:
+    """The language used, those the form has, and its texts: the default's where `wanted` lacks one."""
+    itext = model.find(_x("itext"))
+    translations = itext.findall(_x("translation")) if itext is not None else []
+    default = next(
+        (t for t in translations if t.get("default") is not None), translations[0] if translations else None
     )
-
-
-def _itext(model: ET.Element) -> dict[str, str]:
+    chosen = next((t for t in translations if t.get("lang") == wanted), default)
     out: dict[str, str] = {}
-    itext = model.find(f"{{{NS_XFORMS}}}itext")
-    if itext is None:
-        return out
-    translations = itext.findall(f"{{{NS_XFORMS}}}translation")
-    chosen = next((t for t in translations if t.get("default") is not None), translations[0] if translations else None)
-    for text in chosen.findall(f"{{{NS_XFORMS}}}text") if chosen is not None else []:
-        plain = next((v for v in text.findall(f"{{{NS_XFORMS}}}value") if not v.get("form")), None)
-        if plain is not None:
-            out[text.get("id")] = "".join(plain.itertext()).strip()
-    return out
+    for translation in dict.fromkeys(t for t in (default, chosen) if t is not None):
+        for text in translation.findall(_x("text")):
+            plain = next((v for v in text.findall(_x("value")) if not v.get("form")), None)
+            if plain is not None:
+                out[text.get("id")] = "".join(plain.itertext()).strip()
+    return chosen.get("lang") or "" if chosen is not None else "", [t.get("lang") or "" for t in translations], out
 
 
 def _label(el: ET.Element, itext: dict[str, str]) -> str:
-    label = el.find(f"{{{NS_XFORMS}}}label")
+    label = el.find(_x("label"))
     if label is None:
         return ""
     ref = label.get("ref") or ""
@@ -351,414 +835,41 @@ def _label(el: ET.Element, itext: dict[str, str]) -> str:
     return "".join(label.itertext()).strip()
 
 
-# ---------------------------------------------------------------------------
-# Running the form (what Formplayer would hold) and checking a payload
-# ---------------------------------------------------------------------------
-
-
-def _tree(el: ET.Element, parent: Node | None, binds: dict[str, Bind]) -> Node:
-    ns, name = _local(el.tag)
-    node = Node(name=name, ns=ns, attrs={_local(k)[1]: v for k, v in el.attrib.items() if not k.startswith("{")})
-    if parent is not None:
-        parent.add(node)
-    for child in el:
-        _tree(child, node, binds)
-    if not len(el):
-        node.text = (el.text or "").strip()
-    node.dtype = binds.get(node.path(), Bind("")).dtype
-    return node
-
-
-def _walk(node: Node):
-    yield node
-    for c in node.children:
-        yield from _walk(c)
-
-
-def _resolve(doc: Node, path: str) -> Node | Attr | None:
-    parts = [p for p in path.split("/") if p]
-    node = doc
-    for i, part in enumerate(parts):
-        if part.startswith("@"):
-            if i != len(parts) - 1 or not isinstance(node, Node):
-                return None
-            return Attr(node, part[1:])
-        node = next((c for c in node.children if c.name == part.split(":")[-1]), None)
-        if node is None:
-            return None
-    return node
-
-
-def _store(target: Node | Attr, value: Any, dtype: str) -> None:
-    text = _serialize(value, dtype)
-    if isinstance(target, Attr):
-        target.node.attrs[target.name] = text
-    else:
-        target.text = text
-
-
-def _serialize(value: Any, dtype: str) -> str:
-    """A computed value as commcore writes it into a node of `dtype`."""
-    value = xpath.unpack(value) if isinstance(value, list) else value
-    if dtype == "xsd:date":
-        d = xpath.to_date(value)
-        if d is None:
-            s = xpath.to_string(value)
-            return "" if s in ("", "NaN") else s
-        return d.isoformat()
-    if dtype == "xsd:dateTime":
-        if isinstance(value, datetime):
-            return xpath.format_datetime(value)
-        return xpath.to_string(value)
-    if dtype in ("xsd:int", "xsd:integer", "xsd:long"):
-        x = xpath.to_number(value)
-        return "" if math.isnan(x) else str(int(x))
-    if dtype in ("xsd:decimal", "xsd:double"):
-        x = xpath.to_number(value)
-        return "" if math.isnan(x) else xpath.to_string(x)
-    if isinstance(value, float) and math.isnan(value):
-        return ""  # commcore stores no value for NaN
-    return xpath.to_string(value)
-
-
-@dataclass
-class Session:
-    """The session a form runs in, chosen by the server: never by the browser."""
-
-    user_id: str
-    username: str
-    device_id: str
-    app_version: str
-    data: dict[str, str]  # session datums: case_id, case_id_new_<type>_0, ...
-    casedb: Node  # document node: <casedb><case .../></casedb>
-    now: datetime
-    tz: timezone = timezone.utc
-    uuid: Any = None
-
-
-def session_instance(session: Session) -> Node:
-    root = Node("session")
-    data = root.add(Node("data"))
-    for k, v in session.data.items():
-        data.add(Node(k, text=v))
-    ctx = root.add(Node("context"))
-    for k, v in (
-        ("deviceid", session.device_id),
-        ("appversion", session.app_version),
-        ("username", session.username),
-        ("userid", session.user_id),
-    ):
-        ctx.add(Node(k, text=v))
-    return xpath.document(root)
-
-
-class Form:
-    """One run of a form: the instance Formplayer would hold for the same answers."""
-
-    def __init__(self, contract: Contract, session: Session):
-        if not contract.eligible:
-            raise ContractError({}, "This form can't be submitted directly: " + "; ".join(contract.unsupported))
-        self.contract = contract
-        self.session = session
-        self.doc = xpath.document(_tree(contract.skeleton, None, contract.binds))
-        self.ctx = Context(
-            main=self.doc,
-            instances={"casedb": session.casedb, "commcaresession": session_instance(session)},
-            now=session.now,
-            tz=session.tz,
-            uuid=session.uuid or (lambda: str(uuidlib.uuid4())),
-        )
-        for ref, value in contract.ready:
-            self._setvalue(ref, value)
-        self.recalculate()
-
-    # -- evaluation ----------------------------------------------------------
-
-    def _eval(self, expr: xpath.Expr, node: Node | Attr | None) -> Any:
-        self.ctx.node = node
-        try:
-            return xpath.evaluate(expr, self.ctx)
-        finally:
-            self.ctx.node = None
-
-    def _setvalue(self, ref: str, value: xpath.Expr) -> None:
-        target = _resolve(self.doc, ref)
-        if target is None:
-            raise ContractError({}, f"The form sets a value on {ref}, which it doesn't have.")
-        dtype = self.contract.binds.get(ref, Bind(ref)).dtype
-        _store(target, self._eval(value, target), dtype)
-
-    def _targets(self):
-        for path, bind in self.contract.binds.items():
-            target = _resolve(self.doc, path)
-            if target is not None:
-                yield path, bind, target
-
-    def recalculate(self) -> None:
-        """Relevance and calculates to a fixpoint (commcore recomputes in dependency order; a
-        fixpoint over the same expressions reaches the same values for an acyclic form)."""
-        for _ in range(MAX_PASSES):
-            before = self._snapshot()
-            self._relevance()
-            for path, bind, target in self._targets():
-                if bind.calculate is not None:
-                    _store(target, self._eval(bind.calculate, target), bind.dtype)
-            if self._snapshot() == before:
-                self._relevance()
-                return
-        raise ContractError({}, "The form's calculations don't settle (a cycle).")
-
-    def _relevance(self) -> None:
-        own: dict[int, bool] = {}
-        for path, bind, target in self._targets():
-            if isinstance(target, Node) and bind.relevant is not None:
-                # Evaluate against the current flags; a node's own flag is set below.
-                own[id(target)] = xpath.to_bool(self._eval(bind.relevant, target))
-
-        def mark(node: Node, inherited: bool):
-            node.relevant = inherited and own.get(id(node), True)
-            for c in node.children:
-                mark(c, node.relevant)
-
-        mark(self.doc, True)
-
-    def _snapshot(self):
-        return tuple((n.text, tuple(sorted(n.attrs.items())), n.relevant) for n in _walk(self.doc))
-
-    # -- answers -------------------------------------------------------------
-
-    def answer(self, answers: dict[str, Any]) -> None:
-        """Apply `answers` (``{question id: value}``) in the form's question order, as a person
-        answering top to bottom would; refuse anything the form wouldn't accept."""
-        errors: dict[str, str] = {}
-        questions = self.contract.questions
-        for qid in answers:
-            if qid not in questions:
-                errors[qid] = "This form has no such question (computed and case values can't be answered)."
-        if errors:
-            raise ContractError(errors)
-        for qid, q in questions.items():
-            if qid not in answers:
-                continue
-            node = _resolve(self.doc, q.path)
-            bind = self.contract.binds.get(q.path, Bind(q.path))
-            value = answers[qid]
-            if not node.relevant:
-                if value not in (None, ""):
-                    errors[qid] = "This question isn't asked for these answers."
-                continue
-            if bind.readonly is not None and xpath.to_bool(self._eval(bind.readonly, node)):
-                errors[qid] = "This question can't be changed."
-                continue
-            try:
-                node.text = _clean(q, value)
-            except ValueError as exc:
-                errors[qid] = str(exc)
-                continue
-            self.recalculate()
-        if errors:
-            raise ContractError(errors)
-
-    def validate(self) -> None:
-        """Required and constraint, on every relevant question, as submit-all checks them."""
-        errors: dict[str, str] = {}
-        for qid, q in self.contract.questions.items():
-            node = _resolve(self.doc, q.path)
-            bind = self.contract.binds.get(q.path, Bind(q.path))
-            if not node.relevant:
-                continue
-            empty = node.text == ""
-            if empty and bind.required is not None and xpath.to_bool(self._eval(bind.required, node)):
-                errors[qid] = "An answer is required."
-            elif not empty and bind.constraint is not None and not xpath.to_bool(self._eval(bind.constraint, node)):
-                errors[qid] = bind.constraint_msg or "This answer isn't allowed."
-        if errors:
-            raise ContractError(errors)
-
-    def finalize(self, meta_location: str | None = None) -> None:
-        """What a submit does last: ``xforms-revalidate`` (timeEnd, drift), then recalculation
-        (``date_modified`` follows ``timeEnd``). ``meta/location`` as Formplayer's labs mode writes it."""
-        for ref, value in self.contract.revalidate:
-            self._setvalue(ref, value)
-        if meta_location:
-            loc = _resolve(self.doc, f"{self._root_path()}/meta/location")
-            if isinstance(loc, Node) and not loc.text:
-                loc.text = meta_location
-        self.recalculate()
-
-    def _root_path(self) -> str:
-        return "/" + self.doc.children[0].name
-
-    # -- output --------------------------------------------------------------
-
-    def xml(self) -> bytes:
-        """The instance as commcore serialises it: non-relevant nodes left out."""
-        root = self.doc.children[0]
-        el = _to_element(root)
-        return b"<?xml version='1.0' ?>" + ET.tostring(el, encoding="utf-8")
-
-    def case_transactions(self) -> list[dict]:
-        """``[{case_id, create?, update, close, index}]`` for every relevant case block, for display and audit."""
-        out = []
-        for n in _walk(self.doc):
-            if n.ns == NS_CASE and n.name == "case" and _relevant_path(n):
-                tx = {"case_id": n.attrs.get("case_id", ""), "update": {}, "close": False, "index": {}}
-                for part in n.children:
-                    if not part.relevant:
-                        continue
-                    if part.name == "create":
-                        tx["create"] = {c.name: c.text for c in part.children if c.relevant}
-                    elif part.name == "update":
-                        tx["update"] = {c.name: c.text for c in part.children if c.relevant}
-                    elif part.name == "close":
-                        tx["close"] = True
-                    elif part.name == "index":
-                        tx["index"] = {c.name: {"case_id": c.text, **c.attrs} for c in part.children if c.relevant}
-                out.append(tx)
-        return out
-
-
-def _relevant_path(n: Node) -> bool:
-    while n is not None:
-        if not n.relevant:
-            return False
-        n = n.parent
-    return True
-
-
-def _to_element(node: Node) -> ET.Element:
-    tag = f"{{{node.ns}}}{node.name}" if node.ns else node.name
-    el = ET.Element(tag, dict(node.attrs))
-    if node.children:
-        for c in node.children:
-            if c.relevant:
-                el.append(_to_element(c))
-    elif node.text:
-        el.text = node.text
-    return el
-
-
-def _clean(q: Question, value: Any) -> str:
-    """One answer, checked against the question's type and choices, as the node's text."""
-    if value is None:
-        return ""
-    if isinstance(value, bool) or isinstance(value, (list, dict)):
-        raise ValueError("This answer isn't the right kind of value.")
-    text = str(value).strip() if not isinstance(value, float) else xpath.to_string(value)
-    if len(text) > MAX_ANSWER:
-        raise ValueError("This answer is too long.")
-    if any(ord(c) < 32 and c not in "\t\n\r" for c in text):
-        raise ValueError("This answer has characters that can't be sent.")
-    if text == "":
-        return ""
-    if q.control == "select1":
-        if text not in {v for v, _ in q.options}:
-            raise ValueError(f"{text!r} isn't one of this question's choices.")
-        return text
-    if q.dtype == "xsd:date":
-        d = xpath.parse_date(text)
-        if d is None or len(text) != 10:
-            raise ValueError("A date is needed (YYYY-MM-DD).")
-        return d.isoformat()
-    if q.dtype in ("xsd:int", "xsd:integer", "xsd:long"):
-        try:
-            n = int(text)
-        except ValueError:
-            raise ValueError("A whole number is needed.") from None
-        if not -(2**31) <= n < 2**31:
-            raise ValueError("This number is too large.")
-        return str(n)
-    if q.dtype in ("xsd:decimal", "xsd:double"):
-        try:
-            x = float(text)
-        except ValueError:
-            raise ValueError("A number is needed.") from None
-        if math.isnan(x) or math.isinf(x):
-            raise ValueError("A number is needed.")
-        return xpath.to_string(x)
-    return text
-
-
-def _case_operations(skeleton: Node, binds: dict[str, Bind]) -> list[dict]:
-    """Each case block the form can write: its path, what it does, its case id's source and when."""
+def case_operations(c: Contract) -> list[dict]:
+    """Each case block the form can write: its path, what it does, its case id's source and when.
+    ``each`` names the repeat it is written once for, entry by entry."""
     out = []
-    for n in _walk(skeleton):
-        if n.ns == NS_CASE and n.name == "case":
-            path = n.path()
-            ops = [c.name for c in n.children if c.name in ("create", "update", "close", "index")]
-            id_bind = binds.get(f"{path}/@case_id")
-            cond = [binds[p].relevant for p in _ancestor_paths(path) if p in binds and binds[p].relevant is not None]
-            out.append(
-                {
-                    "path": path,
-                    "operations": ops,
-                    "case_type": next(
-                        (_bind_text(binds, f"{path}/create/case_type") for c in n.children if c.name == "create"), None
-                    ),
-                    "updates": [c.name for c in (n.child("update").children if n.child("update") else [])],
-                    "index": {
-                        c.name: c.attrs.get("case_type", "")
-                        for c in (n.child("index").children if n.child("index") else [])
-                    },
-                    "case_id_from": "calculated" if id_bind and id_bind.calculate else "set when the form opens",
-                    "conditional": bool(cond),
-                }
-            )
+
+    def walk(el: ET.Element, at: Names):
+        ns, name = _local(el.tag)
+        here = at + (name,)
+        if (ns, name) == (NS_CASE, "case"):
+            parts = {_local(p.tag)[1]: p for p in el}
+            id_bind = c.binds.get(here + ("@case_id",))
+            kind = c.binds.get(here + ("create", "case_type"))
+            if kind and kind.calculate:
+                kind = kind.calculate.value if kind.calculate.kind == "str" else None
+            else:  # written into the form as it is
+                made = next((x for x in parts.get("create", ()) if _local(x.tag)[1] == "case_type"), None)
+                kind = made is not None and (made.text or "").strip() or None
+            repeat = next((r for r in reversed(c.repeats) if here[: len(r.names)] == r.names), None)
+            block = {
+                "path": path_text(here),
+                "operations": [p for p in parts if p in ("create", "update", "close", "index", "attachment")],
+                "case_type": kind,
+                "updates": [_local(p.tag)[1] for p in parts.get("update", ())],
+                "index": {_local(p.tag)[1]: p.get("case_type", "") for p in parts.get("index", ())},
+                "case_id_from": "calculated" if id_bind and id_bind.calculate else "set when the form opens",
+                "conditional": any(
+                    c.binds[here[:i]].relevant is not None for i in range(1, len(here) + 1) if here[:i] in c.binds
+                ),
+            }
+            out.append({**block, "each": repeat.id} if repeat else block)
+        for child in el:
+            walk(child, here)
+
+    walk(c.skeleton, ())
     return out
-
-
-def _ancestor_paths(path: str):
-    parts = path.strip("/").split("/")
-    for i in range(1, len(parts) + 1):
-        yield "/" + "/".join(parts[:i])
-
-
-def _bind_text(binds: dict[str, Bind], path: str) -> str | None:
-    b = binds.get(path)
-    if b and b.calculate is not None and b.calculate.kind == "str":
-        return b.calculate.value
-    return None
-
-
-# ---------------------------------------------------------------------------
-# casedb from a restore
-# ---------------------------------------------------------------------------
-
-
-def casedb(cases: list[dict]) -> Node:
-    """The ``casedb`` instance commcore builds from a restore's cases:
-    ``<case case_id case_type owner_id status><case_name/><date_opened/>...<index>...</index></case>``."""
-    root = Node("casedb")
-    for c in cases:
-        case = root.add(
-            Node(
-                "case",
-                attrs={
-                    "case_id": c["case_id"],
-                    "case_type": c.get("case_type", ""),
-                    "owner_id": c.get("owner_id", ""),
-                    "status": "closed" if c.get("closed") else "open",
-                },
-            )
-        )
-        case.add(Node("case_name", text=c.get("case_name", "")))
-        for k, v in (c.get("properties") or {}).items():
-            if k not in ("case_name",):
-                case.add(Node(k, text=v))
-        if c.get("index"):
-            idx = case.add(Node("index"))
-            for name, ref in c["index"].items():
-                idx.add(
-                    Node(
-                        name,
-                        attrs={
-                            "case_type": ref.get("case_type", ""),
-                            "relationship": ref.get("relationship", "child"),
-                        },
-                        text=ref.get("case_id", ""),
-                    )
-                )
-    return xpath.document(root)
 
 
 # ---------------------------------------------------------------------------
@@ -769,7 +880,7 @@ def casedb(cases: list[dict]) -> Node:
 VOLATILE_META = {"timeStart", "timeEnd", "instanceID", "deviceID", "appVersion"}
 
 
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.\w+)?$")
 
 
 def canonical(xml: bytes | str, *, known_ids: set[str] | frozenset = frozenset()) -> list[tuple]:
@@ -782,8 +893,8 @@ def canonical(xml: bytes | str, *, known_ids: set[str] | frozenset = frozenset()
     names: dict[str, str] = {}
 
     def norm(v: str) -> str:
-        if UUID_RE.match(v or "") and v not in known_ids:
-            names.setdefault(v, f"<new-{len(names) + 1}>")
+        if UUID_RE.match(v or "") and v not in known_ids:  # a stored file's name is one too
+            names.setdefault(v, f"<new-{len(names) + 1}>{v[36:]}")
             return names[v]
         return v
 
