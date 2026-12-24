@@ -57,5 +57,96 @@
    "dw_excl": 1.073
   }
  },
- "changes": {}
+ "changes": {
+  "lv_gov_value": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.0056,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ],
+  "lv_other_value": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.0215,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ],
+  "lv_p_gov": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.05,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ],
+  "lv_p_other": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.05,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ],
+  "lv_p_none": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.9,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ],
+  "lv_gov_part": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-24",
+    "from": null,
+    "to": 0.8,
+    "reason": "Added so that a government share above 0% can be entered. No effect at the default of 0%.",
+    "sources": [
+     {
+      "text": "GiveWell, ORS and zinc cost-effectiveness spreadsheet, leverage and funging inputs",
+      "url": "https://docs.google.com/spreadsheets/d/17UkCIzatQ4swocfDwjV2q7Ru0aUD3T8czeyxZ4QA9oQ/"
+     }
+    ]
+   }
+  ]
+ }
 }
