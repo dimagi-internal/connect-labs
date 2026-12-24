@@ -116,6 +116,22 @@ test('a figure that is not credible is shown, not blanked', async () => {
   expect(textOf(row)).toContain('1.3%');
 });
 
+test('too few cases is said with the measure’s own minimum', async () => {
+  const el = await open({
+    payload: {
+      ...PAYLOAD,
+      cMeasures: [{ ...measure('mortality', '%'), min_denominator: 50 }],
+      byLLO: [
+        {
+          ...PAYLOAD.byLLO[0],
+          ind: { mortality: cell('mortality', null, 31, 'insufficient') },
+        },
+      ],
+    },
+  });
+  expect(el.querySelector('table').textContent).toContain('n<50');
+});
+
 test('a run saved under the old ids keeps only what still means the same, and says so', async () => {
   const el = await open({
     payload: {

@@ -40,7 +40,7 @@ HOLDS = {"ann": {O1.id, O2.id}, "ben": {O1.id, O2.id}, "cat": {O2.id}}
 MOTHERS = ["Zainab Okafor", "Halima Bello", "Ngozi Eze", "Amaka Uche"]
 #: Every phone number ``_form`` writes. Looked for whole: a prefix like "0803" also turns up
 #: by chance in the ids, hashes and timestamps around the values.
-PHONES = [f"0803{n:07d}" for n in range(24)]
+PHONES = [f"0803{n:07d}" for n in range(40)]
 
 
 @pytest.fixture

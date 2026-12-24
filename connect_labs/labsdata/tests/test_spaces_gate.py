@@ -80,12 +80,12 @@ DATA_JS = LABS / "static" / "labsdata" / "data.js"
 TOOLS = LABS / "mcp" / "tools" / "labsdata.py"
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _tree(path: pathlib.Path) -> ast.Module:
     return ast.parse(path.read_text(), filename=str(path))
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _source() -> dict[pathlib.Path, str]:
     return {p: p.read_text() for p in sorted(LABS.rglob("*.py")) if "tests" not in p.relative_to(LABS).parts}
 
