@@ -634,6 +634,15 @@ def _validate_snapshot_inputs(value) -> None:
             outcome_months_spec(value)
         except ValueError as exc:
             raise MCPToolError("INVALID_SCHEMA", f"snapshot_inputs.{exc}") from exc
+    if value.get("visit_locations") is not None:
+        from connect_labs.semantic.visit_locations import problems
+
+        found = problems(value["visit_locations"])
+        alias = value["visit_locations"].get("pipeline") if not found else None
+        if alias and pipelines is not None and alias not in pipelines:
+            found = [f"visit_locations.pipeline: {alias!r} is not in snapshot_inputs.pipelines, so it has no rows"]
+        if found:
+            raise MCPToolError("INVALID_SCHEMA", "snapshot_inputs." + "; ".join(found))
 
 
 @register(

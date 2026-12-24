@@ -84,6 +84,17 @@ class TestASliceCarriesOnlyItsOwnOpportunity:
         for leak in (str(OTHER), "Other LLO", "Rival Programme Site", "zed", "c-other-1", "c-other-2", "0.09", "0.4,"):
             assert leak not in text, f"{leak!r} reached another opportunity's report"
 
+    def test_workers_location_figures_stay_with_the_programme(self):
+        """They pool every opportunity of an organisation, so a slice has no key at all --
+        and a run that never had them hands down exactly what it did before."""
+        plain = payload()
+        located = {
+            **plain,
+            "visitLocations": {"groups": [{"opps": [MINE, OTHER], "cumulative": [{"username": "zed"}]}]},
+        }
+        assert "visitLocations" not in hd.slice_for_opportunity(located, MINE)
+        assert set(hd.slice_for_opportunity(located, MINE)) == set(hd.slice_for_opportunity(plain, MINE))
+
     def test_its_own_figures_become_the_page_scope(self):
         out = hd.slice_for_opportunity(payload(), MINE)
         assert out["programInd"] == payload()["byOpp"][1]["ind"]

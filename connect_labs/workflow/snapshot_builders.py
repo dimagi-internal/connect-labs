@@ -345,6 +345,14 @@ def semantic_snapshot(
 
         dq_rows = ((pipelines or {}).get(dq_spec.get("pipeline")) or {}).get("rows") or []
         payload["dqFlags"] = dq_flags.compute(dq_rows, as_of=as_of_date, llo_map=llo_map, spec=dq_spec)
+    loc_spec = spec.get("visit_locations")
+    if loc_spec and as_of_date:
+        # Where visits were recorded (semantic/visit_locations.py): per-worker figures
+        # resting on a median position per entity, which no registry measure can express.
+        from connect_labs.semantic import visit_locations
+
+        loc_rows = ((pipelines or {}).get(loc_spec.get("pipeline")) or {}).get("rows") or []
+        payload["visitLocations"] = visit_locations.compute(loc_rows, as_of=as_of_date, spec=loc_spec)
     if not embed and context.get("memo") is not None:
         # The cases this run was graded from, for the caller that hands it down to
         # the opportunity reports while they are in memory (history_rebuild, which
@@ -987,6 +995,9 @@ BUILDER_SPEC_KEYS = {
         # {pipeline: <visit-level alias>, ...overrides}: worker data-quality flags
         # (semantic/dq_flags.py), stored as snapshot.dqFlags
         "dq_flags",
+        # {pipeline: <visit-level alias>, groups: [...], ...}: where visits were recorded
+        # (semantic/visit_locations.py), stored as snapshot.visitLocations
+        "visit_locations",
         # [indicator ids]: which indicators byWorker carries (semantic/snapshot.py)
         "worker_indicators",
         # {<entity.month_anchors name>: [indicator ids]}: per-month trends grouped by

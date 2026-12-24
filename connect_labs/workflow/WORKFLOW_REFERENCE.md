@@ -2361,6 +2361,7 @@ GET /labs/workflow/api/<workflow_id>/semantic/?scopes=opportunity,flw[&series=<f
 - `registry_id=` evaluates a candidate registry without binding it.
 - The definitions popup reads `/labs/workflow/api/<workflow_id>/indicator-definitions/` (`?format=json|md|sql`).
 - Saved runs: `snapshot_inputs: {builder: semantic_snapshot, series, scopes, case_index: {pipeline, fields, date_fields}, credibility, …}` (see §9 and `kmc_programme_metrics.py`).
+- Two per-worker blocks a registry measure cannot express are computed by the same builder from a visit-level pipeline, each opt-in on the spec: `dq_flags` (`semantic/dq_flags.py`, stored as `snapshot.dqFlags`) and `visit_locations` (`semantic/visit_locations.py`, stored as `snapshot.visitLocations`: how often a visit was recorded away from the baby's usual place and beside another household, the busiest 100 m spot, quick switches between households). List the block's pipeline in `snapshot_inputs.pipelines` too, or it has no rows. Neither is handed down to opportunity reports.
 
 ### Don'ts
 

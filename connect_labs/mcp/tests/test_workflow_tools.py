@@ -1871,6 +1871,33 @@ class TestSnapshotInputsAcceptsABuilderSpec:
             self._validate({"builder": "semantic_snapshot", "outcome_months": {"d60": "pct_deceased_d60"}})
         assert "outcome_months" in str(exc.value)
 
+    def _visit_locations(self, **over):
+        return {
+            "builder": "semantic_snapshot",
+            "pipelines": ["visits", "location_visits"],
+            "visit_locations": {
+                "pipeline": "location_visits",
+                "registration_xmlns": "x/reg",
+                "visit_xmlns": ["x/visit"],
+                "groups": [{"name": "A", "opportunities": [1], "tz_hours": 3}],
+                **over,
+            },
+        }
+
+    def test_visit_locations_can_be_switched_on(self):
+        assert self._validate(self._visit_locations()) is None
+
+    @pytest.mark.parametrize(
+        "over, says",
+        [({"groups": []}, "groups"), ({"pipeline": "nope"}, "is not in snapshot_inputs.pipelines")],
+    )
+    def test_a_visit_locations_that_could_not_run_is_refused(self, over, says):
+        from connect_labs.mcp.tool_registry import MCPToolError
+
+        with pytest.raises(MCPToolError) as exc:
+            self._validate(self._visit_locations(**over))
+        assert says in str(exc.value)
+
     def test_an_unregistered_builder_is_refused_by_name(self):
         from connect_labs.mcp.tool_registry import MCPToolError
 

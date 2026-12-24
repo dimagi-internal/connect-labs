@@ -250,6 +250,8 @@ _REPLACED = frozenset(
         "byFLW",
         "byWorker",
         "dqFlags",
+        # Per worker, pooled over every opportunity of their organisation. Not handed down.
+        "visitLocations",
         "monthly",
         "monthlyByScope",
         # Programme and LLO outcome-month trends: other opportunities are in every
