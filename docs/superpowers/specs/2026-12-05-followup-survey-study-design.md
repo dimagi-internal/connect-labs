@@ -88,8 +88,12 @@ Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`,
   **Who goes** (2026-12-24): the back-checkers are the survey organisation's own people, and never the
   enumerator who did the interview. Labs draws; the organisation has no say in which. It gets the draw
   as a list naming, beside each back check, the one person it must not send and the last day
-  (`organisation.csv`), and assigns in Connect. So that word cannot reach an enumerator still working
-  through a batch, a batch is drawn only once its interviewing is over, with five field days to do it.
+  (`organisation.csv`), and assigns in Connect. **When and how many** (from the
+  J-PAL and IPA back-check guidance): a draw every three days or sooner from the interviews already
+  finished, three field days to do it, so a re-visit follows its interview within about a week; 20% of
+  completed interviews by default (`share` changes it), and every enumerator checked at least once in
+  any seven days. The organisation is asked to name one or two people who only do back checks; Labs
+  warns, and does not refuse, when somebody who also interviews is used.
   Labs suggests who could go, refuses a suggestion that needs the original enumerator, can read the
   organisation's assignment from Connect and take back a wrong one (`check_backcheck_assignment`), and
   does not count a back check the original enumerator made anyway: the next draw replaces it.
@@ -98,4 +102,4 @@ Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`,
   slug) to the key; labs-recorded (simulated) visits otherwise. Shows the rolling-quarter groups,
   a monthly LQAS flag per list group (rule from the binomial for that month's n, 80% vs 50%;
   "too few" when either risk is above 15%), and back-check agreement by enumerator on the stable
-  questions (flag above 15% disagreement).
+  questions (flag above 10% disagreement, shown with the number of answers it rests on and a next step).

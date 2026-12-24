@@ -10,7 +10,7 @@ enumerator workload", 9 Dec 2026):
   Clearinghouse's cautious boundary is 6.3 points at 10% overall attrition);
 * interview length and speeding, GPS distance from the household, time of day, interviews per day,
   "don't know" answers: per enumerator, flagged against peers with IPA's 1.5 x IQR rule;
-* back-check disagreement per enumerator (over 10% is J-PAL's red flag; the study flags over 15%);
+* back-check disagreement per enumerator (over 10% is J-PAL's and IPA's red flag);
 * the walk: each enumerator-day's planned route and the route the GPS points actually trace,
   flagged against the work plan's thresholds (``workplan.THRESHOLDS``).
 
@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
-from connect_labs.microplans.followup import survey, workplan
+from connect_labs.microplans.followup import recurring, survey, workplan
 
 #: GPS more than this many metres from the household counts as "away". The rooftop monitoring
 #: library uses 15 m (``gps_within_15m``); no published survey threshold exists (research note §a).
@@ -38,7 +38,7 @@ SHORT_FLOOR_MIN = 10.0
 #: Differential non-response worth a look, in points (WWC cautious boundary at 10% attrition).
 DIFFERENTIAL_POINTS = 6.3
 #: Back checks that disagree on more than this share flag the enumerator (J-PAL: over 10% is a red flag).
-BACKCHECK_RED_FLAG = 0.10
+BACKCHECK_RED_FLAG = recurring.BACKCHECK_FLAG_DISAGREEMENT
 
 NON_RESPONSE = ("not_home", "refused", "not_found")
 
@@ -439,7 +439,8 @@ def fieldwork(
         if e["gps_away_share"] and e["gps_away_share"] > 0.2:
             e["flags"].append(f"over a fifth of points more than {int(GPS_AWAY_M)} m from the household")
         if e["backcheck_disagreement"] is not None and e["backcheck_disagreement"] > BACKCHECK_RED_FLAG:
-            e["flags"].append("back checks disagree on over 10%")
+            few = e["backcheck_n"] < recurring.BACKCHECK_FEW_ANSWERS
+            e["flags"].append("back checks disagree on over 10%" + (" (few answers so far)" if few else ""))
 
     # --- the map: every issued household, coloured by where it stands -----------------------------
     checked = {r["household_id"] for r in backcheck_rows}
@@ -517,6 +518,7 @@ def fieldwork(
         "backchecks": {
             "drawn": len(backcheck_rows),
             "revisited": len(revisited),
+            "reached": backcheck_agreement.get("revisited") or 0,
             "completed_interviews": sum(1 for v in visits if _outcome(v) == "completed"),
             "share_drawn": _share(len(backcheck_rows), sum(1 for v in visits if _outcome(v) == "completed")),
         },
