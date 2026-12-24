@@ -1,7 +1,7 @@
 # Custom screens over a CommCare project
 
 A custom screen is a page with its own design that reads a worker's cases and saves real CommCare forms.
-Labs runs these today. The parts are built so that CommCare HQ's own version can reuse them.
+Labs can run these. The parts are built so that CommCare HQ's own version can reuse them.
 
 ## Architecture
 
