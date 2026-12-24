@@ -10,21 +10,24 @@ import pytest
 
 from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError, CCHQHeadlessError, CommCareDataAccess
 
-PAGE_2 = "https://www.commcarehq.org/a/dom/api/form/v1/?offset=1"
+LAST_PAGE = 3
 
 
 def _hq(valid):
-    """HQ with two pages of forms, refusing any token but the one in `valid` for that page."""
+    """HQ with three pages of forms, refusing any token but the one in `valid` for that page."""
     asked = []
 
     def get(url, params=None, headers=None, timeout=None, **kwargs):
-        page = 2 if url == PAGE_2 else 1
+        page = int(url.partition("offset=")[2] or 1)
         token = headers["Authorization"].removeprefix("Bearer ")
         asked.append((page, token))
         request = httpx.Request("GET", url)
         if token != valid[page]:
             return httpx.Response(401, request=request)
-        body = {"meta": {"next": PAGE_2 if page == 1 else None}, "objects": [{"id": f"form-{page}"}]}
+        body = {
+            "meta": {"next": f"?offset={page + 1}" if page < LAST_PAGE else None},
+            "objects": [{"id": f"form-{page}"}],
+        }
         return httpx.Response(200, json=body, request=request)
 
     return get, asked
@@ -35,13 +38,13 @@ def _walk(client, get):
         return [f["id"] for f in client.iter_forms(xmlns="x", raise_on_http_error=True)]
 
 
-def test_a_token_that_expires_mid_walk_is_replaced_and_no_form_is_lost():
-    tokens = iter(["old", "new"])
+def test_tokens_that_expire_mid_walk_are_replaced_and_no_form_is_lost():
+    tokens = iter(["old", "new", "newer"])
     client = CommCareDataAccess(None, "dom", cchq_access_token=lambda: next(tokens))
-    get, asked = _hq({1: "old", 2: "new"})
+    get, asked = _hq({1: "old", 2: "new", 3: "newer"})
 
-    assert _walk(client, get) == ["form-1", "form-2"]
-    assert asked == [(1, "old"), (2, "old"), (2, "new")]
+    assert _walk(client, get) == ["form-1", "form-2", "form-3"]
+    assert asked == [(1, "old"), (2, "old"), (2, "new"), (3, "new"), (3, "newer")]
 
 
 def test_a_provider_with_nothing_newer_is_an_auth_error():

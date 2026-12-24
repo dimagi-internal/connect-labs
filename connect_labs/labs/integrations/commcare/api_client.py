@@ -1018,6 +1018,7 @@ class CommCareDataAccess:
                     )
 
                 response.raise_for_status()
+                retried_after_refresh = False  # one retry a page: a long walk outlives several tokens
                 data = response.json()
                 # Capture next_url before yielding so we can drop the parsed
                 # response. Without this the parsed JSON of the previous page
