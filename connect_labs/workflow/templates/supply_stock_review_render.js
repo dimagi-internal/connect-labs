@@ -589,6 +589,8 @@ function WorkflowUI({
     var started = bag > 0;
     var got = [];
     var empty = 0;
+    var own = rowByKey[w.opportunity_id + ':' + w.supply_point_id];
+    var back = own && own.raw.handed_back_on;
     var series = axis.map(function (iso) {
       var d = on[iso];
       var received = d ? Number(d.received) || 0 : 0;
@@ -597,8 +599,16 @@ function WorkflowUI({
         started = true;
       }
       if (d) bag = Number(d.held);
-      if (started && bag <= 0) empty += 1;
-      return { on: iso, held: bag, received: received, started: started };
+      // Holding nothing after handing the stock back is not a day without stock.
+      var none = started && bag <= 0 && !(back && iso >= back);
+      if (none) empty += 1;
+      return {
+        on: iso,
+        held: bag,
+        received: received,
+        started: started,
+        none: none,
+      };
     });
     return {
       key: w.opportunity_id + ':' + w.supply_point_id,
@@ -630,7 +640,7 @@ function WorkflowUI({
           sum.held += w.series[i].held;
           sum.received += w.series[i].received;
           if (w.series[i].received > 0) sum.workers += 1;
-          if (w.series[i].started && w.series[i].held <= 0) sum.empty += 1;
+          if (w.series[i].none) sum.empty += 1;
           return sum;
         },
         { on: iso, held: 0, received: 0, workers: 0, empty: 0 },
@@ -911,7 +921,7 @@ function WorkflowUI({
           strokeLinejoin="round"
         />
         {w.series.map(function (d, i) {
-          if (!d.started || d.held > 0) return null;
+          if (!d.none) return null;
           return (
             <rect
               key={d.on}
