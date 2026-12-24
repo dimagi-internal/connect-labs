@@ -618,7 +618,10 @@ function WorkflowUI({ definition, instance, scope, view }) {
   }
 
   function spark(check) {
-    var arr = daily.map(check.get);
+    // Days still to come have no value: the line ends at the last day of data.
+    var arr = daily.map(function (d) {
+      return fw.as_of && d.date > fw.as_of ? null : check.get(d);
+    });
     var mx = 0;
     arr.forEach(function (v) {
       if (v !== null && v !== undefined && v > mx) mx = v;
@@ -867,7 +870,10 @@ function WorkflowUI({ definition, instance, scope, view }) {
             (cur.cumulative_completed || 0) +
             ' of ' +
             (cur.cumulative_planned || 0) +
-            ' planned to date. Not home ' +
+            ' planned to date. ' +
+            (period === 'day'
+              ? 'On this day: not home '
+              : 'In this week: not home ') +
             (cur.not_home || 0) +
             ', refused ' +
             (cur.refused || 0) +
