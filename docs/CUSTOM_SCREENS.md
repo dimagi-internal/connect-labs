@@ -115,7 +115,9 @@ HQ gives web users a restore like a mobile worker's, but it is often nearly empt
 - **Lookup tables:** the ones open to everyone, not rows given to particular workers.
 - **Also:** their user data, locations and reports.
 
-So a screen for one person's own work suits restore. A screen over a whole team's cases needs search.
+A screen gives a person exactly what the CommCare app gives them: their restore, and the searches the app's own design
+has. Someone who should see a team's cases gets them the CommCare way, through locations and case sharing, not through a
+wider read in labs.
 
 ## Running the example
 
