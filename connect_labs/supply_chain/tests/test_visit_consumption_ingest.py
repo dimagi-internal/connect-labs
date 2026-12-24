@@ -329,6 +329,6 @@ def test_reading_again_is_refused_where_nothing_would_post_the_stock_back(da, ru
 
 def test_a_real_programmes_visits_are_never_read_again(rule):
     real = SupplyDataAccess(program_id=263, opportunity_id=2230, caller=SYSTEM)
-    with patch(FETCH) as fetch, pytest.raises(ValueError, match="synthetic"):
+    with patch(FETCH) as fetch, pytest.raises(ValueError, match="only labs-only programs"):
         call_operation("visit_consumption_reread", real, {"opportunity_id": 2230, "item_ids": [rule.item_id]})
     fetch.assert_not_called()

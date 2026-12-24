@@ -237,7 +237,17 @@ def test_stock_by_llo_links_to_hand_outs(client_in_programme, da, bag):
 
 
 def test_stock_a_worker_hands_back_is_returned_and_no_longer_theirs(client_in_programme, da, bag):
-    item = op(da, "item_upsert", data={"name": "Capsules, jar", "commodity_slug": "caps"})
+    item = op(
+        da,
+        "item_upsert",
+        data={
+            "sku": "caps-jar",
+            "name": "Capsules, jar",
+            "commodity_slug": "caps",
+            "base_unit": "capsule",
+            "pack_unit": "jar",
+        },
+    )
     given = {"item_id": item["id"], "commodity_slug": "caps", "quantity_unit": "capsule", "source": "we_recorded"}
     store, worker = bag["store"]["id"], bag["worker"]["id"]
     op(
