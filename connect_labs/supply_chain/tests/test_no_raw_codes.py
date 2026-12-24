@@ -103,8 +103,6 @@ def da():
 
 @pytest.fixture
 def client_in_programme(client, django_user_model, monkeypatch):
-    # The routes load every page of the app, so none is missed when this test runs first.
-    from connect_labs.supply_chain import urls  # noqa: F401
     from connect_labs.supply_chain.api_views import _access as real_access
 
     account = django_user_model.objects.create_user(username="codes", password="x", email="codes@dimagi.com")

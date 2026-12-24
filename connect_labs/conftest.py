@@ -15,6 +15,19 @@ from connect_labs.users.tests.factories import UserFactory
 django_db_setup = pytest.fixture(scope="session")(django_db_setup_with_template)
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _every_page_is_imported():
+    """Load every view module before the first test runs.
+
+    The routes import the views, and they load on the first request. When that request is
+    inside a test that has replaced a function (`get_org_data`, the supply app's `_access`),
+    a view module written `from x import f` keeps the replacement for the rest of the run,
+    and tests that never asked for it fail, or pass, by their order."""
+    from django.urls import get_resolver
+
+    get_resolver().url_patterns
+
+
 @pytest.fixture(autouse=True)
 def media_storage(settings, tmpdir):
     settings.MEDIA_ROOT = tmpdir.strpath

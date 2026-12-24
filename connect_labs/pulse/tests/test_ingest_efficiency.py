@@ -20,6 +20,8 @@ not reproducible in CI and a query count is.
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -73,7 +75,7 @@ class _Client:
 
 @pytest.fixture
 def patched(monkeypatch):
-    client = _Client(PAYLOAD)
+    client = _Client(copy.deepcopy(PAYLOAD))  # some tests change it
 
     def fake_fetch_json(_client, path):
         client.calls += 1
