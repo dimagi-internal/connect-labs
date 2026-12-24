@@ -19,7 +19,7 @@ trust ([limits](#what-it-does-not-do-or-protect-against)).
 **To see custom screens working, open [Sprouts](https://labs.connect.dimagi.com/commcare-hq/a/sprouts-demo/workspace/sprouts/)**, a
 newborn-screening demo with made-up data. It is the proof of concept of the same idea built inside a copy of CommCare HQ, on the Labs CommCare server.
 [Its documentation](https://labs.connect.dimagi.com/commcare-hq/workspace-docs/) has the overview, the architecture and
-[how to try it](https://labs.connect.dimagi.com/commcare-hq/workspace-docs/index.html#try-it), including how to get a login. The server sleeps
+[how to try it](https://labs.connect.dimagi.com/commcare-hq/workspace-docs/#try-it), including how to get a login. The server sleeps
 when nobody uses it, so the first page can take about three minutes. The page you are reading is about the version that runs
 outside HQ, on Connect Labs.
 
