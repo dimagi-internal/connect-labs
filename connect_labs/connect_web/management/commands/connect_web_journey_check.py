@@ -1,7 +1,7 @@
 """Drive the Connect Web worker journey on the server and fail unless every step passes.
 
-    manage.py connect_web_journey_check                       # "ACE Test 4", nothing submitted
-    manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or id> --json
+    manage.py connect_web_journey_check                       # "ACE Test 9", nothing submitted
+    manage.py connect_web_journey_check --worker "ACE Test 9" --opportunity <uuid or id> --json
 
 Signs the pool worker in, lists its opportunities, reads one's progress, opens the learn and (once
 claimed) the deliver app in Formplayer, walks to a form and answers a question -- through the same
