@@ -129,7 +129,7 @@ def dataset(
     ones the results stand on; ``first_visits`` the interviews as first made, which back checks re-asked;
     ``doubtful`` the households whose interview should have been redone and was not."""
     from connect_labs.microplans.followup import fieldwork_monitor as fm
-    from connect_labs.microplans.followup.recurring import STABLE_QUESTIONS, latest_visits
+    from connect_labs.microplans.followup.recurring import STABLE_QUESTIONS, checked_visit, latest_visits
 
     issued = [r for r in key_rows if (int(r.get("quarter") or 0), int(r.get("batch") or 0)) in issued_keys]
     attempts = defaultdict(int)
@@ -166,8 +166,11 @@ def dataset(
         offset = fm._offset_m(v, r) if v else None
         bcr = bc_by_hh.get(r["id"])
         bcv = bc_latest.get(bcr["id"]) if bcr else None
+        checked = checked_visit(bcr, first, latest) if bcr else None
+        if (v or {}).get("redone") and checked is not v:
+            bcv = None  # it re-asked the interview this one replaces
         agrees = ""
-        was = (first.get(r["id"]) or {}).get("answers") or {}
+        was = (checked or {}).get("answers") or {}
         if bcv and (bcv.get("answers") or {}).get("reached") == survey.YES and was.get("reached") == survey.YES:
             compared = [
                 q

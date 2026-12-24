@@ -1114,9 +1114,9 @@ def microplans_followup_action(
         "note": note,
         "missed_share": missed_share,
     }
-    # A draw samples the interviews completed SO FAR, not the kept copy of the visits
+    # A draw and the steps about one person go by the visits made SO FAR, not the kept copy of them
     # (a forced read is at most five minutes old).
-    loader = _visits_loader(user, program_id, refresh=action == "draw_backchecks")
+    loader = _visits_loader(user, program_id, refresh=action in actions.READS_NOW)
     when = _simulated_at(program_id, at)
     connect = actions.ConnectAccess(token=lambda: require_connect_token(user))
     try:

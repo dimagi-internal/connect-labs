@@ -76,6 +76,9 @@ LABELS = {
 #: The steps about one person: what the study does when the monitor or the back checks doubt their work.
 TEAM_ACTIONS = ("watch_enumerator", "take_off_enumerator", "redo_interviews")
 
+#: Steps that go by the visits as they are now, never a kept copy of them.
+READS_NOW = ("draw_backchecks", *TEAM_ACTIONS)
+
 ASSIGNEES_HINT = "pass access_ids (ACE: connect_list_microplanning_assignees) or assign in Connect"
 
 
@@ -660,25 +663,67 @@ def _team_rows(dealt: list[dict]) -> list[dict]:
     return rows
 
 
-def _made_team_step(block, action, args, visits, at) -> dict:
-    """What a step about one person would change (``team.py``)."""
+#: Work-area states in Connect where nobody has been yet.
+TO_VISIT = ("", "NOT_STARTED", "UNASSIGNED", "NOT_VISITED")
+
+
+def _visited_in_connect(plan, block, *, at, connect) -> set[str]:
+    """This study's work areas Connect already counts as visited. Read at the moment of the step: the
+    visits Labs holds can be minutes old, and a household somebody has just finished must stay theirs."""
+    opp, token, reason = _gate(block, "survey", at=at, connect=connect)
+    if reason:
+        return set()
+    try:
+        areas = cwa.list_work_areas(token, opp)
+    except cwa.ConnectWorkAreaError as e:
+        raise ActionError(f"Cannot see what is visited in Connect, so nothing is moved: {e}") from e
+    ours = _expected_points(plan, block, "survey")
+    return {
+        str(w.get("slug"))
+        for w in areas
+        if str(w.get("slug")) in ours and str(w.get("status") or "").upper() not in TO_VISIT
+    }
+
+
+def _made_team_step(plan, block, action, args, visits, *, at, connect) -> dict:
+    """What a step about one person would change (``team.py``). ``again``: the step is taken already, and
+    this sends to Connect what it did not get the first time."""
     moment = at or datetime.now(timezone.utc)
     people = _names(args.get("enumerators"))
+    in_connect = set()
     try:
+        name = team.known(block, args.get("enumerator"), visits["survey"])
         if action == "watch_enumerator":
-            name = team._known(block, args.get("enumerator"))
             if name in team.off(block):
                 raise ActionError(f"{name} is off the study: there is no more work of theirs to check.")
             return {"enumerator": name, "assignments": []}
+        in_connect = _visited_in_connect(plan, block, at=at, connect=connect)
         if action == "take_off_enumerator":
-            return team.plan_handover(block, visits["survey"], args.get("enumerator"), people, moment)
-        return team.plan_redo(block, visits["survey"], visits["backcheck"], args.get("enumerator"), people, moment)
+            return team.plan_handover(block, visits["survey"], name, people, moment, in_connect)
+        return team.plan_redo(block, visits["survey"], visits["backcheck"], name, people, moment)
     except team.TeamError as e:
+        _opp, _token, reason = _gate(block, "survey", at=at, connect=connect)
+        if not reason:
+            dealt = team.to_send_again(block, action, args.get("enumerator"), visits["survey"], in_connect)
+            if dealt:
+                return {
+                    "again": True,
+                    "enumerator": name,
+                    "people": sorted({a["enumerator"] for a in dealt}),
+                    "assignments": dealt,
+                    "last_day": max(a["date"] for a in dealt),
+                }
         raise ActionError(str(e)) from e
 
 
-def _preview_team(block, action, args, visits, *, at) -> dict:
-    made = _made_team_step(block, action, args, visits, at)
+def _by_hand(block) -> bool:
+    """Whether some unlocked batch has no work plan here, because the organisation assigns it in Connect."""
+    planned = service.assignments(block)
+    return any(str(int(b["number"])) not in planned for b in service.issued_batches(block))
+
+
+def _preview_team(plan, block, action, args, visits, *, at, connect) -> dict:
+    made = _made_team_step(plan, block, action, args, visits, at=at, connect=connect)
     name, dealt = made["enumerator"], made["assignments"]
     out = {"enumerator": name, "note": str(args.get("note") or "").strip()[:500]}
     if action == "watch_enumerator":
@@ -696,20 +741,29 @@ def _preview_team(block, action, args, visits, *, at) -> dict:
         }
     )
     until = f", the last on {made['last_day']:%-d %B}" if made["last_day"] else ""
-    if action == "take_off_enumerator":
+    if made.get("again"):
+        out["summary"] = (
+            f"This was done before. Send {len(dealt)} households that still need a visit to Connect again "
+            f"({_shares(dealt)}){until}."
+        )
+    elif action == "take_off_enumerator":
         out["moved"] = made["moved"]
         out["summary"] = f"Take {name} off the study. " + (
             f"The {made['moved']} households planned for them that nobody has visited go to other people "
             f"({_shares(dealt)}){until}. "
             f"{len(made['unlocked'])} of them are on {name}'s phone now and move to the new person's."
             if made["moved"]
-            else "They have no household left to visit."
+            else "They have no household left to visit in the work plan."
         )
+        if _by_hand(block):
+            out[
+                "summary"
+            ] += " Households the organisation assigned in Connect itself are not in the plan: move those there."
     else:
         kept = made["confirmed"]
-        out["to_redo"] = len(made["rows"])
+        out["to_redo"] = len(made["new"])
         out["summary"] = (
-            f"Redo {len(made['rows'])} of {name}'s {made['interviews']} interviews ({_shares(dealt)}){until}. "
+            f"Redo {len(made['new'])} of {name}'s {made['interviews']} interviews ({_shares(dealt)}){until}. "
             + (
                 f"{kept} stand{'s' if kept == 1 else ''}, because a back check confirmed "
                 f"{'it' if kept == 1 else 'them'}. "
@@ -723,16 +777,18 @@ def _preview_team(block, action, args, visits, *, at) -> dict:
 
 
 def _run_team(da, plan, block, action, args, shown, supplied, visits, *, at, connect):
-    made = _made_team_step(block, action, args, visits, at)
+    made = _made_team_step(plan, block, action, args, visits, at=at, connect=connect)
     step = {"action": action, "enumerator": made["enumerator"], "note": shown["note"], "summary": shown["summary"]}
     if action == "watch_enumerator":
         step["status"] = team.WATCHED
     elif action == "take_off_enumerator":
         step["status"] = team.OFF
-        step["moved"] = made["moved"]
-    else:
-        step["to_redo"] = len(made["rows"])
-    service.save_team_step(da, plan, step, made, at=at, access_ids=supplied)
+        step["moved"] = made.get("moved")
+    elif not made.get("again"):
+        step["to_redo"] = len(made["new"])
+    step["households"] = [a["household_id"] for a in made["assignments"]]
+    if not made.get("again"):
+        service.save_team_step(da, plan, step, made, at=at, access_ids=supplied)
     shown["done"] = True
     if action == "watch_enumerator":
         return
@@ -740,15 +796,13 @@ def _run_team(da, plan, block, action, args, shown, supplied, visits, *, at, con
     plan = da.get_plan(int(plan.id))
     block = service.recurring_block(plan)
     dealt = made["assignments"]
-    if action == "take_off_enumerator":
+    if "unlocked" in made:
         # A batch still locked is on nobody's phone: its new people get it when it is unlocked.
-        now = set(made["unlocked"])
-        rows = [r for r in block.get("key") or [] if r["id"] in now]
-        dealt = [a for a in dealt if a["household_id"] in now]
-    else:
-        rows = made["rows"]
+        dealt = [a for a in dealt if a["household_id"] in set(made["unlocked"])]
     if not dealt:
         return
+    ids = {a["household_id"] for a in dealt}
+    rows = [r for r in [*(block.get("key") or []), *team.redo_rows(block)] if r["id"] in ids]
     shown["connect_upload"] = _upload(plan, block, "survey", rows, at=at, connect=connect)
     result = _assign_in_connect(
         block,
@@ -760,7 +814,12 @@ def _run_team(da, plan, block, action, args, shown, supplied, visits, *, at, con
         expected=_expected_points(plan, block, "survey"),
     )
     shown["connect_assignment"] = result
+    if any(shown["connect_upload"].get(k) for k in ("sent", "error", "days_moved", "days_error")):
+        _after_upload(shown)
     _after_assignment(shown)
+    failed = shown["connect_upload"].get("error") or shown["connect_upload"].get("days_error")
+    if _opportunity(block, "survey") and at is None and (failed or not result["assigned_in_connect"]):
+        shown["summary"] += " It is saved here. Run the same step again to send it to Connect."
 
 
 # --- the actions --------------------------------------------------------------------------------------
@@ -905,7 +964,8 @@ def preview(
                         + (f" {len(wrong)} done by the original enumerator are drawn again." if wrong else "")
                         + (f" More of the work of {_listed(watched)}, who is being watched." if watched else "")
                         + (
-                            f" And {round(missed * 100)}% of the visits that found nobody, to hear whether anybody came."
+                            f" And {round(missed * 100)}% of the visits that found nobody, to hear whether anybody "
+                            "came."
                             if missed
                             else ""
                         )
@@ -982,7 +1042,7 @@ def preview(
             if (block.get("recurring") or {}).get("closed_at"):
                 raise ActionError("Fieldwork is closed.")
             visits = service.require_read(service.study_visits(plan, visits_loader))
-            out.update(_preview_team(block, action, args, visits, at=at))
+            out.update(_preview_team(plan, block, action, args, visits, at=at, connect=connect))
         elif action == "close_fieldwork":
             if (block.get("recurring") or {}).get("closed_at"):
                 raise ActionError("Fieldwork is already closed.")

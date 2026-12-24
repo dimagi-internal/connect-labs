@@ -247,7 +247,7 @@ def survey_visits(
                         continue
                     if _rng(seed, hid, "never").random() >= completion:
                         continue
-                    slips = attempt == 1 and w[0] == day and _rng(seed, hid, "slip").random() < RATES["slips_a_day"]
+                    slips = attempt == 1 and w[2][0] == day and _rng(seed, hid, "slip").random() < RATES["slips_a_day"]
                     if slips or len(todays) >= DAY_MAX:
                         waiting.append((day + timedelta(days=1) if slips else w[0], attempt, w[2], hid))
                     else:
@@ -373,6 +373,8 @@ def backcheck_visits(
         name = interview.get("enumerator") or row.get("enumerator") or ""
         when = _as_date(interview["visited_at"]) if interview else day
         cut = calendar.cuts_corners(name, when, first_day.get(name, when))
+        if row.get("enumerator") and not rec.same_person(row["enumerator"], name):
+            cut = False  # it re-asks a redone interview, not this one
         out.append(
             {
                 "household_id": row["id"],

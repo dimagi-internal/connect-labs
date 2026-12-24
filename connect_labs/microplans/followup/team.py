@@ -182,14 +182,20 @@ def team(block: dict) -> list[str]:
     return [n for n in names if not any(_same(n, g) for g in gone)]
 
 
-def _known(block: dict, enumerator) -> str:
+def known(block: dict, enumerator, visits: list[dict] = ()) -> str:
+    """The enumerator's name as the study has it: in its work plan, or on its visits (an organisation may
+    assign in Connect itself, and then Labs has no plan)."""
     name = str(enumerator or "").strip()
     if not name:
         raise TeamError("Say which enumerator.")
     everybody = {d["enumerator"] for _, e, _ in _entries(block) for d in e["plan"]["days"]} | set(status(block))
+    everybody |= {str(v["enumerator"]) for v in visits if v.get("enumerator")}
     found = next((n for n in everybody if _same(n, name)), None)
     if found is None:
-        raise TeamError(f"{name} has no interviews planned on this study. It has: {', '.join(sorted(everybody))}.")
+        raise TeamError(
+            f"{name} has no interviews planned or done on this study. It has: "
+            f"{', '.join(sorted(everybody)) or 'nobody yet'}."
+        )
     return found
 
 
@@ -208,35 +214,52 @@ def _receivers(block: dict, name: str, people: list[str] | None) -> list[str]:
 # --- taking somebody off ------------------------------------------------------------------------------
 
 
-def plan_handover(block: dict, visits: list[dict], enumerator, people: list[str] | None, at: datetime) -> dict:
-    """Who takes over ``enumerator``'s households that nobody has visited. Changes nothing.
+#: The interviews to do again, among the batches in a handover.
+REDO = "redo"
+
+
+def plan_handover(
+    block: dict,
+    visits: list[dict],
+    enumerator,
+    people: list[str] | None,
+    at: datetime,
+    visited_in_connect: set[str] = frozenset(),
+) -> dict:
+    """Who takes over ``enumerator``'s households that nobody has visited, the ones they were to interview
+    again among them. Changes nothing.
 
     Returns ``{enumerator, people, moved, unlocked (the ones already on a phone), entries: {batch number:
-    new work plan entry}, days (the new ones), last_day}``."""
-    name = _known(block, enumerator)
+    new work plan entry}, rows + entry (the redo ones, when they had some), last_day}``."""
+    name = known(block, enumerator, visits)
     if name in off(block):
         raise TeamError(f"{name} is already off the study.")
-    people = _receivers(block, name, people)
-    visited = {v.get("household_id") for v in visits}
-    points = {r["id"]: r for r in block.get("key") or []}
-    entries = _entries(block)
+    visited = {v.get("household_id") for v in visits} | set(visited_in_connect)
+    points = {r["id"]: r for r in [*(block.get("key") or []), *redo_rows(block)]}
+    entries = [(int(b["number"]), {**e, "starts_at": _base(b, e)}, e, unlocked) for b, e, unlocked in _entries(block)]
+    if redo_entry(block):
+        entries.append((REDO, redo_entry(block), redo_entry(block), True))
+    theirs = [a for _, e, _, _ in entries for a in e["plan"]["assignments"] if _same(a["enumerator"], name)]
+    # Somebody with nothing left to visit needs nobody to take over.
+    left = any(a["household_id"] not in visited for a in theirs)
+    people = _receivers(block, name, people) if left or people else []
     groups, batch_of = [], {}
-    for b, entry, _ in entries:
+    for number, entry, _, _ in entries:
         ids = [
             a["household_id"]
             for a in entry["plan"]["assignments"]
             if _same(a["enumerator"], name) and a["household_id"] not in visited
         ]
         # Not before the day after the decision, nor before the batch opens.
-        opens = rec._field_date(_base(b, entry), 1).date() - timedelta(days=1)
+        opens = rec._field_date(entry["starts_at"], 1).date() - timedelta(days=1)
         groups.append((max(at.date(), opens), [points[h] for h in ids if h in points]))
-        batch_of.update({h: int(b["number"]) for h in ids})
+        batch_of.update({h: number for h in ids})
     cap = workplan.THRESHOLDS["interviews_per_day"]
     dealt = deal(groups, people, _busy(block, without=name), cap)
     given = {a["household_id"]: a for a in dealt}
     new_entries = {}
-    for b, entry, _ in entries:
-        mine = [a for a in dealt if batch_of[a["household_id"]] == int(b["number"])]
+    for number, entry, kept, _ in entries:
+        mine = [a for a in dealt if batch_of[a["household_id"]] == number]
         if not mine:
             continue
         days: dict[tuple[str, int], list[str]] = defaultdict(list)
@@ -245,14 +268,16 @@ def plan_handover(block: dict, visits: list[dict], enumerator, people: list[str]
             if keep:
                 days[(d["enumerator"], int(d["day"]))] += keep
         for a in mine:
-            days[(a["enumerator"], _day_of(_base(b, entry), a["date"]))].append(a["household_id"])
-        new_entries[str(int(b["number"]))] = {
-            **entry,
-            "enumerators": list(dict.fromkeys([*(entry.get("enumerators") or []), *people])),
-            "plan": _measured(days, points, entry["plan"].get("thresholds") or workplan.THRESHOLDS),
+            days[(a["enumerator"], _day_of(entry["starts_at"], a["date"]))].append(a["household_id"])
+        new_entries[str(number)] = {
+            **kept,
+            "enumerators": list(dict.fromkeys([*(kept.get("enumerators") or []), *people])),
+            "plan": _measured(days, points, kept["plan"].get("thresholds") or workplan.THRESHOLDS),
         }
-    open_now = {int(b["number"]) for b, _, unlocked in entries if unlocked}
+    again = new_entries.pop(REDO, None)
+    open_now = {number for number, _, _, unlocked in entries if unlocked}
     return {
+        **({"rows": _labelled(redo_rows(block), dealt), "entry": again} if again else {}),
         "enumerator": name,
         "people": people,
         "moved": len(dealt),
@@ -264,21 +289,58 @@ def plan_handover(block: dict, visits: list[dict], enumerator, people: list[str]
     }
 
 
+def _labelled(rows: list[dict], dealt: list[dict]) -> list[dict]:
+    """Redo ``rows`` with the visit day a person reads in Connect, for the ones just dealt."""
+    when = {a["household_id"]: a["date"] for a in dealt}
+    return [
+        {**r, "visit_label": f"{when[r['id']]:%Y-%m-%d %a}, interview again"} if r["id"] in when else r for r in rows
+    ]
+
+
+def to_send_again(
+    block: dict, action: str, enumerator, visits: list[dict], visited_in_connect: set[str]
+) -> list[dict]:
+    """The assignments an earlier ``action`` about ``enumerator`` made that somebody still has to visit, as
+    they stand now: what to send when Connect did not take them the first time."""
+    ids = {
+        h
+        for e in team_log(block)
+        if e.get("action") == action and _same(e.get("enumerator"), enumerator)
+        for h in e.get("households") or []
+    } - ({v.get("household_id") for v in visits} | set(visited_in_connect))
+    plans = [(_base(b, e), e["plan"]) for b, e, unlocked in _entries(block) if unlocked]
+    if redo_entry(block):
+        plans.append((redo_entry(block)["starts_at"], redo_entry(block)["plan"]))
+    return [
+        {**a, "date": rec._field_date(base, int(a["day"])).date()}
+        for base, plan in plans
+        for a in plan["assignments"]
+        if a["household_id"] in ids
+    ]
+
+
 # --- redoing interviews -------------------------------------------------------------------------------
 
 
 def confirmed_interviews(block: dict, survey_visits: list[dict], backcheck_visits: list[dict]) -> set[str]:
-    """Households where a back check heard that the interview happened and every fact matched."""
+    """Households where a back check heard that the interview happened and every fact matched. On a form
+    that does not ask whether anybody came, every answer must match."""
     first = rec.latest_visits(survey_visits)
     done = rec.latest_visits(backcheck_visits)
     out = set()
     for row in rec.live_backcheck_rows(block.get("backcheck_key") or []):
         bc = (done.get(row["id"]) or {}).get("answers") or {}
         was = (first.get(row["household_id"]) or {}).get("answers") or {}
-        if bc.get("reached") != survey.YES or bc.get(rec.INTERVIEWED) != survey.YES:
+        if bc.get("reached") != survey.YES or row.get("why") == rec.MISSED:
             continue
-        facts = [q for q in rec.FACT_QUESTIONS if rec._answered(was, q) and rec._answered(bc, q)]
-        if facts and all(was[q] == bc[q] for q in facts):
+        asked = rec.FACT_QUESTIONS
+        if rec.INTERVIEWED not in bc:
+            # An older form never asked whether anybody came: then everything it did ask must match.
+            asked = [q for q, _ in rec.STABLE_QUESTIONS]
+        elif bc[rec.INTERVIEWED] != survey.YES:
+            continue
+        both = [q for q in asked if rec._answered(was, q) and rec._answered(bc, q)]
+        if both and all(was[q] == bc[q] for q in both):
             out.add(row["household_id"])
     return out
 
@@ -293,10 +355,9 @@ def plan_redo(
 ) -> dict:
     """The new visits that would replace ``enumerator``'s unconfirmed interviews. Changes nothing.
 
-    Returns ``{enumerator, people, interviews, confirmed (kept as they are), rows (the new visits),
-    entry (their work plan), last_day}``."""
-    name = _known(block, enumerator)
-    people = _receivers(block, name, people)
+    Returns ``{enumerator, people, interviews, confirmed (kept as they are), new (the new visits), rows
+    (all of them so far), entry (their work plan), last_day}``."""
+    name = known(block, enumerator, survey_visits)
     already = {r["household_id"] for r in redo_rows(block)}
     keep = confirmed_interviews(block, survey_visits, backcheck_visits)
     points = {r["id"]: r for r in block.get("key") or []}
@@ -308,6 +369,7 @@ def plan_redo(
     wanted = [h for h in theirs if h not in keep and h not in already]
     if not wanted:
         raise TeamError(f"{name} has no interview left to redo.")
+    people = _receivers(block, name, people)
     occupied = rec.occupied_cells([*(block.get("key") or []), *redo_rows(block)])
     rows = []
     for hid in wanted:
@@ -333,18 +395,17 @@ def plan_redo(
         days[(d["enumerator"], int(d["day"]))] += d["households"]
     for a in dealt:
         days[(a["enumerator"], _day_of(base, a["date"]))].append(a["household_id"])
+    rows = _labelled(rows, dealt)
     everything = {r["id"]: r for r in [*redo_rows(block), *rows]}
-    when = {a["household_id"]: a["date"] for a in dealt}
-    for r in rows:
-        r["visit_label"] = f"{when[r['id']]:%Y-%m-%d %a}, interview again"
     return {
         "enumerator": name,
         "people": people,
         "interviews": len(theirs),
         "confirmed": len([h for h in theirs if h in keep]),
-        "rows": rows,
+        "new": rows,
+        "rows": list(everything.values()),
         "entry": {"starts_at": base, "plan": _measured(days, everything, dict(workplan.THRESHOLDS))},
-        "last_day": max(when.values()),
+        "last_day": max(a["date"] for a in dealt),
         "assignments": dealt,
     }
 
@@ -377,7 +438,7 @@ def summary(block: dict, survey_visits: list[dict]) -> dict:
     done = effective(block, survey_visits)
     rows = redo_rows(block)
     return {
-        "log": [{k: v for k, v in e.items() if k != "before"} for e in team_log(block)],
+        "log": [{k: v for k, v in e.items() if k not in ("before", "households")} for e in team_log(block)],
         "status": status(block),
         "redo": (
             {

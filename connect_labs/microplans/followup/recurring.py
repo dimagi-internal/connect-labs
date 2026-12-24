@@ -433,9 +433,9 @@ def draw_backchecks(
     enumerator: each gets a new row (``replaces`` = the old id), since Connect counts its old work area
     as visited. ``watched`` enumerators get extra ones, up to ``WATCHED_SHARE`` of all their interviews,
     and ``missed_share`` of the ``missed`` visits (nobody interviewed) are re-visited to hear whether
-    anybody came. Both are on top of the random share and say so (``why``). Returns the new back-check key rows: ``{id, household_id,
-    enumerator, quarter, batch, number, lat, lon, cell, draw}``; ``occupied`` (cells used in the
-    back-check opportunity) is updated in place."""
+    anybody came. Both are on top of the random share and say so (``why``). Returns the new back-check
+    key rows: ``{id, household_id, enumerator, quarter, batch, number, lat, lon, cell, draw}``;
+    ``occupied`` (cells used in the back-check opportunity) is updated in place."""
     by_id = {r["id"]: r for r in key_rows}
     now = now or datetime.now(timezone.utc)
     done_by_batch: dict[tuple, dict] = defaultdict(dict)
@@ -702,8 +702,20 @@ def live_backcheck_rows(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["id"] not in replaced]
 
 
-def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backcheck_visits: list[dict]) -> dict:
-    """Back-check agreement per original enumerator, per stable question and overall.
+def checked_visit(row: dict, first_by_id: dict, latest_by_id: dict) -> dict | None:
+    """The interview a back-check ``row`` re-asks: the redone one when it was drawn under the name of
+    whoever redid it, else the first."""
+    again = latest_by_id.get(row["household_id"])
+    if again and again.get("redone") and same_person(again.get("enumerator"), row.get("enumerator")):
+        return again
+    return first_by_id.get(row["household_id"])
+
+
+def backcheck_agreement(
+    backcheck_rows: list[dict], survey_by_id: dict, backcheck_visits: list[dict], latest_by_id: dict | None = None
+) -> dict:
+    """Back-check agreement per original enumerator, per stable question and overall. ``survey_by_id`` are
+    the first interviews, ``latest_by_id`` the ones the results stand on when some were redone.
 
     A question is compared when both the survey and the back check answered it (not "don't know")
     and it applied in both. A household counts as re-visited when the back-check team reached it."""
@@ -745,7 +757,7 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
         if came in (survey.YES, survey.NO):
             e["confirm"]["asked"] += 1
             e["confirm"][came] += 1
-        original = (survey_by_id.get(row["household_id"]) or {}).get("answers") or {}
+        original = (checked_visit(row, survey_by_id, latest_by_id or {}) or {}).get("answers") or {}
         for q, _ in STABLE_QUESTIONS:
             if _answered(original, q) and _answered(bc, q):
                 e["questions"][q]["n"] += 1
@@ -869,7 +881,7 @@ def monitor(
             }
         )
     backchecks = backcheck_agreement(
-        backcheck_rows or [], latest_visits(first_visits) if first_visits else latest, backcheck_visits or []
+        backcheck_rows or [], latest_visits(first_visits) if first_visits else latest, backcheck_visits or [], latest
     )
     return {
         "rolling": {

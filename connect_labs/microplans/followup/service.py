@@ -738,7 +738,7 @@ def rewind(da, plan, to: datetime) -> dict:
     # earliest step undone holds how things stood before any of them.
     for step in reversed(late_steps):
         for name, kept in (step.get("before") or {}).items():
-            if name == "full_plan" and not recurring.get("full_plan"):
+            if name == "full_plan" and not at_or_before((kept or {}).get("confirmed_at"), to):
                 continue
             if kept is None:
                 recurring.pop(name, None)
@@ -1214,7 +1214,7 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     named nobody, its enumerators check each other's work. Refused when a back check could only go to
     the enumerator whose interview it checks. Not saved."""
     from connect_labs.microplans.followup import recurring as rec
-    from connect_labs.microplans.followup import workplan
+    from connect_labs.microplans.followup import team, workplan
 
     block = recurring_block(plan)
     rows = backcheck_rows(block)
@@ -1225,11 +1225,15 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     if not rows:
         raise FollowupFieldworkError(f"Draw {draw} has no back checks.")
     cfg = rec.recurring_config(block["recurring"].get("config"))
-    team = sorted({str(e) for a in assignments(block).values() for e in a.get("enumerators") or [] if e})
+    gone = team.off(block)
+    enumerators = sorted({str(e) for a in assignments(block).values() for e in a.get("enumerators") or [] if e})
+    chosen = [str(e).strip() for e in (backcheckers or []) if str(e).strip()]
+    refused = [n for n in chosen if any(rec.same_person(n, g) for g in gone)]
+    if refused:
+        raise FollowupFieldworkError(f"{', '.join(refused)} was taken off the study and cannot do back checks.")
     names = (
-        [str(e).strip() for e in (backcheckers or []) if str(e).strip()]
-        or named_backcheckers(block)
-        or team
+        chosen
+        or [n for n in named_backcheckers(block) or enumerators if not any(rec.same_person(n, g) for g in gone)]
         or enumerator_names("backchecker", cfg["backcheckers"])
     )
     made = workplan.assign_backchecks(
@@ -1288,7 +1292,7 @@ def save_team_step(da, plan, step: dict, change: dict, *, at: datetime | None, a
     """Keep one step taken about an enumerator (``team.py``) with what it changed.
 
     ``change`` may carry ``entries`` (batch number -> its new work plan), ``people`` (who takes over),
-    ``rows`` + ``entry`` (interviews to redo and their plan)."""
+    ``rows`` + ``entry`` (every interview opened to be done again, and their plan)."""
     from connect_labs.microplans.followup import team
 
     block = dict(recurring_block(plan))
@@ -1313,7 +1317,7 @@ def save_team_step(da, plan, step: dict, change: dict, *, at: datetime | None, a
                 {**full, "batches": planned, "enumerators": list(dict.fromkeys([*names, *change["people"]]))},
             )
     if change.get("rows"):
-        block["redo_key"] = team.redo_rows(block) + change["rows"]
+        block["redo_key"] = change["rows"]
         put("redo_plan", change["entry"])
     recurring["team_log"] = [*team.team_log(block), {**step, "at": stamp_iso(at), "before": before}]
     _keep_connect(block, connect_config(block)["survey_opportunity_id"], access_ids)

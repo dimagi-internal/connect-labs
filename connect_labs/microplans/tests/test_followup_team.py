@@ -25,7 +25,12 @@ from connect_labs.microplans.tests.test_followup_connect_work_areas import (  # 
     TOKEN,
     connect,
 )
-from connect_labs.microplans.tests.test_followup_recurring import _call, _recurring_plan, recurring_tools  # noqa: F401
+from connect_labs.microplans.tests.test_followup_recurring import (  # noqa: F401
+    _call,
+    _next_quarter,
+    _recurring_plan,
+    recurring_tools,
+)
 
 CUTTER = recurring.SIM_CARELESS
 TEAM = ["ada", "bo", "cy", CUTTER]
@@ -362,23 +367,27 @@ def test_a_dated_step_sends_nothing_to_connect(field, connect):  # noqa: F811
     assert not connect.calls
 
 
-def test_in_connect_the_households_move_and_the_redone_ones_are_new_work_areas(field, connect):  # noqa: F811
+def _held_in_connect(field, connect):  # noqa: F811
+    """Week 1 as Connect holds it: assigned as planned, what was visited by 12 November marked so."""
     connect.workers.update({103: "cy", 104: CUTTER, 105: "fay"})
     field.block["connect"] = {"survey_opportunity_id": OPP}
     as_me = actions.ConnectAccess(token=lambda: TOKEN)
     ids = {name: access for access, name in connect.workers.items()}
     field.by = _at("2026-11-12T19:00")
-
-    def act(action, **args):
-        return actions.run(field.da, field.plan, action, {"access_ids": ids, **args}, connect=as_me)
-
-    # Week 1 as the enumerators hold it, and what each has visited.
     block = field.block
     rows = service.batch_key_rows(block, service.find_batch(block, 1))
     actions._upload(field.plan, block, "survey", rows, at=None, connect=as_me)
     for a in service.assignments(block)["1"]["plan"]["assignments"]:
-        connect.areas[a["household_id"]]["username"] = a["enumerator"]
-        connect.areas[a["household_id"]]["status"] = "NOT_VISITED"
+        connect.areas[a["household_id"]].update(username=a["enumerator"], status="NOT_VISITED")
+
+    def act(action, **args):
+        return actions.run(field.da, field.plan, action, {"access_ids": ids, **args}, connect=as_me)
+
+    return act
+
+
+def test_in_connect_the_households_move_and_the_redone_ones_are_new_work_areas(field, connect):  # noqa: F811
+    act = _held_in_connect(field, connect)
     visited = {v["household_id"] for v in field.visits()["survey"]}
     for h in visited:
         connect.areas[h]["status"] = "VISITED"
@@ -396,6 +405,136 @@ def test_in_connect_the_households_move_and_the_redone_ones_are_new_work_areas(f
     # Closing takes back the redone ones nobody got to, too.
     act("close_fieldwork")
     assert not any(connect.areas[h]["username"] for h in redone)
+
+
+def test_a_household_connect_already_has_visited_stays_with_whoever_visited_it(field, connect):  # noqa: F811
+    act = _held_in_connect(field, connect)
+    seen = {v["household_id"] for v in field.visits()["survey"]}
+    just_done = next(h for h, a in sorted(connect.areas.items()) if a["username"] == CUTTER and h not in seen)
+    connect.areas[just_done]["status"] = "VISITED"  # finished since Labs last read the visits
+    act("take_off_enumerator", enumerator=CUTTER)
+    assert connect.areas[just_done]["username"] == CUTTER
+    who = {
+        a["household_id"]: a["enumerator"] for _, e, _ in team._entries(field.block) for a in e["plan"]["assignments"]
+    }
+    assert who[just_done] == CUTTER
+
+
+def test_a_step_connect_did_not_take_is_sent_by_running_it_again(field, connect):  # noqa: F811
+    act = _held_in_connect(field, connect)
+    connect.fail[("PATCH", "work_areas/bulk_update/")] = (500, {"detail": "no"})
+    out = act("take_off_enumerator", enumerator=CUTTER, enumerators=["ada"])
+    assert "Run the same step again" in out["summary"]
+    connect.fail.clear()
+    kept = len(team.team_log(field.block))
+    out = act("take_off_enumerator", enumerator=CUTTER)
+    assert out["connect_assignment"]["assigned_in_connect"] and "done before" in out["summary"]
+
+    connect.fail[("POST", "work_areas/bulk_create/")] = (500, {"detail": "no"})
+    out = act("redo_interviews", enumerator=CUTTER, enumerators=["fay"])
+    assert "Upload to Connect failed" in out["summary"] and "Run the same step again" in out["summary"]
+    redo = {r["id"] for r in team.redo_rows(field.block)}
+    assert redo and not redo & set(connect.areas)
+    connect.fail.clear()
+    act("redo_interviews", enumerator=CUTTER)
+    assert {connect.areas[h]["username"] for h in redo} == {"fay"}
+    assert len(team.team_log(field.block)) == kept + 1  # sending again is not another step
+
+
+def test_whoever_was_to_redo_interviews_can_be_taken_off_too(field):
+    field.by = _at("2026-11-12T19:00")
+    field.act("take_off_enumerator", "2026-11-12T19:00", enumerator=CUTTER)
+    field.act("redo_interviews", "2026-11-12T19:30", enumerator=CUTTER, enumerators=["ada"])
+    field.act("take_off_enumerator", "2026-11-12T20:00", enumerator="ada")
+    who = {a["enumerator"] for a in team.redo_entry(field.block)["plan"]["assignments"]}
+    assert who and not who & {"ada", CUTTER}
+    assert len(team.redo_entry(field.block)["plan"]["assignments"]) == len(team.redo_rows(field.block))
+
+
+def test_the_next_quarter_keeps_the_redone_interviews(field):
+    field.act("take_off_enumerator", "2026-11-12T19:00", enumerator=CUTTER)
+    field.act("redo_interviews", "2026-11-12T19:30", enumerator=CUTTER)
+    before = team.redo_rows(field.block)
+    # The big study's households are made up here, so the next quarter draws beside them.
+    _next_quarter(field.da, field.plan)
+    assert before and team.redo_rows(field.block) == before
+
+
+def test_somebody_taken_off_does_no_back_checks(field):
+    field.act("draw_backchecks", "2026-11-12T18:00")
+    field.act("take_off_enumerator", "2026-11-12T19:00", enumerator=CUTTER)
+    made = service.plan_backcheck_assignment(field.plan)
+    assert CUTTER not in made["backcheckers"]
+    with pytest.raises(service.FollowupFieldworkError, match="taken off"):
+        service.plan_backcheck_assignment(field.plan, backcheckers=["dee", CUTTER])
+
+
+def test_a_team_assigned_by_hand_in_connect_can_be_acted_on(monkeypatch):
+    da, plan = _recurring_plan(monkeypatch)
+    rows = service.issued_key_rows(plan.data["followup"])
+    visits = [
+        {"household_id": r["id"], "enumerator": "real1", "visited_at": f"{MONDAY}T10:00:00+00:00"} for r in rows[:3]
+    ]
+    visits = [{**v, "answers": {"reached": "yes", "child_under5": "no"}} for v in visits]
+    out = {"survey": visits, "backcheck": [], "backcheck_same_person": [], "source": "connect", "errors": []}
+    monkeypatch.setattr(service, "study_visits", lambda plan, loader=None: out)
+    actions.run(da, plan, "watch_enumerator", {"enumerator": "real1"})
+    assert team.watched(da.plans[plan.id].data["followup"]) == {"real1"}
+    done = actions.run(da, da.plans[plan.id], "take_off_enumerator", {"enumerator": "real1"})
+    assert "move those there" in done["summary"]
+    done = actions.run(da, da.plans[plan.id], "redo_interviews", {"enumerator": "real1", "enumerators": "real2"})
+    assert done["to_redo"] == 3
+
+
+def test_a_back_check_of_a_redone_interview_is_held_against_that_one():
+    first = {
+        "household_id": "HH-1",
+        "enumerator": CUTTER,
+        "answers": {"reached": "yes", "child_under5": "yes", "received_rutf": "yes"},
+    }
+    again = {"household_id": "HH-1", "enumerator": "ada", "redone": True}
+    again["answers"] = {"reached": "yes", "child_under5": "yes", "received_rutf": "no"}
+    drawn = {"id": "BC-1", "household_id": "HH-1", "enumerator": "ada"}
+    bc = [
+        {
+            "household_id": "BC-1",
+            "visited_at": MONDAY,
+            "answers": {"reached": "yes", "child_under5": "yes", "received_rutf": "no"},
+        }
+    ]
+    for row, share in ((drawn, 1.0), ({**drawn, "enumerator": CUTTER}, 0.5)):
+        [e] = recurring.backcheck_agreement([row], {"HH-1": first}, bc, {"HH-1": again})["enumerators"]
+        assert e["overall"]["share"] == share
+
+
+def test_on_the_older_form_an_interview_stands_when_every_answer_matches():
+    told = {"reached": "yes", "child_under5": "yes", "received_rutf": "yes"}
+    block = {"backcheck_key": [{"id": "BC-1", "household_id": "HH-1", "enumerator": "ada"}]}
+    visit = {"enumerator": "ada", "visited_at": MONDAY}
+    survey_visits = [{**visit, "household_id": "HH-1", "answers": told}]
+    for answers, stands in ((told, {"HH-1"}), ({**told, "received_rutf": "no"}, set())):
+        assert (
+            team.confirmed_interviews(block, survey_visits, [{**visit, "household_id": "BC-1", "answers": answers}])
+            == stands
+        )
+
+
+def test_a_visit_that_slips_is_made_the_next_day(field):
+    field.by = _at("2026-11-30T18:00")
+    day = {
+        a["household_id"]: recurring._field_date(MONDAY + "T00:00:00+00:00", a["day"]).date()
+        for a in service.assignments(field.block)["1"]["plan"]["assignments"]
+    }
+    first_try = {}
+    for seed in range(8):
+        b = field.block
+        made = simulate.survey_visits(
+            service.issued_key_rows(b), service.batches(b), service.assignments(b), seed=seed
+        )
+        for v in made:
+            first_try.setdefault((seed, v["household_id"]), date.fromisoformat(v["visited_at"][:10]))
+    late = Counter((when - day[h]).days for (_, h), when in first_try.items())
+    assert late[1] > 0 and late[1] > sum(n for d, n in late.items() if d > 2)
 
 
 @pytest.mark.django_db

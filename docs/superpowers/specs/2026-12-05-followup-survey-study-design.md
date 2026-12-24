@@ -16,12 +16,12 @@ programme's own visit records and partly from areas.
 
 ## The four groups
 
-| Group | Frame | Draw | Answers |
-|---|---|---|---|
-| `treated` | children whose first screening referred them for treatment | census up to `treated_census_max` (500), else SRS of `treated_n` | did they get treatment, recover, and were they satisfied, compared with what the programme recorded |
-| `screened_not_treated` | screened children with no treatment indicated | SRS of `not_treated_n` (200), allocated across workers in proportion to screenings | did the visit happen, and was a child missed |
-| `intervention_area` | buildings in the intervention ward | existing rooftop sampler (size-banded systematic PPS of clusters, then pins) | what the programme reached, with no record bias |
-| `comparison_area` | buildings in a bordering ward matched on density | the same sampler, density-matched to the intervention arm | the counterfactual |
+| Group                  | Frame                                                      | Draw                                                                               | Answers                                                                                             |
+| ---------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `treated`              | children whose first screening referred them for treatment | census up to `treated_census_max` (500), else SRS of `treated_n`                   | did they get treatment, recover, and were they satisfied, compared with what the programme recorded |
+| `screened_not_treated` | screened children with no treatment indicated              | SRS of `not_treated_n` (200), allocated across workers in proportion to screenings | did the visit happen, and was a child missed                                                        |
+| `intervention_area`    | buildings in the intervention ward                         | existing rooftop sampler (size-banded systematic PPS of clusters, then pins)       | what the programme reached, with no record bias                                                     |
+| `comparison_area`      | buildings in a bordering ward matched on density           | the same sampler, density-matched to the intervention arm                          | the counterfactual                                                                                  |
 
 Every row carries a design weight (population over sample), so each group can be weighted back.
 Groups 3 and 4 are comparable by construction (the sampler's matched two-arm draw). Groups 1 and 2

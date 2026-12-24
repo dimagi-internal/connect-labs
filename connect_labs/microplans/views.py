@@ -2247,9 +2247,9 @@ class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
             if plan is None:
                 raise Http404("No such plan here.")
             action = str(payload.get("action") or "")
-            # A draw samples the interviews completed SO FAR, not the kept copy
-            # of the visits (a forced read is at most five minutes old).
-            loader = monitor_page.visits_loader_for(request=request, refresh=action == "draw_backchecks")
+            # A draw and the steps about one person go by the visits made SO FAR, not the
+            # kept copy of them (a forced read is at most five minutes old).
+            loader = monitor_page.visits_loader_for(request=request, refresh=action in actions.READS_NOW)
             connect = monitor_page.connect_access_for(request, int(program_id))
             try:
                 if step == "preview":
