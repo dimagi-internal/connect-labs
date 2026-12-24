@@ -310,6 +310,8 @@ function WorkflowUI({
     // No days left to show: too few days given out to measure a rate (a new
     // worker), or none given out at all. Each row says which.
     ['not_yet', 'No run-out date yet', 'bg-gray-300'],
+    // Stopped, and gave back what was left: not running out, whatever they hold.
+    ['handed_back', 'Handed stock back', 'bg-teal-600'],
   ];
   // How long it lasts leads with the CASELOAD method: the forecast's run-dry date
   // for each worker, from the children they are treating (supply_stock_forecast).
@@ -329,6 +331,7 @@ function WorkflowUI({
   var forecastWeeks = (forecastRow && forecastRow.horizon_weeks) || 8;
   // {days, method, children, beyond}: days null when nothing can be said.
   function runway(r) {
+    if (r.handed_back_on) return { days: null, method: 'pace' };
     var f = forecastBy[r.opportunity_id + ':' + r.supply_point_id];
     var onHand = amount(r.on_hand);
     var base = (forecastRow && forecastRow.anchor) || fromDay;
@@ -359,6 +362,7 @@ function WorkflowUI({
   }
   function bandOf(r, days) {
     var onHand = amount(r.on_hand);
+    if (r.handed_back_on) return 'handed_back';
     if (onHand !== null && onHand <= 0) return 'out';
     if (days === null) return 'not_yet';
     if (days < 7) return 'under_week';
@@ -1100,9 +1104,11 @@ function WorkflowUI({
                     <div>
                       {r && r.band === 'out'
                         ? 'none left'
-                        : r && r.days !== null && r.days !== undefined
-                          ? daysLeft(r.days)
-                          : 'no run-out date yet'}
+                        : r && r.band === 'handed_back'
+                          ? 'handed stock back'
+                          : r && r.days !== null && r.days !== undefined
+                            ? daysLeft(r.days)
+                            : 'no run-out date yet'}
                     </div>
                   </div>
                   <div className="flex-1 min-w-0 text-xs text-gray-700">
@@ -1358,29 +1364,34 @@ function WorkflowUI({
                         {fmt(r.onHand) + ' ' + units + ' held'}
                         {r.band === 'out'
                           ? ' · out of stock'
-                          : r.beyond
-                            ? ' · lasts beyond the ' +
-                              forecastWeeks +
-                              ' weeks looked at, for ' +
-                              r.children +
-                              ' children'
-                            : r.days !== null
-                              ? ' · ' +
-                                daysLeft(r.days) +
-                                (fromDay
-                                  ? ', runs out ' + addDays(r.days)
-                                  : '') +
-                                (r.method === 'children'
-                                  ? ', for ' + r.children + ' children'
-                                  : ', at recent pace')
-                              : r.rateDays
-                                ? ' · given out on ' +
-                                  r.rateDays +
-                                  (r.rateDays === 1 ? ' day' : ' days') +
-                                  ' so far, ' +
-                                  (r.raw.rate_days_needed || 7) +
-                                  ' needed for a run-out date'
-                                : ' · nothing given out lately, so no run-out date'}
+                          : r.band === 'handed_back'
+                            ? ' · handed stock back ' +
+                              addDays(
+                                daysBetween(fromDay, r.raw.handed_back_on),
+                              )
+                            : r.beyond
+                              ? ' · lasts beyond the ' +
+                                forecastWeeks +
+                                ' weeks looked at, for ' +
+                                r.children +
+                                ' children'
+                              : r.days !== null
+                                ? ' · ' +
+                                  daysLeft(r.days) +
+                                  (fromDay
+                                    ? ', runs out ' + addDays(r.days)
+                                    : '') +
+                                  (r.method === 'children'
+                                    ? ', for ' + r.children + ' children'
+                                    : ', at recent pace')
+                                : r.rateDays
+                                  ? ' · given out on ' +
+                                    r.rateDays +
+                                    (r.rateDays === 1 ? ' day' : ' days') +
+                                    ' so far, ' +
+                                    (r.raw.rate_days_needed || 7) +
+                                    ' needed for a run-out date'
+                                  : ' · nothing given out lately, so no run-out date'}
                         {r.perDay !== null && (
                           <span className={early ? 'text-gray-400' : ''}>
                             {' · ' +
