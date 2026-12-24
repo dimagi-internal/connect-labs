@@ -625,11 +625,22 @@ class SQLCacheManager:
         # streaming writer's in-progress sentinel rows (negative visit_count)
         # belong to that writer, and deleting them is how its finalize ended up
         # publishing a short copy (see store_raw_visits_finalize).
-        try:
+        #
+        # The loser writes once more. The index refuses it only when the other run has
+        # committed, so the second DELETE sees those rows and replaces them, exactly as
+        # if this run had started a moment later. A second refusal is reported.
+        def replace():
             with transaction.atomic():
                 RawVisitCache.objects.filter(**self._raw_filter(), visit_count__gt=0).delete()
                 RawVisitCache.objects.bulk_create(rows, batch_size=1000)
                 note_replaced(self.opportunity_id, self.raw_slot_id)
+
+        try:
+            try:
+                replace()
+            except IntegrityError:
+                logger.info("[SQLCache] opp %s: another run stored these visits first; replacing", self.opportunity_id)
+                replace()
         except IntegrityError as e:
             raise CacheConcurrencyError(
                 f"Concurrent write to RawVisitCache for opp {self.opportunity_id} "

@@ -15,7 +15,7 @@ import pytest
 from connect_labs.labs.analysis import pipeline as pipeline_module
 from connect_labs.labs.analysis.backends.sql.cache import CacheConcurrencyError, DuplicateSourceVisitsError
 from connect_labs.labs.analysis.config import AnalysisPipelineConfig, CacheStage, FieldComputation
-from connect_labs.labs.analysis.pipeline import AnalysisPipeline
+from connect_labs.labs.analysis.pipeline import AnalysisPipeline, AnalysisPipelineError
 
 OPP = 2344
 VISITS = "labs_computed_visit_cache"
@@ -100,3 +100,34 @@ def test_a_forced_refresh_never_serves_rows_it_may_have_been_asked_to_replace(ru
 def test_any_other_collision_is_still_a_failure(run, error):
     with pytest.raises(RuntimeError, match="Analysis pipeline failed"):
         run(_config(), visits=9, cached=[None, _result(["row"])], error=error)
+
+
+NOT_CONNECTED = "CommCare OAuth not configured or expired. Please authorize it at /labs/commcare/initiate/"
+
+
+@pytest.mark.parametrize("error, level", [(ValueError(NOT_CONNECTED), "WARNING"), (ValueError("boom"), "ERROR")])
+def test_a_viewer_who_has_not_connected_commcare_is_not_a_labs_error(run, caplog, error, level):
+    with pytest.raises(AnalysisPipelineError, match="Analysis pipeline failed") as raised:
+        run(_config(), visits=9, cached=[None], error=error)
+    assert raised.value.__cause__ is error
+    assert [r.levelname for r in caplog.records if str(error) in r.getMessage()] == [level]
+
+
+@pytest.mark.parametrize(
+    "error, errors_logged", [(AnalysisPipelineError("Analysis pipeline failed: boom"), 0), (KeyError("x"), 1)]
+)
+def test_execute_pipeline_logs_a_failure_the_run_already_logged_only_as_a_warning(
+    monkeypatch, caplog, error, errors_logged
+):
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    access = PipelineDataAccess.__new__(PipelineDataAccess)
+    failing = MagicMock()
+    failing.stream_analysis_ignore_events.side_effect = error
+    monkeypatch.setattr(access, "get_definition", lambda _id: SimpleNamespace(schema={"fields": []}, name="p"))
+    monkeypatch.setattr(access, "_analysis_pipeline", lambda *a, **k: failing)
+
+    answer = access.execute_pipeline(7, OPP, config=_config())
+
+    assert answer == {"rows": [], "metadata": {"error": str(error)}}
+    assert len([r for r in caplog.records if r.levelname == "ERROR"]) == errors_logged

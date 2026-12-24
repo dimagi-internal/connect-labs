@@ -6,7 +6,7 @@ Provides access to CommCare Case API v2 for fetching case data.
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from urllib.parse import urlparse
 
 import httpx
@@ -178,7 +178,13 @@ class CommCareDataAccess:
     class to refresh a token it didn't mint itself.
     """
 
-    def __init__(self, request: HttpRequest | None, domain: str, *, cchq_access_token: str | None = None):
+    def __init__(
+        self,
+        request: HttpRequest | None,
+        domain: str,
+        *,
+        cchq_access_token: str | Callable[[], str | None] | None = None,
+    ):
         """
         Initialize CommCare data access.
 
@@ -195,6 +201,11 @@ class CommCareDataAccess:
         """
         self.request = request
         self.domain = domain
+        # A provider is asked for the token now, and again when HQ rejects the one it gave
+        # (_refresh_token): HQ tokens last 15 minutes, and a long walk outlives one.
+        self._token_provider = cchq_access_token if callable(cchq_access_token) else None
+        if self._token_provider is not None:
+            cchq_access_token = self._ask_token_provider()
         self._headless_access_token = cchq_access_token is not None
 
         if cchq_access_token is not None:
@@ -430,6 +441,14 @@ class CommCareDataAccess:
             self._mirror_into_session(db_oauth, persist=False)
         return db_oauth
 
+    def _ask_token_provider(self) -> str | None:
+        """The provider's current token; one that fails reads as no login."""
+        try:
+            return self._token_provider()
+        except Exception:  # noqa: BLE001 -- the caller reports a missing login, not this
+            logger.warning("could not get a current CommCare HQ token", exc_info=True)
+            return None
+
     def _refresh_token(self) -> bool:
         """
         Refresh the CommCare OAuth token. Stores it in UserCCHQToken and mirrors it into the session.
@@ -446,6 +465,14 @@ class CommCareDataAccess:
             True if refresh succeeded (or a concurrent caller already
             refreshed while we waited for the lock), False otherwise
         """
+        if self._token_provider is not None:
+            fresh = self._ask_token_provider()
+            if not fresh or fresh == self.access_token:
+                return False  # nothing newer than the token HQ just rejected
+            self.access_token = fresh
+            self.commcare_oauth = {"access_token": fresh}
+            return True
+
         if self.request is None:
             logger.debug("No request context for CommCare OAuth refresh")
             return False
