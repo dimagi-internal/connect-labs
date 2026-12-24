@@ -160,6 +160,27 @@ def world(item):
     return {"central": central, "partner": partner, "a": a, "b": b}
 
 
+def test_a_worker_who_handed_their_stock_back_is_not_running_out(item, world):
+    def a(on_date=TODAY):
+        return belief.worker_beliefs(PROGRAM, item, on_date=on_date, window_days=90)[0]
+
+    assert a().status == "below_min"
+    move(item, "return", 195, ago(4), frm=world["a"], to=world["partner"])
+    done = a()
+    assert (done.returned, done.on_hand, done.status) == (sachets(195), sachets(5), "unknown")
+    assert "handed stock back" in done.amc.reasons[0]
+    assert (done.handed_back_on, belief.wire(done)["handed_back_on"]) == (ago(4), ago(4).isoformat())
+    assert a(on_date=ago(5)).status == "below_min"  # the day before, they were still working
+
+    # Everything back leaves nothing on hand, which is still not a stock-out.
+    move(item, "return", 5, ago(3), frm=world["a"], to=world["partner"])
+    assert (a().on_hand, a().status) == (sachets(0), "unknown")
+
+    # Stocked again: their pace counts once more.
+    move(item, "distribution", 10, ago(1), frm=world["partner"], to=world["a"])
+    assert (a().status, a().handed_back_on) == ("below_min", None)
+
+
 def sachets(n):
     return Quantity(Decimal(n), "sachet")
 

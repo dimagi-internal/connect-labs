@@ -905,13 +905,15 @@ class TestFigureWords:
             "unapproved": {"amount": "11", "unit": "sachet"},
         }
         assert stock_sum(row) == "300 issued − 201 given out · 11 on unapproved visits"
-        # Anything neither issued nor dispensed (a correction, a return) is its own term.
+        # Anything neither issued nor dispensed (a correction) is its own term, and so is what was handed back.
         assert stock_sum({**row, "on_hand": {"amount": "103", "unit": "sachet"}}) == (
             "300 issued − 201 given out + 4 other · 11 on unapproved visits"
         )
         assert stock_sum({**row, "on_hand": {"amount": "95", "unit": "sachet"}, "unapproved": None}) == (
             "300 issued − 201 given out − 4 other"
         )
+        back = {"on_hand": {"amount": "9", "unit": "sachet"}, "returned": {"amount": "90", "unit": "sachet"}}
+        assert stock_sum({**row, **back, "unapproved": None}) == "300 issued − 201 given out − 90 returned"
         # A figure that is not a number leaves only the parts.
         assert stock_sum({**row, "on_hand": {"unconfirmed": ["mixed units"]}}) == "11 on unapproved visits"
 

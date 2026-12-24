@@ -1787,8 +1787,8 @@ def stock_sum(row):
     """A worker's on hand as the sum behind it: "300 issued − 201 given out · 11 on unapproved visits".
 
     On hand is the ledger -- everything in less everything out -- so anything
-    that is neither an issue nor a standing dispense (a correction, a return)
-    is its own term ("+ 4 other") and the sum always comes to the figure above
+    that is not an issue, a standing dispense or a return (a correction) is
+    its own term ("+ 4 other") and the sum always comes to the figure above
     it. A figure that is not a number falls back to the unsettled parts alone.
     """
     row = row or {}
@@ -1797,7 +1797,10 @@ def stock_sum(row):
     if issued is None or dispensed is None or on_hand is None:
         return " · ".join(unsettled)
     terms = [f"{quantity_digits(issued)} issued", f"− {quantity_digits(dispensed)} given out"]
-    other = on_hand - (issued - dispensed)
+    returned = _amount_of(row.get("returned")) or 0
+    if returned:
+        terms.append(f"− {quantity_digits(returned)} returned")
+    other = on_hand - (issued - dispensed - returned)
     if other:
         terms.append(f"{_signed_digits(other)} other")
     return " · ".join([" ".join(terms), *unsettled])

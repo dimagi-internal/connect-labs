@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, Exists, F, Min, OuterRef, Q, Sum
+from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Sum
 
 from connect_labs.supply_chain import records
 from connect_labs.supply_chain.models import Movement, StockCount, SupplyPoint, WorkerVisit
@@ -151,6 +151,8 @@ class Belief:
     # (resupply.estimate_from) and demand per day so far (resupply.per_day_so_far).
     rate_estimate_from: date | None = None
     rate_per_day_so_far: Quantity | None = None
+    # A worker who handed stock back and has been given or used none since: they have stopped, so no pace.
+    handed_back_on: date | None = None
     workers: int = 0
     workers_below_min: int = 0
     subtree: dict | None = None
@@ -168,6 +170,10 @@ def _raw():
         "out_after_count": {},
         "issued_from": {},
         "returned": {},
+        # The last day stock came in, went out at a visit, and was handed back (_handed_back_on).
+        "last_in": None,
+        "last_used": None,
+        "last_back": None,
         # {window days: {unit: total}}: demand inside each window a point here
         # is rated over (resupply.window_for) -- a worker's 14 days, a store's 90.
         "c_by": {},
@@ -189,6 +195,10 @@ def _earlier(a, b):
     if b is None:
         return a
     return min(a, b)
+
+
+def _later(a, b):
+    return max((day for day in (a, b) if day is not None), default=None)
 
 
 def _counted_later(program_id, item, on_date, side):
@@ -233,7 +243,7 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
         moves.filter(to_supply_point_id__in=ids)
         .annotate(counted_later=_counted_later(program_id, item, on_date, "to_supply_point_id"))
         .values("to_supply_point_id", "from_supply_point_id", "kind", "quantity_unit", "counted_later")
-        .annotate(total=Sum("quantity"))
+        .annotate(total=Sum("quantity"), latest=Max("occurred_on"))
     )
     for row in inbound:
         bucket, unit, total = raw[row["to_supply_point_id"]], row["quantity_unit"], row["total"]
@@ -242,6 +252,7 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
             _add(bucket["in_after_count"], unit, total)
         if row["kind"] in ISSUE_KINDS:
             _add(bucket["issued"], unit, total)
+            bucket["last_in"] = _later(bucket["last_in"], row["latest"])
             _add(bucket["issued_from"].setdefault(row["from_supply_point_id"], {}), unit, total)
 
     outbound = (
@@ -251,7 +262,7 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
             removed=Exists(Movement.objects.filter(reverses=OuterRef("pk"), kind="adjustment")),
         )
         .values("from_supply_point_id", "kind", "quantity_unit", "counted_later", "removed")
-        .annotate(total=Sum("quantity"), by_end=Count("id", filter=by_end))
+        .annotate(total=Sum("quantity"), by_end=Count("id", filter=by_end), latest=Max("occurred_on"))
     )
     for row in outbound:
         bucket, unit, total = raw[row["from_supply_point_id"]], row["quantity_unit"], row["total"]
@@ -260,6 +271,7 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
             _add(bucket["out_after_count"], unit, total)
         if row["kind"] == "return" and not row["removed"]:
             _add(bucket["returned"], unit, total)
+            bucket["last_back"] = _later(bucket["last_back"], row["latest"])
         # resupply.demand_basis: any consumption by the end, reversed or not.
         if row["kind"] == "consumption" and row["by_end"]:
             bucket["dispenses"] = True
@@ -291,10 +303,11 @@ def _raw_by_point(program_id, item, ids, on_date, windows, end) -> dict:  # noqa
         .annotate(unapproved=unapproved)
     )
     for row in standing.values("from_supply_point_id", "quantity_unit", "estimated", "unapproved").annotate(
-        total=Sum("quantity"), **in_windows, earliest=Min("occurred_on")
+        total=Sum("quantity"), **in_windows, earliest=Min("occurred_on"), latest=Max("occurred_on")
     ):
         bucket, unit = raw[row["from_supply_point_id"]], row["quantity_unit"]
         _add(bucket["dispensed"], unit, row["total"])
+        bucket["last_used"] = _later(bucket["last_used"], row["latest"])
         add_windows(bucket["c_by"], unit, row)
         bucket["c_earliest"] = _earlier(bucket["c_earliest"], row["earliest"])
         if row["estimated"]:
@@ -362,6 +375,19 @@ def _rate(item, unit, total, earliest, end, window_days, basis):
     return resupply.rate_from(ledger.collapse(total, item, unit), earliest, end, window_days, basis)
 
 
+def _handed_back_on(point, raw):
+    """The day a worker handed stock back, if nothing has reached them or gone out at a visit since; else None.
+
+    They have stopped, so their recent pace says nothing about what they need next: with it, everybody who hands
+    their leftovers in at the end of a campaign reads as running out. A new issue or visit starts the pace again.
+    """
+    back = raw["last_back"]
+    if point.kind != "user_held" or back is None:
+        return None
+    since = [day for day in (raw["last_in"], raw["last_used"]) if day is not None]
+    return back if all(day <= back for day in since) else None
+
+
 def _belief(point, raw, count, unmatched, item, unit, end, window_days) -> Belief:
     on_hand = ledger.collapse(_balance(raw["in"], raw["out"]), item, unit)
     window_days = resupply.window_for(point, window_days)
@@ -371,8 +397,11 @@ def _belief(point, raw, count, unmatched, item, unit, end, window_days) -> Belie
         basis, by, earliest = resupply.RELEASES, raw["r_by"], raw["r_earliest"]
     total = by.get(window_days, {})
     amc = _rate(item, unit, total, earliest, end, window_days, basis)
+    handed_back = _handed_back_on(point, raw)
+    if handed_back and not resupply._is_durable(item):
+        amc = unconfirmed(f"handed stock back on {handed_back.isoformat()} and has used none since")
     plan = resupply.cover(on_hand, amc, basis, point, item=item, window_days=window_days)
-    estimate_on, so_far = _waiting(item, unit, total, earliest, end, window_days)
+    estimate_on, so_far = (None, None) if handed_back else _waiting(item, unit, total, earliest, end, window_days)
 
     reported = ledger_on_count_day = variance = None
     if count is not None:
@@ -409,6 +438,7 @@ def _belief(point, raw, count, unmatched, item, unit, end, window_days) -> Belie
         rate_window_days=window_days,
         rate_estimate_from=estimate_on,
         rate_per_day_so_far=so_far,
+        handed_back_on=handed_back,
     )
 
 
@@ -696,6 +726,7 @@ def wire(b: Belief) -> dict:
         "rate_window_days": b.rate_window_days,
         "rate_days_needed": resupply.MINIMUM_WINDOW_DAYS,
         "rate_estimate_from": b.rate_estimate_from.isoformat() if b.rate_estimate_from else None,
+        "handed_back_on": b.handed_back_on.isoformat() if b.handed_back_on else None,
         "rate_per_day_so_far": maybe(b.rate_per_day_so_far),
         "status": b.status,
         "min_months_of_stock": band(b.point.min_months_of_stock),
