@@ -228,6 +228,20 @@ def test_the_final_dataset_is_weighted_and_the_analysis_has_intervals(monkeypatc
     assert analysis.dataset_csv(rows).splitlines()[0].startswith("household_id,group,arm")
 
 
+def test_flagged_interviews_are_counted_from_interviews_only(monkeypatch):
+    """A visit that found nobody home can be far from the household; it is not a flagged interview."""
+    row = {"flag_short": "no", "flag_gps_far": "yes", "flag_enumerator_backcheck": "yes"}
+    row.update(backchecked="no", backcheck_agrees="")
+    rows = [{**row, "outcome": o} for o in ("completed", "not_home", "refused")]
+    monkeypatch.setattr(service, "issued_batches", lambda block: [1])
+    monkeypatch.setattr(service, "final_dataset", lambda *a: {"rows": rows, "codebook": []})
+    monkeypatch.setattr(
+        "connect_labs.microplans.followup.analysis.analyse", lambda rows: {"interviewed": 1, "issued": 3}
+    )
+    cleaning = service.final_analysis({}, {}, {})["cleaning"]
+    assert (cleaning["flag_gps_far"], cleaning["flag_enumerator_backcheck"]) == (1, 1)
+
+
 def test_close_fieldwork_makes_it_final_and_stops_batches(monkeypatch):
     da, plan = _recurring_plan(monkeypatch)
     actions.run(da, plan, "close_fieldwork")

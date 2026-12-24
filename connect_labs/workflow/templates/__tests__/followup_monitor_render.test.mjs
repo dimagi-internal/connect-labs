@@ -611,3 +611,25 @@ test('a plan that does not fit, or was changed since its check, cannot be confir
   assert.strictEqual(confirm({ ...preview, fits: true }), false);
   assert.strictEqual(confirm({ ...preview, fits: true, edited: true }), true);
 });
+
+test('the reasons beside the running total are named as the day’s own', () => {
+  const t = text(drawSaved(MONITOR));
+  assert.ok(
+    t.includes(
+      'Done to date: 38 of 48 planned to date. On this day: not home 2, refused 0, not found 0.',
+    ),
+  );
+});
+
+test('a trend line ends at the last day of data, not at zero for days to come', () => {
+  const points = (m) =>
+    find(
+      drawSaved(m),
+      (n) => n.type === 'svg' && n.props.viewBox === '0 0 120 26',
+    )[0].props.children[0].props.d.split(' L').length;
+  const m = JSON.parse(JSON.stringify(MONITOR));
+  const days = m.fieldwork.daily;
+  assert.strictEqual(points(m), days.length);
+  days.push({ ...days[1], date: '2026-11-25', completed: 0 });
+  assert.strictEqual(points(m), days.length - 1);
+});

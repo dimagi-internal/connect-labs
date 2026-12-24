@@ -646,12 +646,13 @@ def final_analysis(block: dict, visits: dict, fieldwork: dict) -> dict | None:
     rows = data["rows"]
     result = analysis.analyse(rows)
     outcomes = Counter(r["outcome"] for r in rows)
+    interviews = [r for r in rows if r["outcome"] == "completed"]  # the flags are about interviews, not visits
     result["cleaning"] = {
         "households": len(rows),
         "outcomes": dict(outcomes),
-        "flag_short": sum(1 for r in rows if r["flag_short"] == "yes"),
-        "flag_gps_far": sum(1 for r in rows if r["flag_gps_far"] == "yes"),
-        "flag_enumerator_backcheck": sum(1 for r in rows if r["flag_enumerator_backcheck"] == "yes"),
+        "flag_short": sum(1 for r in interviews if r["flag_short"] == "yes"),
+        "flag_gps_far": sum(1 for r in interviews if r["flag_gps_far"] == "yes"),
+        "flag_enumerator_backcheck": sum(1 for r in interviews if r["flag_enumerator_backcheck"] == "yes"),
         "backchecked": sum(1 for r in rows if r["backchecked"] == "yes"),
         "backcheck_disagree": sum(1 for r in rows if r["backcheck_agrees"] == "no"),
         "variables": len(data["codebook"]),
