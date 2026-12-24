@@ -1,0 +1,146 @@
+<?xml version="1.0" ?>
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa">
+  <h:head>
+    <h:title>Record outreach day</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/form-features-outreach" name="Record outreach day" version="1" uiVersion="1">
+          <clinic/>
+          <day/>
+          <person jr:template="">
+            <name/>
+            <age/>
+            <vaccines/>
+            <photo/>
+            <doses/>
+            <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+              <create>
+                <case_name/>
+                <owner_id/>
+                <case_type>outreach_person</case_type>
+              </create>
+              <update>
+                <age/>
+                <vaccines/>
+                <photo_name/>
+              </update>
+              <index>
+                <parent case_type="outreach_day"/>
+              </index>
+            </case>
+          </person>
+          <clinic_name/>
+          <people/>
+          <doses/>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+            <create>
+              <case_name/>
+              <owner_id/>
+              <case_type>outreach_day</case_type>
+            </create>
+            <update>
+              <clinic/>
+              <clinic_name/>
+              <day/>
+              <people/>
+              <doses/>
+            </update>
+          </case>
+          <delivery>
+            <deliver xmlns="http://commcareconnect.com/data/v1/learn" id="outreach_day">
+              <name>Outreach day</name>
+              <entity_id/>
+              <entity_name/>
+            </deliver>
+          </delivery>
+        </data>
+      </instance>
+      <instance id="commcaresession" src="jr://instance/session"/>
+      <instance id="casedb" src="jr://instance/casedb"/>
+      <instance id="clinic" src="jr://fixture/item-list:clinic"/>
+      <bind nodeset="/data/clinic" type="xsd:string" required="true()"/>
+      <bind nodeset="/data/day" type="xsd:date" required="true()" constraint=". &lt;= today()" jr:constraintMsg="The day can't be in the future."/>
+      <bind nodeset="/data/person/name" type="xsd:string" required="true()"/>
+      <bind nodeset="/data/person/age" type="xsd:int" required="true()" constraint=". &gt;= 0 and . &lt;= 120" jr:constraintMsg="Enter an age from 0 to 120."/>
+      <bind nodeset="/data/person/vaccines" required="true()" constraint="not(selected(., 'hpv')) or ../age &gt;= 9" jr:constraintMsg="HPV is for people aged 9 and over."/>
+      <bind nodeset="/data/person/photo" type="binary"/>
+      <bind nodeset="/data/person/doses" type="xsd:int" calculate="count-selected(../vaccines)"/>
+      <bind nodeset="/data/clinic_name" calculate="instance('clinic')/clinic_list/clinic[id = /data/clinic]/name"/>
+      <bind nodeset="/data/people" type="xsd:int" calculate="count(/data/person)"/>
+      <bind nodeset="/data/doses" type="xsd:int" calculate="sum(/data/person/doses)"/>
+      <bind nodeset="/data/case/@case_id" calculate="uuid()"/>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/create/case_name" calculate="concat(/data/clinic_name, ' ', /data/day)"/>
+      <bind nodeset="/data/case/create/owner_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/update/clinic" calculate="/data/clinic"/>
+      <bind nodeset="/data/case/update/clinic_name" calculate="/data/clinic_name"/>
+      <bind nodeset="/data/case/update/day" calculate="/data/day"/>
+      <bind nodeset="/data/case/update/people" calculate="/data/people"/>
+      <bind nodeset="/data/case/update/doses" calculate="/data/doses"/>
+      <bind nodeset="/data/person/case/@case_id" calculate="uuid()"/>
+      <bind nodeset="/data/person/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/person/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/person/case/create/case_name" calculate="../../../name"/>
+      <bind nodeset="/data/person/case/create/owner_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/person/case/update/age" calculate="../../../age"/>
+      <bind nodeset="/data/person/case/update/vaccines" calculate="../../../vaccines"/>
+      <bind nodeset="/data/person/case/update/photo_name" calculate="../../../photo"/>
+      <bind nodeset="/data/person/case/index/parent" calculate="/data/case/@case_id"/>
+      <bind nodeset="/data/delivery/deliver/entity_id" calculate="/data/case/@case_id"/>
+      <bind nodeset="/data/delivery/deliver/entity_name" calculate="/data/case/create/case_name"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="title">
+            <value>Record outreach day</value>
+          </text>
+        </translation>
+      </itext>
+    </model>
+  </h:head>
+  <h:body>
+    <select1 ref="/data/clinic">
+      <label>Clinic</label>
+      <itemset nodeset="instance('clinic')/clinic_list/clinic">
+        <label ref="name"/>
+        <value ref="id"/>
+      </itemset>
+    </select1>
+    <input ref="/data/day">
+      <label>Day</label>
+    </input>
+    <group ref="/data/person">
+      <label>Person</label>
+      <repeat nodeset="/data/person">
+        <input ref="/data/person/name">
+          <label>Name</label>
+        </input>
+        <input ref="/data/person/age">
+          <label>Age in years</label>
+        </input>
+        <select ref="/data/person/vaccines">
+          <label>Vaccines given</label>
+          <item>
+            <label>BCG</label>
+            <value>bcg</value>
+          </item>
+          <item>
+            <label>Polio (OPV)</label>
+            <value>opv</value>
+          </item>
+          <item>
+            <label>MMR</label>
+            <value>mmr</value>
+          </item>
+          <item>
+            <label>HPV</label>
+            <value>hpv</value>
+          </item>
+        </select>
+        <upload mediatype="image/*" ref="/data/person/photo">
+          <label>Photo (optional)</label>
+        </upload>
+      </repeat>
+    </group>
+  </h:body>
+</h:html>
