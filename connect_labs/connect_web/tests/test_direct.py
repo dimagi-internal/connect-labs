@@ -336,6 +336,14 @@ def test_hq_refusing_the_form_is_reported_not_hidden(acting, servers):
 
 
 @pytest.mark.django_db
+def test_a_form_hq_did_not_confirm_is_not_called_unsaved(acting, servers):
+    servers.receiver_status = 504
+    answers = {"close_reason": "moved", "close_date": "2026-12-17"}
+    error = _post(acting, "submit", form=CLOSE, case_id=FOLLOW_UP, answers=answers).json()["error"]
+    assert error["code"] == "SAVE_NOT_CONFIRMED" and "may already be saved" in error["message"]
+
+
+@pytest.mark.django_db
 def test_contract_forms_and_cases_routes(acting, servers):
     d = _post(acting, "contract", form=LOG_CONTACT).json()
     assert d["eligible"] and d["case_type"] == "hearing_followup"

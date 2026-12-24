@@ -183,6 +183,10 @@ class InvalidInput(ConnectWebError):
 
 #: Our own code for connect-id's "200 with attempts_left" answer.
 INCORRECT_BACKUP_CODE = "INCORRECT_BACKUP_CODE"
+#: Our own code for a form CommCare HQ never confirmed: it may have been saved.
+SAVE_NOT_CONFIRMED = "SAVE_NOT_CONFIRMED"
+#: Our own code for a form CommCare HQ never confirmed: it may have been saved.
+SAVE_NOT_CONFIRMED = "SAVE_NOT_CONFIRMED"
 #: Our own code for a claim refused by the learn-complete guard.
 LEARNING_INCOMPLETE = "LEARNING_INCOMPLETE"
 #: Our own code for a failed start_learn_app (Connect answers a bare 500 when the access has no invite).
@@ -208,6 +212,9 @@ INVALID_INPUT = "INVALID_INPUT"
 SAFE_EXTRA = {"attempts_left", "retry_after_seconds"}
 
 PLAIN_LANGUAGE = {
+    SAVE_NOT_CONFIRMED: (
+        "CommCare HQ didn't confirm this, so it may already be saved. Look for it before you send it again."
+    ),
     # PersonalID (connect-id users/const.py ErrorCodes)
     INCORRECT_BACKUP_CODE: (
         "PersonalID didn't accept this worker's backup code. Sign-in is paused for this worker so the "
