@@ -25,18 +25,18 @@ A smaller caseload is downloaded whole every time, because that is as quick as s
 24 December 2026, on a CommCare HQ test server (4 vCPU, 32 GB) with demo data, over HTTPS from another
 AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is network.
 
-|                                             | 60 cases | 3,308 cases  | 5,340 cases               |
-| ------------------------------------------- | -------- | ------------ | ------------------------- |
-| Whole restore                               | 0.33 s   | 2.6 s        | 4.0 s                     |
-| What changed since the last one             | 0.29 s   | 0.33 s       | 0.40 s                    |
-| **Changes, applied and confirmed (step 3)** | not used | not measured | **0.75 s**                |
-| Filter or count, once in memory             | < 1 ms   | < 1 ms       | < 1 ms                    |
-| Remote search, one filter                   | 0.22 s   | not measured | 0.31 s, 500 of 1,560 rows |
-| Saved query: a filtered list                | not measured | not measured | 0.32 s, 156 rows      |
+|                                             | 60 cases     | 3,308 cases  | 5,340 cases               |
+| ------------------------------------------- | ------------ | ------------ | ------------------------- |
+| Whole restore                               | 0.33 s       | 2.6 s        | 4.0 s                     |
+| What changed since the last one             | 0.29 s       | 0.33 s       | 0.40 s                    |
+| **Changes, applied and confirmed (step 3)** | not used     | not measured | **0.75 s**                |
+| Filter or count, once in memory             | < 1 ms       | < 1 ms       | < 1 ms                    |
+| Remote search, one filter                   | 0.22 s       | not measured | 0.31 s, 500 of 1,560 rows |
+| Saved query: a filtered list                | not measured | not measured | 0.32 s, 156 rows          |
 | Saved query: more than 500 match            | not measured | not measured | 0.32 s, 500 of 1,560 rows |
-| Saved query: a count by group               | not measured | not measured | 0.31 s                |
-| Saved query: people joined to households    | not measured | not measured | 0.32 s, 277 rows      |
-| Submit a form                               | 0.35 s   | not measured | 0.26 s                    |
+| Saved query: a count by group               | not measured | not measured | 0.31 s                    |
+| Saved query: people joined to households    | not measured | not measured | 0.32 s, 277 rows          |
+| Submit a form                               | 0.35 s       | not measured | 0.26 s                    |
 
 - **A whole restore takes about 0.7 ms a case.** At 10,000 cases that would be about 7 s. This is worked
   out from the three sizes, not measured.
