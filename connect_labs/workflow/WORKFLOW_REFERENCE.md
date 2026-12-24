@@ -2305,6 +2305,16 @@ visit_columns: # derived per-visit columns added to Layer 1
   - name: metres_moved
     distance_from_previous:
       { lat: lat, lon: lon, partition_by: [entity_id], order_by: visit_date }
+  # 1 / 0: any OTHER visit of the group within 20 m, before or after (a lookup takes near_other too)
+  - name: near_another
+    near_other:
+      {
+        lat: lat,
+        lon: lon,
+        within_m: 20,
+        differs: entity_id,
+        partition_by: [username, visit_date],
+      }
 pipelines:
   entity: visits # + extra_fields: {<column>: <pipeline alias>} -- same forms, another pipeline's paths
   lookups: # another SOURCE's own rows (CommCare HQ forms), joined per opportunity on a key

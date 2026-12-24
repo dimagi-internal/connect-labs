@@ -38,6 +38,7 @@ from connect_labs.labsdata.sql_functions import narrow
 from connect_labs.semantic import legacy
 from connect_labs.semantic.model import (
     LOOKUP_PICKS,
+    MAX_NEAR_M,
     NULL_AS_TYPES,
     VISIT_COLUMN_KINDS,
     WINDOW_KINDS,
@@ -742,14 +743,52 @@ def _identifier_problem(value: Any, label: str) -> list[str]:
     return []
 
 
+def _within_problem(value: Any, label: str) -> list[str]:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value <= MAX_NEAR_M:
+        return [f"{label}: must be a number of metres above 0 and at most {MAX_NEAR_M}"]
+    return []
+
+
+#: Columns the engine adds beside a lookup's own while it looks for near rows.
+_NEAR_HELPERS = frozenset({"opportunity_id", "lookup_key", "near_day", "near_out"})
+
+
+def _lookup_near_problems(near: Any, label: str, spec: dict, outputs: set[str]) -> list[str]:
+    if not isinstance(near, dict):
+        return [f"{label}: must be a mapping of name, lat, lon, within_m and where"]
+    problems = _identifier_problem(near.get("name"), f"{label}.name")
+    problems += _within_problem(near.get("within_m"), f"{label}.within_m")
+    fields = spec.get("fields") if isinstance(spec.get("fields"), dict) else {}
+    where = near.get("where") or {}
+    if not isinstance(where, dict):
+        problems.append(f"{label}.where: must be a mapping of a field of this lookup -> one word")
+        where = {}
+    for key, column in (("lat", near.get("lat")), ("lon", near.get("lon")), *(("where", c) for c in where)):
+        if not isinstance(column, str) or column not in fields:
+            problems.append(f"{label}.{key}: {column!r} is not one of this lookup's fields")
+    for column, word in where.items():
+        if not isinstance(word, str) or not _WORD.match(word):
+            problems.append(f"{label}.where.{column}: {word!r} must match ^[A-Za-z0-9_]+$")
+    if spec.get("pick", "latest") not in ("latest", "earliest"):
+        problems.append(f"{label}: needs pick latest or earliest -- a max, min or count has no location")
+    for column in (near.get("name"), *fields):
+        if isinstance(column, str) and (column in _NEAR_HELPERS or column.startswith("near__")):
+            problems.append(f"{label}: {column!r} is a name near_other uses itself -- choose another")
+    if isinstance(near.get("name"), str):
+        if near["name"] in outputs:
+            problems.append(f"{label}.name: {near['name']!r} is already a Layer-1 column")
+        outputs.add(near["name"])
+    return problems
+
+
 def _window_column_problems(spec: Any, label: str, kind: str) -> list[str]:
-    """A `previous` / `distance_from_previous` visit column: every name it reads is a
+    """A `previous` / `distance_from_previous` / `near_other` visit column: every name it reads is a
     Layer-1 column, so each must be a plain identifier -- they are spliced into a
     window clause, never parsed as SQL."""
     if not isinstance(spec, dict):
         return [f"{label}: must be a mapping"]
     problems: list[str] = []
-    reads = ("column",) if kind == "previous" else ("lat", "lon")
+    reads = {"previous": ("column",), "near_other": ("lat", "lon", "differs")}.get(kind, ("lat", "lon"))
     for key in reads:
         problems += _identifier_problem(spec.get(key), f"{label}.{key}")
     partition = spec.get("partition_by")
@@ -759,6 +798,12 @@ def _window_column_problems(spec: Any, label: str, kind: str) -> list[str]:
     else:
         for n in names:
             problems += _identifier_problem(n, f"{label}.partition_by")
+    if kind == "near_other":
+        problems += _within_problem(spec.get("within_m"), f"{label}.within_m")
+        for key in ("order_by", "skip_null"):
+            if key in spec:
+                problems.append(f"{label}.{key}: not an option here -- every other visit counts, before or after")
+        return problems
     problems += _identifier_problem(spec.get("order_by"), f"{label}.order_by")
     if "skip_null" in spec and not isinstance(spec["skip_null"], bool):
         problems.append(f"{label}.skip_null: must be true or false")
@@ -834,6 +879,8 @@ def _lookup_problems(lookups: Any, *, seen_columns: set[str]) -> list[str]:
         pick = spec.get("pick", "latest")
         if pick not in LOOKUP_PICKS:
             problems.append(f"{label}.pick: {pick!r} must be one of {', '.join(LOOKUP_PICKS)}")
+        if spec.get("near_other") is not None:
+            problems += _lookup_near_problems(spec["near_other"], f"{label}.near_other", spec, outputs)
     return problems
 
 
