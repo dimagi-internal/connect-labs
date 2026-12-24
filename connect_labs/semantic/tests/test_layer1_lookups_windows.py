@@ -470,6 +470,39 @@ def test_near_other_matches_comparing_every_pair(db):
     assert {near for _, near, _ in rows} == {0, 1}
 
 
+def test_near_other_reads_text_that_is_no_number_as_no_reading(db):
+    _visit(OPP, "a1", "ada", "2026-10-01", "m1", 9.0, 7.0)
+    _visit(OPP, "a2", "ada", "2026-10-01", "m2", 9.0, 7.0)
+    _visit(OPP, "a3", "ada", "2026-10-01", "m3", "n/a", 7.0)
+    raw = {**PROPS, "visit_columns": [{**NEAR, "near_other": {**NEAR["near_other"], "lat": "raw_lat"}}]}
+    sql = _near_sql(raw).replace("b.raw_lat", "(CASE b.visit_id WHEN 'a3' THEN 'n/a' ELSE '9.0' END)")
+    sql = sql.replace("n.raw_lat", "(CASE n.visit_id WHEN 'a3' THEN 'n/a' ELSE '9.0' END)")
+    assert _rows(sql, "near_v") == {"a1": (1,), "a2": (1,), "a3": (None,)}
+
+
+def test_near_other_keeps_a_tiny_distance_in_its_frame(db):
+    col = {**NEAR, "near_other": {**NEAR["near_other"], "within_m": 1e-8}}
+    sql = _near_sql({**PROPS, "visit_columns": [col]})
+    assert "BETWEEN 0.000000000000 PRECEDING" not in sql
+    _visit(OPP, "a1", "ada", "2026-10-01", "m1", 9.0, 7.0)
+    _visit(OPP, "a2", "ada", "2026-10-01", "m2", 9.0, 7.0)
+    assert set(_rows(sql, "near_v").values()) == {(1,)}
+
+
+def test_an_optional_near_other_is_null_until_the_pipeline_has_its_input(db):
+    col = {**NEAR, "optional": True, "near_other": {**NEAR["near_other"], "lat": "not_yet"}}
+    _visit(OPP, "a1", "ada", "2026-10-01", "m1", 9.0, 7.0)
+    sql = _near_sql({**PROPS, "visit_columns": [col, {"name": "near_twice", "sql": "near_v * 2"}]})
+    assert _rows(sql, "near_v", "near_twice") == {"a1": (None, None)}
+
+
+@pytest.mark.parametrize("name", ["near_day", "near_out", "lookup_key", "opportunity_id", "near__lat"])
+def test_a_near_other_name_the_engine_uses_itself_is_refused(name):
+    props = _home_props()
+    props["pipelines"]["lookups"]["reg"]["near_other"]["name"] = name
+    assert any("uses itself" in p for p in model_problems(props))
+
+
 def _home_config():
     return _hq_config(
         REG_PIPELINE,

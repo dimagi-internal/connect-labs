@@ -149,13 +149,23 @@ FROM (
 ) x"""
 
     lookup_cols, lookup_joins = lookups_sql(model.lookups, lookup_configs, opps)
-    window_cols = "".join(f",\n  {window_column_sql(c)}" for c in windows)
+    # An optional near_other whose input the pipeline does not produce (yet) is NULL, as
+    # the row-level kinds are.
+    absent = {
+        c.name
+        for c in windows
+        if c.kind == "near_other" and c.optional and available is not None and not _reads(c) <= available
+    }
+    window_cols = "".join(
+        f",\n  NULL::{c.null_as or 'numeric'} AS {c.name}" if c.name in absent else f",\n  {window_column_sql(c)}"
+        for c in windows
+    )
     joined = f"""SELECT
   b.*{lookup_cols}{window_cols}
 FROM (
 {ex}
 ) b{lookup_joins}"""
-    nears = [c for c in windows if c.kind == "near_other"]
+    nears = [c for c in windows if c.kind == "near_other" and c.name not in absent]
     if nears:
         # A window's result cannot feed a subquery at its own level, so the rows each
         # frame collected are measured one level up -- still below the row-level
@@ -334,7 +344,9 @@ def lookups_sql(lookups, configs: dict[str, Any], opps: list[int]) -> tuple[str,
 
 
 def _coordinate_sql(column: str) -> str:
-    return f"NULLIF(({column})::text, '')::float"
+    """A coordinate as a number; text that is not one is a missing reading, not an error."""
+    number = "^\\s*[-+]?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]{1,2})?\\s*$"
+    return f"CASE WHEN ({column})::text ~ '{number}' THEN ({column})::text::float END"
 
 
 def _near_frames_sql(values: dict[str, str], partition: str, lat: str, within_m: float, name: str) -> str:
@@ -346,7 +358,7 @@ def _near_frames_sql(values: dict[str, str], partition: str, lat: str, within_m:
     wide; the exact distance is measured afterwards.
     """
     reach = float(within_m) / 110000.0
-    frame = f"PARTITION BY {partition} ORDER BY {lat} RANGE BETWEEN {reach:.12f} PRECEDING AND {reach:.12f} FOLLOWING"
+    frame = f"PARTITION BY {partition} ORDER BY {lat} RANGE BETWEEN {reach!r} PRECEDING AND {reach!r} FOLLOWING"
     return ", ".join(f"ARRAY_AGG({value}) OVER ({frame}) AS {name}__{part}" for part, value in values.items())
 
 

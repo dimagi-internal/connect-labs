@@ -110,7 +110,7 @@ def compute(entries: list[dict], props_doc: dict, configs: dict) -> dict:
             layer1(column, _field_paths(config, field_name) or [])
         if lookup.near_other:
             near = lookup.near_other
-            sources = [lookup.fields.get(c) for c in (near.lat, near.lon, *(c for c, _ in near.where))]
+            sources = [lookup.key, *(lookup.fields.get(c) for c in (near.lat, near.lon, *(c for c, _ in near.where)))]
             layer1(near.name, [p for s in sources if s for p in _field_paths(config, s) or []])
     for column in BASE_COLUMNS:
         nodes[column] = {

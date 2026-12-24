@@ -749,6 +749,10 @@ def _within_problem(value: Any, label: str) -> list[str]:
     return []
 
 
+#: Columns the engine adds beside a lookup's own while it looks for near rows.
+_NEAR_HELPERS = frozenset({"opportunity_id", "lookup_key", "near_day", "near_out"})
+
+
 def _lookup_near_problems(near: Any, label: str, spec: dict, outputs: set[str]) -> list[str]:
     if not isinstance(near, dict):
         return [f"{label}: must be a mapping of name, lat, lon, within_m and where"]
@@ -767,6 +771,9 @@ def _lookup_near_problems(near: Any, label: str, spec: dict, outputs: set[str]) 
             problems.append(f"{label}.where.{column}: {word!r} must match ^[A-Za-z0-9_]+$")
     if spec.get("pick", "latest") not in ("latest", "earliest"):
         problems.append(f"{label}: needs pick latest or earliest -- a max, min or count has no location")
+    for column in (near.get("name"), *fields):
+        if isinstance(column, str) and (column in _NEAR_HELPERS or column.startswith("near__")):
+            problems.append(f"{label}: {column!r} is a name near_other uses itself -- choose another")
     if isinstance(near.get("name"), str):
         if near["name"] in outputs:
             problems.append(f"{label}.name: {near['name']!r} is already a Layer-1 column")
