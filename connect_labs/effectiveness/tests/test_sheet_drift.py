@@ -62,6 +62,19 @@ def test_the_task_logs_an_error_on_drift_and_returns_the_models(monkeypatch, cap
     assert any("chc" in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
 
 
+def test_the_error_says_which_cells_moved(monkeypatch, caplog):
+    cells = [{"column": "Nigeria", "row": f"Row {i}", "vendored": 2.0, "live": 1.5} for i in range(8)]
+    drifted = report("chc", False) | {"differing": cells, "rows_missing_in_live": ["Gone"]}
+    monkeypatch.setattr(sheet_drift, "check_all", lambda: [drifted, report("kc", True)])
+    with caplog.at_level(logging.ERROR, logger=tasks.logger.name):
+        tasks.check_model_sheets()
+    said = caplog.records[0].getMessage()
+    assert "chc: 8 of 10 cells differ, 1 rows missing" in said
+    assert "Nigeria / Row 0 2 -> 1.5" in said and "row not in the Sheet: Gone" in said
+    assert "Row 5" not in said  # the first few, not a whole tab
+    assert "kc" not in said
+
+
 def test_the_task_is_quiet_when_in_sync(monkeypatch, caplog):
     monkeypatch.setattr(sheet_drift, "check_all", lambda: [report("chc", True)])
     with caplog.at_level(logging.ERROR, logger=tasks.logger.name):
