@@ -1645,7 +1645,9 @@ function WorkflowUI({ definition, instance, scope, view }) {
                 </thead>
                 <tbody>
                   {pv.assignments.map(function (a) {
-                    var s = ASSIGNED[a.status] || ['review', a.status];
+                    var s = a.also_interviews
+                      ? ['review', 'Also interviews']
+                      : ASSIGNED[a.status] || ['review', a.status];
                     return (
                       <tr key={a.id}>
                         <td style={first}>{a.id}</td>
@@ -1929,7 +1931,10 @@ function WorkflowUI({ definition, instance, scope, view }) {
                     )}
                   >
                     {e.backcheck_n
-                      ? pct(e.backcheck_disagreement) + ' of ' + e.backcheck_n
+                      ? pct(e.backcheck_disagreement) +
+                        ' of ' +
+                        e.backcheck_n +
+                        (e.backcheck_n === 1 ? ' answer' : ' answers')
                       : '—'}
                   </td>
                   <td style={Object.assign({}, first, { fontSize: '0.72rem' })}>
@@ -2131,12 +2136,27 @@ function WorkflowUI({ definition, instance, scope, view }) {
       <div style={small}>
         {(fw.backchecks && fw.backchecks.drawn) || 0} drawn (
         {pct(fw.backchecks && fw.backchecks.share_drawn)} of completed
-        interviews; the guidance is 10 to 20%),{' '}
-        {(fw.backchecks && fw.backchecks.revisited) || 0} re-visited by somebody
-        else from the same organisation, never the enumerator who did the
-        interview. Questions whose answers should not change; over 10%
-        disagreement is J-PAL's red flag.
+        interviews), {(fw.backchecks && fw.backchecks.revisited) || 0} visited
+        {fw.backchecks && fw.backchecks.reached !== undefined
+          ? ', ' + fw.backchecks.reached + ' found somebody home'
+          : ''}
+        . Done by somebody else from the same organisation, never the enumerator
+        who did the interview. Over 10% disagreement is a red flag.
       </div>
+      {bc.next_draw && bc.next_draw.since_last ? (
+        <div style={{ fontSize: '0.85rem', marginTop: '0.3rem' }}>
+          <b>Next draw by {dayLabel(bc.next_draw.draw_by)}:</b>{' '}
+          {bc.next_draw.since_last} interview
+          {bc.next_draw.since_last === 1 ? '' : 's'} finished since the last
+          one.
+        </div>
+      ) : null}
+      {bc.by_interviewers ? (
+        <div style={{ color: ROSE, fontSize: '0.85rem', marginTop: '0.3rem' }}>
+          {bc.by_interviewers} done by people who also do interviews. The
+          organisation should name one or two people who only do back checks.
+        </div>
+      ) : null}
       {samePerson.length ? (
         <div style={{ color: ROSE, fontSize: '0.85rem', marginTop: '0.3rem' }}>
           {samePerson.length} done by the enumerator who did the interview, so
@@ -2155,7 +2175,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
             <tr>
               <th style={headFirst}>Enumerator checked</th>
               <th style={head}>Drawn</th>
-              <th style={head}>Re-visited</th>
+              <th style={head}>Somebody home</th>
               {qs.map(function (qq) {
                 return (
                   <th key={qq.question} style={head}>
@@ -2164,6 +2184,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
                 );
               })}
               <th style={head}>Agreement</th>
+              <th style={head}>Answers</th>
+              <th style={headFirst}>Next step</th>
             </tr>
           </thead>
           <tbody>
@@ -2180,9 +2202,21 @@ function WorkflowUI({ definition, instance, scope, view }) {
                       </td>
                     );
                   })}
-                  <td style={Object.assign({}, cell, rose(e.flag))}>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(
+                        e.overall &&
+                          e.overall.n > 0 &&
+                          1 - e.overall.share > 0.1,
+                      ),
+                    )}
+                  >
                     {pct(e.overall && e.overall.share)}
                   </td>
+                  <td style={cell}>{(e.overall && e.overall.n) || 0}</td>
+                  <td style={first}>{e.next_step || '—'}</td>
                 </tr>
               );
             })}

@@ -5,8 +5,9 @@ a QUARTER: one frame is drawn per quarter and issued as three monthly batches, e
 the list groups and a third of each ward's rooftop clusters. Reports pool the last three batches (a
 rolling quarter) for estimates, and judge each month's list groups on their own with LQAS.
 
-A random tenth of each batch's completed households is re-visited by a separate back-check team
-(``draw_backchecks``), blinded the same way: a neutral id (``BC-0001``) and a point.
+A random fifth of each batch's completed households (the study's share) is re-visited by somebody
+else (``draw_backchecks``), blinded the same way: a neutral id (``BC-0001``) and a point. Drawn every
+few days from finished interviews, with every enumerator checked at least once a week.
 
 Ids and Connect work areas
     Household ids run on across batches and quarters (``HH-0001`` … ``HH-0956`` …), so a work-area
@@ -24,7 +25,7 @@ from __future__ import annotations
 import math
 import random
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from connect_labs.microplans.followup import survey
 from connect_labs.microplans.followup.frame import GROUPS
@@ -41,7 +42,8 @@ QUARTER_DEFAULTS = {
     "target_clusters": 32,
     "primary_per_psu": 8,
     "exclude_quarters": 2,  # a list household surveyed in the last N quarters is not drawn again
-    "backcheck_share": 0.10,
+    # J-PAL and IPA: at least 10% of interviews; 15-20% for a small survey, which these are.
+    "backcheck_share": 0.20,
     "enumerators": 6,  # survey enumerators a batch is dealt to (followup.workplan)
     "backcheckers": 2,
 }
@@ -79,8 +81,25 @@ STABLE_QUESTIONS = (
     ("received_rutf", "Received RUTF"),
 )
 
-#: An enumerator whose answers disagree with the back check on more than this share gets a flag.
-BACKCHECK_FLAG_DISAGREEMENT = 0.15
+#: An enumerator whose answers disagree with the back check on more than this share gets a flag
+#: (J-PAL and IPA: over 10% is a red flag). Every page and the dataset read this one number.
+BACKCHECK_FLAG_DISAGREEMENT = 0.10
+
+#: Under this many compared answers (about seven back checks) a flag only means "check more".
+BACKCHECK_FEW_ANSWERS = 20
+
+
+def backcheck_next_step(disagreement: float | None, answers: int) -> str | None:
+    """What to do about an enumerator's back checks, after IPA's action plan; None below the flag."""
+    if disagreement is None or disagreement <= BACKCHECK_FLAG_DISAGREEMENT:
+        return None
+    if answers < BACKCHECK_FEW_ANSWERS:
+        return "Check more of their interviews"
+    if disagreement >= 0.40:
+        return "Redo those interviews, check the rest"
+    if disagreement >= 0.20:
+        return "Re-visit one together, check 3 more"
+    return "Warn, then check more"
 
 
 def recurring_config(payload: dict | None) -> dict:
@@ -363,14 +382,20 @@ def draw_backchecks(
     start_number: int,
     occupied: set,
     draw: int,
+    now: datetime | None = None,
     batches: set | None = None,
     redo: list[dict] | None = None,
     prefix: str = "BC",
     width: int = 4,
 ) -> list[dict]:
-    """A random ``share`` (at least one) of each batch's completed households, for re-visiting.
+    """A random ``share`` (at least one) of each batch's completed households, for re-visiting, with
+    every enumerator checked at least once a week.
 
-    ``completed`` are survey visits that reached the household: ``{household_id, enumerator}``.
+    An enumerator with no back check drawn in the week before ``now`` gets one first, at random from
+    their own interviews; the rest of the share is drawn from everybody's. Interviews of the last few
+    days go before older ones, so that a re-visit comes within a week.
+
+    ``completed`` are survey visits that reached the household: ``{household_id, enumerator, visited_at}``.
     ``already`` are the back-check rows drawn before: a batch is topped up to its share of what is
     completed now, never re-drawn. ``redo`` are drawn rows whose only visit was by the original
     enumerator: each gets a new row (``replaces`` = the old id), since Connect counts its old work area
@@ -378,29 +403,67 @@ def draw_backchecks(
     enumerator, quarter, batch, number, lat, lon, cell, draw}``; ``occupied`` (cells used in the
     back-check opportunity) is updated in place."""
     by_id = {r["id"]: r for r in key_rows}
+    now = now or datetime.now(timezone.utc)
     done_by_batch: dict[tuple, dict] = defaultdict(dict)
+    finished: dict[str, datetime | None] = {}
     for visit in completed:
         row = by_id.get(visit["household_id"])
         if row is None:
             continue
         key = (int(row["quarter"]), int(row["batch"]))
+        if batches is not None and key not in batches:
+            continue
         done_by_batch[key][row["id"]] = visit.get("enumerator") or ""
+        finished[row["id"]] = _moment(visit.get("visited_at"))
     checked = defaultdict(set)
     for r in already:
         checked[(int(r["quarter"]), int(r["batch"]))].add(r["household_id"])
     rng = random.Random(seed)
     out = []
     number = int(start_number)
+
+    def within(hid, days):
+        when = finished.get(hid)
+        return when is not None and when > now - timedelta(days=days)
+
+    # First, everybody whose work has not been checked for a week.
+    first = defaultdict(set)
+    if share > 0:
+        ever = {r.get("enumerator") for r in already}
+        lately = {
+            r.get("enumerator")
+            for r in already
+            if (when := _moment(r.get("drawn_at"))) is not None and when > now - timedelta(days=BACKCHECK_EACH_DAYS)
+        }
+        open_by_enumerator = defaultdict(list)
+        for key in sorted(done_by_batch):
+            for hid, who in sorted(done_by_batch[key].items()):
+                if who and who not in lately and hid not in checked[key]:
+                    open_by_enumerator[who].append((key, hid))
+        for who in sorted(open_by_enumerator):
+            theirs = open_by_enumerator[who]
+            pool = [c for c in theirs if within(c[1], BACKCHECK_EACH_DAYS)]
+            if not pool and who not in ever:
+                pool = theirs
+            if pool:
+                key, hid = rng.choice(pool)
+                first[key].add(hid)
+
     for key in sorted(done_by_batch):
-        if batches is not None and key not in batches:
-            continue
         done = done_by_batch[key]
         want = max(1, math.ceil(share * len(done) - 1e-9)) if done and share > 0 else 0
-        take = want - len(checked[key])
-        candidates = sorted(set(done) - checked[key])
-        if take <= 0 or not candidates:
-            continue
-        for hid in rng.sample(candidates, min(take, len(candidates))):
+        chosen = sorted(first[key])
+        take = want - len(checked[key]) - len(chosen)
+        candidates = sorted(set(done) - checked[key] - first[key])
+        for pool in (
+            [h for h in candidates if within(h, BACKCHECK_FRESH_DAYS)],
+            [h for h in candidates if not within(h, BACKCHECK_FRESH_DAYS)],
+        ):
+            if take > 0 and pool:
+                picked = rng.sample(pool, min(take, len(pool)))
+                chosen += picked
+                take -= len(picked)
+        for hid in chosen:
             row = by_id[hid]
             cell = free_cell(row["lat"], row["lon"], occupied)
             occupied.add(cell)
@@ -512,9 +575,42 @@ def latest_visits(visits: list[dict]) -> dict:
     return out
 
 
-#: Field days a drawn back check has to be done in, so that the word that a household is being
-#: checked has little time to travel.
-BACKCHECK_FIELD_DAYS = 5
+#: Back checks are drawn every few days from the interviews finished so far, and each has this many
+#: field days, so a re-visit comes within a week of the interview (IPA: a week at most) and the word
+#: that a household is being checked has little time to travel.
+BACKCHECK_DRAW_EVERY_DAYS = 3
+BACKCHECK_FIELD_DAYS = 3
+#: An interview this recent can still be re-visited within a week.
+BACKCHECK_FRESH_DAYS = 4
+#: Every enumerator is checked at least this often (IPA: once a week).
+BACKCHECK_EACH_DAYS = 7
+
+
+def _moment(value) -> datetime | None:
+    """An ISO moment (or a datetime) as an aware datetime, or None."""
+    from django.utils.dateparse import parse_datetime
+
+    when = value if isinstance(value, datetime) else parse_datetime(str(value or ""))
+    if when is not None and when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when
+
+
+def next_draw(completed: list[dict], backcheck_rows: list[dict]) -> dict:
+    """The interviews finished since the last draw, and the day the next one should be made by:
+    ``{since_last, draw_by}`` (``draw_by`` None when there are none)."""
+    drawn = {r["household_id"] for r in backcheck_rows}
+    draws = [when for r in backcheck_rows if (when := _moment(r.get("drawn_at"))) is not None]
+    last = max(draws) if draws else None
+    since = [
+        when
+        for v in completed
+        if v.get("household_id") not in drawn
+        and (when := _moment(v.get("visited_at"))) is not None
+        and (last is None or when > last)
+    ]
+    by = min(since) + timedelta(days=BACKCHECK_DRAW_EVERY_DAYS) if since else None
+    return {"since_last": len(since), "draw_by": f"{by:%Y-%m-%d}" if by else None}
 
 
 def backcheck_due(row: dict):
@@ -596,6 +692,7 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
             for q, label in STABLE_QUESTIONS
         ]
         share = agree / n if n else None
+        disagreement = (1 - share) if share is not None else None
         enumerators.append(
             {
                 "enumerator": name,
@@ -603,7 +700,8 @@ def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backchec
                 "revisited": e["revisited"],
                 "questions": questions,
                 "overall": {"n": n, "agree": agree, "share": share},
-                "flag": share is not None and (1 - share) > BACKCHECK_FLAG_DISAGREEMENT,
+                "flag": disagreement is not None and disagreement > BACKCHECK_FLAG_DISAGREEMENT,
+                "next_step": backcheck_next_step(disagreement, n),
             }
         )
     return {
@@ -714,8 +812,6 @@ def simulate_backcheck_visits(
 
     It re-asks the stable questions; answers mostly match the survey's, except for
     ``SIM_CARELESS``'s households, where about a third disagree."""
-    from datetime import timedelta
-
     rng = random.Random(seed)
     out = []
     for row in sorted(backcheck_rows, key=lambda r: r["id"]):
@@ -759,8 +855,6 @@ SIM_SPEED_KMH = 4.0
 
 def _field_date(issued_at, day: int):
     """The ``day``-th field day (1-based) after a batch is issued, skipping Sundays."""
-    from datetime import timedelta
-
     from django.utils.dateparse import parse_datetime
 
     issued = parse_datetime(str(issued_at)) if not hasattr(issued_at, "year") else issued_at
@@ -783,8 +877,6 @@ def simulate_planned_visits(
     slips to the next field day. ``SIM_CARELESS`` rushes: interviews of about 12 minutes, and on
     some days many points recorded from one spot. Returns visits with ``started_at`` (form opened)
     and ``visited_at`` (form finished). Same inputs, same visits."""
-    from datetime import timedelta
-
     from connect_labs.microplans.followup import workplan
 
     rng = random.Random(seed)
@@ -867,8 +959,6 @@ def simulate_planned_backchecks(
             plans[a["household_id"]] = a
     planned = [r for r in backcheck_rows if r["id"] in plans]
     rest = [r for r in backcheck_rows if r["id"] not in plans]
-    from datetime import timedelta
-
     from django.utils.dateparse import parse_datetime
 
     fallback = datetime.now(timezone.utc) - timedelta(days=3)

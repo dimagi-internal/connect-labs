@@ -6,7 +6,7 @@ first (``ProgramPlanDataAccess`` does it): every function here takes an already-
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from django.db import transaction
 from django.utils.dateparse import parse_datetime
@@ -559,6 +559,21 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         visits["backcheck"],
     )
     result["backchecks"]["same_person"] = same_person_backchecks(block, visits)
+    interviewers = survey_team(block, visits["survey"])
+    result["backchecks"]["by_interviewers"] = sum(
+        1
+        for v in rec.latest_visits(visits["backcheck"]).values()
+        if str(v.get("enumerator") or "").strip().casefold() in interviewers
+    )
+    if not block["recurring"].get("closed_at"):
+        result["backchecks"]["next_draw"] = rec.next_draw(
+            [
+                v
+                for v in rec.latest_visits(visits["survey"]).values()
+                if (v.get("answers") or {}).get("reached") == survey.YES
+            ],
+            backcheck_rows(block),
+        )
     from connect_labs.microplans.followup import fieldwork_monitor
 
     cfg = rec.recurring_config(block["recurring"].get("config"))
@@ -747,65 +762,52 @@ def issue_next_batch(da, plan, at: datetime | None = None) -> dict | None:
     return pending[0]
 
 
-def _interviewing_over(block: dict, batch: dict, visited: set, at: datetime | None) -> tuple[bool, str | None]:
-    """``(over, last day)`` for an issued batch: every household was visited, a later batch is out, or
-    its last field day has come."""
-    from connect_labs.microplans.followup import recurring as rec
-
-    if (block.get("recurring") or {}).get("closed_at"):
-        return True, None
-    if any(int(b["number"]) > int(batch["number"]) for b in issued_batches(block)):
-        return True, None
-    if all(r["id"] in visited for r in batch_key_rows(block, batch)):
-        return True, None
-    number = str(int(batch["number"]))
-    entry = assignments(block).get(number) or planned_entries(block).get(number) or {}
-    days = [int(d["day"]) for d in (entry.get("plan") or {}).get("days") or []]
-    length = max(days) if days else (6 if period_word(block) == "week" else 26)
-    last = rec._field_date(entry.get("starts_at") or batch["issued_at"], length)
-    now = at if at is not None else datetime.now(timezone.utc)
-    return now.date() >= last.date(), f"{last:%Y-%m-%d}"
+def survey_team(block: dict, survey_visits: list[dict] | None = None) -> set[str]:
+    """Everybody who does (or is planned to do) the study's interviews, case-folded."""
+    entries = [*assignments(block).values(), *planned_entries(block).values()]
+    names = {str(e) for a in entries for e in a.get("enumerators") or []}
+    names |= {str(v.get("enumerator") or "") for v in survey_visits or []}
+    return {n.strip().casefold() for n in names if n.strip()}
 
 
-def backchecks_ready(block: dict, survey_visits: list[dict], at: datetime | None = None) -> tuple[list, list]:
-    """``(ready, waiting)`` issued batches for a back-check draw. A batch is drawn only once its
-    interviewing is over: the organisation is told which interviews are checked and whose they are, and
-    must not learn it while that enumerator is still working through the batch. ``waiting`` is
-    ``[{batch, last_day}]``."""
-    seen = block_as_of(block, at)
-    visited = {v.get("household_id") for v in visits_as_of(survey_visits, at)}
-    ready, waiting = [], []
-    for b in issued_batches(seen):
-        over, last = _interviewing_over(seen, b, visited, at)
-        if over:
-            ready.append(b)
-        else:
-            waiting.append({"batch": int(b["number"]), "last_day": last})
-    return ready, waiting
+#: What the organisation is asked for, while it has named nobody.
+ASK_FOR_BACKCHECKERS = (
+    "Ask the organisation to name one or two people who only do back checks. If it cannot, somebody outside its "
+    "team should re-check a few."
+)
+
+
+def named_backcheckers(block: dict) -> list[str]:
+    """The people the organisation named to do only back checks."""
+    return list((block.get("recurring") or {}).get("backcheckers") or [])
 
 
 def draw_backchecks(
     da, plan, *, visits_loader=None, share: float | None = None, batch: int | None = None, at: datetime | None = None
 ) -> dict:
-    """Draw back checks from the completed survey visits (reached = yes) of the batches whose
-    interviewing is over, and draw again the ones the original enumerator did.
+    """Draw back checks from the survey visits completed so far (reached = yes), and draw again the ones
+    the original enumerator did. Meant to be run every few days (``recurring.BACKCHECK_DRAW_EVERY_DAYS``):
+    each draw tops every batch up to its share and gives everybody one a week. A ``share`` given here is
+    kept for the study's later draws.
 
-    Returns ``{draw, rows, waiting, redrawn}`` (rows = the new back-check key rows; an empty list when
-    every batch already has its share; waiting = batches still being interviewed)."""
+    Returns ``{draw, rows, redrawn, share}`` (rows = the new back-check key rows; an empty list when
+    every batch already has its share and everybody was checked this week)."""
     from connect_labs.microplans.followup import recurring as rec
 
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     cfg = rec.recurring_config(block["recurring"].get("config"))
+    keep_share = share is not None
     share = cfg["backcheck_share"] if share is None else max(0.0, min(1.0, float(share)))
+    if keep_share:
+        block["recurring"]["config"] = {**(block["recurring"].get("config") or {}), "backcheck_share": share}
     visits = require_read(study_visits(plan, visits_loader), "survey")
     # A draw made at a simulated moment sees only the visits done by then.
     visits["survey"] = visits_as_of(visits["survey"], at)
-    ready, waiting = backchecks_ready(block, visits["survey"], at)
+    ready = issued_batches(block_as_of(block, at))
     if batch is not None:
         chosen = int(find_batch(block, int(batch))["number"])
         ready = [b for b in ready if int(b["number"]) == chosen]
-        waiting = [w for w in waiting if w["batch"] == chosen]
     ready = {(int(b["quarter"]), int(b["batch"])) for b in ready}
     completed = [
         v
@@ -834,6 +836,7 @@ def draw_backchecks(
         start_number=int(block["recurring"].get("next_backcheck") or 1),
         occupied=rec.occupied_cells(already),
         draw=draw,
+        now=at,
         batches=ready,
         redo=redo,
     )
@@ -845,24 +848,16 @@ def draw_backchecks(
         draws = list(block["recurring"].get("backcheck_draws") or [])
         draws.append({"draw": draw, "drawn_at": stamp_iso(at), "rows": len(rows), "source": visits["source"]})
         block["recurring"]["backcheck_draws"] = draws
+    if rows or keep_share:
         _save_followup(da, plan, block)
     return {
         "draw": draw if rows else None,
         "rows": rows,
-        "waiting": waiting,
+        "share": share,
         "redrawn": len(redo),
         "source": visits["source"],
         "errors": visits["errors"],
     }
-
-
-def waiting_note(waiting: list[dict]) -> str:
-    """Why a batch is not drawn yet, for a person."""
-    return " ".join(
-        f"Batch {w['batch']} is still being interviewed; its back checks can be drawn on {w['last_day']}, or "
-        "once every household is visited."
-        for w in waiting
-    )
 
 
 def enumerator_names(prefix: str, n: int) -> list[str]:
@@ -1161,8 +1156,9 @@ def save_assignment(
 
 def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: list[str] | None = None) -> dict:
     """Who could do a draw's back checks (default: the latest draw), by proximity: a suggestion for the
-    organisation, which decides. By default its own enumerators check each other's work. Refused when a
-    back check could only go to the enumerator whose interview it checks. Not saved."""
+    organisation, which decides. By default the people it named to do only back checks; while it has
+    named nobody, its enumerators check each other's work. Refused when a back check could only go to
+    the enumerator whose interview it checks. Not saved."""
     from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import workplan
 
@@ -1178,6 +1174,7 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     team = sorted({str(e) for a in assignments(block).values() for e in a.get("enumerators") or [] if e})
     names = (
         [str(e).strip() for e in (backcheckers or []) if str(e).strip()]
+        or named_backcheckers(block)
         or team
         or enumerator_names("backchecker", cfg["backcheckers"])
     )
@@ -1194,7 +1191,15 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
         {"work_area": a["household_id"], "username": a["enumerator"], "day": a["day"], "order": a["order"]}
         for a in made["assignments"]
     ]
-    return {"draw": draw, "backcheckers": names, "plan": made, "connect_rows": connect_rows}
+    interviewers = survey_team(block)
+    return {
+        "draw": draw,
+        "backcheckers": names,
+        "named": bool(backcheckers),
+        "also_interview": [n for n in names if n.casefold() in interviewers],
+        "plan": made,
+        "connect_rows": connect_rows,
+    }
 
 
 def save_backcheck_assignment(
@@ -1218,6 +1223,8 @@ def save_backcheck_assignment(
         **({"connect": connect} if connect else {}),
     }
     block["recurring"]["backcheck_assignments"] = kept
+    if assignment.get("named"):
+        block["recurring"]["backcheckers"] = list(assignment["backcheckers"])
     _keep_connect(block, opportunity_id, access_ids)
     _save_followup(da, plan, block)
     return kept[str(int(assignment["draw"]))]

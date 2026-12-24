@@ -280,13 +280,13 @@ def _record_survey(plan, completion=1.0, seed=3, batch=None):
 
 
 @pytest.mark.django_db
-def test_back_checks_are_a_tenth_of_completed_visits_per_batch_min_one(monkeypatch):
+def test_back_checks_are_a_share_of_completed_visits_and_one_per_enumerator(monkeypatch):
     da, plan = _recurring_plan(monkeypatch)
     visits = _record_survey(plan)
     reached = [v for v in visits if v["answers"]["reached"] == "yes"]
     drawn = service.draw_backchecks(da, plan)
     rows = drawn["rows"]
-    assert drawn["draw"] == 1 and len(rows) == max(1, -(-len(reached) // 10))
+    assert drawn["draw"] == 1 and len(rows) == max(len({v["enumerator"] for v in reached}), -(-len(reached) // 10))
     assert all(r["id"].startswith("BC-") for r in rows)
     assert {r["household_id"] for r in rows} <= {v["household_id"] for v in reached}
     assert all(r["enumerator"].startswith("sim-enumerator-") for r in rows)
@@ -527,10 +527,9 @@ def test_simulated_fieldwork_and_back_checks_through_the_tools(recurring_tools):
     args = {"program_id": 10242, "plan_id": plan.id}
     sim = _call(user, "microplans_followup_simulate_visits", args)["structuredContent"]
     assert sim["recorded"] > 0 and sim["firm"] == "simulated-firm"
-    early = _call(user, "microplans_followup_draw_backchecks", args)["structuredContent"]
-    assert early["backchecks"] == 0 and early["waiting"][0]["batch"] == 1 and "still being" in early["note"]
-    over = {**args, "at": early["waiting"][0]["last_day"]}
-    drawn = _call(user, "microplans_followup_draw_backchecks", over)["structuredContent"]
+    drawn = _call(user, "microplans_followup_draw_backchecks", args)["structuredContent"]
+    again = _call(user, "microplans_followup_draw_backchecks", args)["structuredContent"]
+    assert again["backchecks"] == 0 and "has its share" in again["note"]
     assert all(r["do_not_send"] and r["do_by"] for r in drawn["organisation_list"])
     assert drawn["backchecks"] >= 1 and drawn["draw"] == 1
     _assert_blind(drawn["households_csv"], plan.data["followup"]["key"])

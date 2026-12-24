@@ -99,7 +99,7 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "(microplans_followup_action confirm_plan, unlock_batch). plan_first: false issues batch 1 at "
                 "once instead (microplans_followup_issue_batch issues the next). Other keys "
                 "(defaults): batches (3), treated_n (105), not_treated_n (60), target_clusters (32) and "
-                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10), enumerators (6) and "
+                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.20), enumerators (6) and "
                 "backcheckers (2) the work plan deals households to, cadence ('month'; 'week' for a short first "
                 "test whose batches are weekly). Pass {} for the defaults.",
                 "additionalProperties": False,
@@ -507,7 +507,7 @@ def _visits_loader(user, program_id, refresh=False):
         "3 issued monthly batches) in those groups and adds `months` (per batch: assigned, visited and an "
         "LQAS flag per list group: pass / fail / too_few, with the binomial decision rule for that month's "
         "n) and `backchecks` (agreement by original enumerator, per stable question and overall, % agree, "
-        "n re-visited, flagged above 15% disagreement). Visits come from the study's Connect opportunities "
+        "n re-visited, flagged above 10% disagreement). Visits come from the study's Connect opportunities "
         "when set (microplans_followup_set_connect), read as you; `refresh` re-reads them from Connect. "
         "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/. To keep the "
         "study as it stood at a moment, save a run of a `followup_monitor` workflow then (its saved "
@@ -767,12 +767,13 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
 @register(
     name="microplans_followup_draw_backchecks",
     description=(
-        "Draw back checks for a recurring follow-up study: a random backcheck_share (default 10%, at least "
-        "one) of each issued batch's COMPLETED survey visits (reached = yes), read from the survey Connect "
-        "opportunity when set, else the labs-recorded visits. A batch already checked is topped up to its "
-        "share, never re-drawn, except that one done by the original enumerator is drawn again. A batch is "
-        "drawn only once its interviewing is over (every household visited, a later batch out, or its last "
-        "field day has come); `waiting` lists the others. Each back check gets a new neutral id (BC-0001) and "
+        "Draw back checks for a recurring follow-up study: a random backcheck_share (default 20%, at least "
+        "one) of each issued batch's COMPLETED survey visits (reached = yes) so far, read from the survey "
+        "Connect opportunity when set, else the labs-recorded visits. Run it every 3 days or sooner while "
+        "interviews are going on: each draw tops every batch up to its share, gives every enumerator not "
+        "checked for a week one, and prefers interviews of the last few days, so a re-visit (due in 3 field "
+        "days) comes within a week. Nothing is re-drawn, except one done by the original enumerator. `share` "
+        "is kept for later draws. Each back check gets a new neutral id (BC-0001) and "
         "its own grid-cell work area for the back-check opportunity; the key (BC id -> household id, original "
         "enumerator, batch) stays labs-side. Returns organisation_list (each back check with do_not_send, the "
         "one enumerator the organisation must not send, and do_by; the organisation decides who else goes), "
@@ -822,11 +823,9 @@ def microplans_followup_draw_backchecks(
     )
     out["source"] = drawn["source"]
     out["errors"] = drawn["errors"]
-    out["waiting"], out["redrawn"] = drawn["waiting"], drawn["redrawn"]
+    out["redrawn"], out["share"] = drawn["redrawn"], drawn["share"]
     if not drawn["rows"]:
-        out["note"] = "No new back checks: every batch whose interviewing is over already has its share. " + (
-            service.waiting_note(drawn["waiting"])
-        )
+        out["note"] = "No new back checks: every batch has its share and every enumerator was checked this week."
     return out
 
 
@@ -976,7 +975,17 @@ def microplans_followup_set_connect(
             "batch": {"type": ["integer", "null"]},
             "draw": {"type": ["integer", "null"]},
             "enumerators": {"type": "array", "items": {"type": "string"}},
-            "backcheckers": {"type": "array", "items": {"type": "string"}},
+            "backcheckers": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "assign_backchecks: the people the organisation named to do only back checks; "
+                "kept for later draws.",
+            },
+            "share": {
+                "type": ["number", "null"],
+                "description": "draw_backchecks: the part of the interviews to back-check (0.2 is 20%); kept "
+                "for later draws.",
+            },
             "assign_in_connect": {
                 "type": "boolean",
                 "default": False,
@@ -1014,6 +1023,7 @@ def microplans_followup_action(
     draw=None,
     enumerators=None,
     backcheckers=None,
+    share=None,
     assign_in_connect=False,
     access_ids=None,
     start=None,
@@ -1028,6 +1038,7 @@ def microplans_followup_action(
         "draw": draw,
         "enumerators": enumerators,
         "backcheckers": backcheckers,
+        "share": share,
         "assign_in_connect": bool(assign_in_connect),
         "access_ids": access_ids,
         "start": start,

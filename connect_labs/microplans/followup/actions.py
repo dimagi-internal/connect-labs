@@ -136,6 +136,20 @@ def access_ids(raw) -> dict[str, int]:
     return {k: v for k, v in out.items() if k}
 
 
+def _share(args: dict) -> float | None:
+    """The ``share`` of interviews to back-check that the caller gave, or None."""
+    raw = args.get("share")
+    if raw in (None, ""):
+        return None
+    try:
+        share = float(raw)
+    except (TypeError, ValueError):
+        share = -1.0
+    if not 0 < share <= 1:
+        raise ActionError("`share` is the part of the interviews to back-check, above 0 and up to 1 (0.2 is 20%).")
+    return share
+
+
 def _summary_days(plan: dict) -> list[dict]:
     return [{k: d[k] for k in d if k != "path"} for d in plan["days"]]
 
@@ -290,6 +304,7 @@ def _backcheck_assignment(plan, block, args, *, at, connect) -> dict:
     foreign = set(cwa.foreign_slugs(expected, areas))
     by_slug = {str(w.get("slug")): w for w in areas if str(w.get("slug")) not in foreign}
     names = service.worker_names(block, token)
+    interviewers = service.survey_team(block)
     shown, take_back = [], []
     for r, org in zip(rows, service.backcheck_org_rows(rows, names)):
         area = by_slug.get(r["id"])
@@ -314,6 +329,7 @@ def _backcheck_assignment(plan, block, args, *, at, connect) -> dict:
                 "visited": state not in ("", "NOT_STARTED", "UNASSIGNED", "NOT_VISITED"),
                 "do_by": org["do_by"],
                 "status": status,
+                "also_interviews": status == ASSIGNED_OK and who.strip().casefold() in interviewers,
             }
         )
     return {"opportunity_id": opp, "token": token, "rows": shown, "take_back": take_back, "expected": expected}
@@ -329,6 +345,10 @@ def _assignment_summary(found: dict) -> str:
     wrong = [r["id"] for r in found["rows"] if r["status"] == ASSIGNED_ORIGINAL]
     if wrong:
         text += f"; {len(wrong)} went to the enumerator who did the interview ({_listed(wrong)})"
+    mixed = sum(1 for r in found["rows"] if r.get("also_interviews"))
+    if mixed:
+        text += f"; {mixed} of them are with people who also do interviews. {service.ASK_FOR_BACKCHECKERS}"
+        return text
     return text + "."
 
 
@@ -708,27 +728,27 @@ def preview(
                 )
                 _note_path(out)
         elif action == "draw_backchecks":
-            share = rec.recurring_config(block["recurring"].get("config"))["backcheck_share"]
+            share = _share(args)
+            if share is None:
+                share = rec.recurring_config(block["recurring"].get("config"))["backcheck_share"]
             visits = service.require_read(service.study_visits(plan, visits_loader), "survey")
             done = sum(
                 1
                 for v in rec.latest_visits(visits["survey"]).values()
                 if (v.get("answers") or {}).get("reached") == "yes"
             )
-            waiting = service.backchecks_ready(block, visits["survey"], at)[1]
             wrong = service.same_person_backchecks(block, visits)
             out.update(
                 {
                     "share": share,
                     "completed": done,
                     "already_drawn": len(service.backcheck_rows(block)),
-                    "waiting": waiting,
                     "to_redraw": len(wrong),
                     "summary": (
-                        f"Draw back checks: a random {round(share * 100)}% of each batch's completed interviews "
-                        f"({done} so far), topping up what was drawn before."
+                        f"Draw back checks: a random {round(share * 100)}% of the interviews finished so far "
+                        f"({done}), topping up what was drawn before, with everybody's work checked at least once "
+                        f"a week. Draw every {rec.BACKCHECK_DRAW_EVERY_DAYS} days or sooner."
                         + (f" {len(wrong)} done by the original enumerator are drawn again." if wrong else "")
-                        + (f" {service.waiting_note(waiting)}" if waiting else "")
                     ),
                     "handoff": "Upload the draw's work areas to the back-check opportunity in Connect.",
                     "connect_pages": connect_pages(block, "backcheck"),
@@ -756,6 +776,11 @@ def preview(
                         f"Draw {made['draw']}: a suggestion for {len(made['connect_rows'])} back checks among "
                         f"{len(made['backcheckers'])} people, none to the enumerator who did the interview. "
                         "The organisation decides who goes."
+                        + (
+                            f" {_listed(made['also_interview'])} also do interviews. {service.ASK_FOR_BACKCHECKERS}"
+                            if made["also_interview"]
+                            else ""
+                        )
                     ),
                     "handoff": "The organisation assigns its own people. Each back check can go to anyone except "
                     "the enumerator who did the interview.",
@@ -895,12 +920,10 @@ def run(
             )
             shown["done"] = True
         elif action == "draw_backchecks":
-            drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, at=at)
-            shown["waiting"], shown["redrawn"] = drawn["waiting"], drawn["redrawn"]
-            shown["summary"] = (
-                f"{len(drawn['rows'])} back check(s) drawn."
-                + (f" {drawn['redrawn']} of them replace one the original enumerator did." if drawn["redrawn"] else "")
-                + (f" {service.waiting_note(drawn['waiting'])}" if drawn["waiting"] else "")
+            drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, share=_share(args), at=at)
+            shown["redrawn"] = drawn["redrawn"]
+            shown["summary"] = f"{len(drawn['rows'])} back check(s) drawn." + (
+                f" {drawn['redrawn']} of them replace one the original enumerator did." if drawn["redrawn"] else ""
             )
             if drawn["rows"]:
                 names = _names_by_username(block, at=at, connect=connect)
@@ -916,6 +939,8 @@ def run(
                     " Send the organisation the list: it assigns each one in Connect to anybody except the person "
                     "named beside it."
                 )
+                if not service.named_backcheckers(block):
+                    shown["summary"] += " " + service.ASK_FOR_BACKCHECKERS
         elif action == "assign_backchecks":
             made = service.plan_backcheck_assignment(
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))

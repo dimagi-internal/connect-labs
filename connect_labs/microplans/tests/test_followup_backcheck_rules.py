@@ -107,7 +107,7 @@ def test_the_organisations_list_names_who_not_to_send_and_nothing_else(monkeypat
     assert out[0]["do_not_send"] == "Ada Bello" and out[0]["do_not_send_username"] == rows[0]["enumerator"]
     drawn = datetime.fromisoformat(rows[0]["drawn_at"])
     assert (
-        timedelta(days=4) <= datetime.fromisoformat(out[0]["do_by"] + "T00:00:00+00:00") - drawn <= timedelta(days=7)
+        timedelta(days=2) <= datetime.fromisoformat(out[0]["do_by"] + "T00:00:00+00:00") - drawn <= timedelta(days=4)
     )
     for r in rows:
         assert r["household_id"] not in text
@@ -115,25 +115,127 @@ def test_the_organisations_list_names_who_not_to_send_and_nothing_else(monkeypat
         assert group not in text
 
 
-def test_a_batch_is_drawn_only_when_its_interviewing_is_over(monkeypatch):
+def _rows(n_by_enumerator, day="2026-11-10"):
+    """A one-batch key and its finished interviews: ``{enumerator: how many}`` on ``day``."""
+    key, done = [], []
+    for who, n in n_by_enumerator.items():
+        for _ in range(n):
+            hid = f"HH-{len(key) + 1:04d}"
+            key.append({"id": hid, "quarter": 1, "batch": 1, "lat": 11.0 + len(key) / 1000, "lon": 13.0})
+            done.append({"household_id": hid, "enumerator": who, "visited_at": f"{day}T10:00:00+00:00"})
+    return key, done
+
+
+def _draw(key, done, already=(), *, now, share=0.2, draw=1, seed=1):
+    already = list(already)
+    rows = recurring.draw_backchecks(
+        key,
+        done,
+        already,
+        share=share,
+        seed=seed,
+        start_number=len(already) + 1,
+        occupied=set(),
+        draw=draw,
+        now=datetime.fromisoformat(now + "T20:00:00+00:00"),
+    )
+    return [{**r, "drawn_at": now + "T20:00:00+00:00"} for r in rows]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_every_enumerator_is_checked_every_week_whatever_the_chance(seed):
+    key, done = _rows({"ada": 40, "bo": 8, "cy": 1})
+    first = _draw(key, done, now="2026-11-11", seed=seed)
+    assert {r["enumerator"] for r in first} == {"ada", "bo", "cy"}
+    assert len(first) == 10  # 20% of 49: the guarantee is part of the share, not on top of it
+    # Again the same week: everybody was checked and nothing new is finished.
+    assert _draw(key, done, first, now="2026-11-13", draw=2) == []
+    # A week on, each gets one of their new interviews, even past the share.
+    more, later = _rows({"ada": 1, "bo": 1}, day="2026-11-18")
+    for i, (r, v) in enumerate(zip(more, later)):
+        r["id"] = v["household_id"] = f"HH-9{i:03d}"
+    second = _draw(key + more, done + later, first, now="2026-11-19", draw=2)
+    assert {r["household_id"] for r in second} == {"HH-9000", "HH-9001"}
+    # Nobody works: a week later there is nothing recent to check, and nothing is drawn.
+    assert _draw(key + more, done + later, first + second, now="2026-12-10", draw=3) == []
+
+
+def test_recent_interviews_are_drawn_before_older_ones():
+    key, done = _rows({"ada": 20})
+    for v in done[:10]:
+        v["visited_at"] = "2026-11-02T10:00:00+00:00"
+    drawn = _draw(key, done, now="2026-11-11", share=0.4)
+    assert len(drawn) == 8 and {r["household_id"] for r in drawn} <= {v["household_id"] for v in done[10:]}
+    # The share still comes first: older ones are taken when the recent ones run out.
+    assert len(_draw(key, done, now="2026-11-11", share=0.6)) == 12
+
+
+def test_a_draw_does_not_wait_for_the_batch_to_end_and_is_due_in_three_field_days(monkeypatch):
     da, plan = _recurring_plan(monkeypatch)
     visits = _record_survey(plan, completion=0.5)
     assert len(visits) < len(service.issued_key_rows(plan.data["followup"]))
-    early = service.draw_backchecks(da, plan)
-    assert early["rows"] == [] and [w["batch"] for w in early["waiting"]] == [1]
-    shown = actions.preview(plan, "draw_backchecks", check_connect=False)
-    assert early["waiting"][0]["last_day"] in shown["summary"]
-    # The last field day has come: drawn although some households were never visited.
-    last = datetime.fromisoformat(early["waiting"][0]["last_day"] + "T12:00:00+00:00")
-    assert service.draw_backchecks(da, plan, at=last)["rows"]
+    rows = service.draw_backchecks(da, plan)["rows"]
+    assert rows
+    due = recurring.backcheck_due({"drawn_at": "2026-11-12T20:00:00+00:00"})  # a Thursday; Sunday is skipped
+    assert f"{due:%Y-%m-%d}" == "2026-11-16"
 
 
-def test_the_next_batch_going_out_ends_the_one_before(monkeypatch):
+def test_the_monitor_says_when_the_next_draw_is_due():
+    key, done = _rows({"ada": 5})
+    assert recurring.next_draw(done, []) == {"since_last": 5, "draw_by": "2026-11-13"}
+    first = _draw(key, done, now="2026-11-11")
+    assert recurring.next_draw(done, first) == {"since_last": 0, "draw_by": None}
+
+
+def test_a_share_given_once_is_kept_for_later_draws(monkeypatch):
     da, plan = _recurring_plan(monkeypatch)
-    _record_survey(plan, completion=0.5)
-    service.issue_next_batch(da, plan)
-    drawn = service.draw_backchecks(da, da.plans[plan.id])
-    assert {r["batch"] for r in drawn["rows"]} == {1} and [w["batch"] for w in drawn["waiting"]] == [2]
+    _record_survey(plan)
+    actions.run(da, plan, "draw_backchecks", {"share": 0.5})
+    plan = da.plans[plan.id]
+    assert plan.data["followup"]["recurring"]["config"]["backcheck_share"] == 0.5
+    assert "50%" in actions.preview(plan, "draw_backchecks", check_connect=False)["summary"]
+    for bad in (0, 20, "some"):
+        with pytest.raises(actions.ActionError, match="share"):
+            actions.preview(plan, "draw_backchecks", {"share": bad}, check_connect=False)
+
+
+def test_the_flag_is_over_ten_percent_and_the_next_step_weighs_the_answers():
+    step = recurring.backcheck_next_step
+    assert step(0.10, 100) is None and step(None, 0) is None
+    assert step(1.0, 3) == "Check more of their interviews"  # one household is not evidence
+    assert [step(d, 40) for d in (0.12, 0.25, 0.5)] == [
+        "Warn, then check more",
+        "Re-visit one together, check 3 more",
+        "Redo those interviews, check the rest",
+    ]
+    rows = [{"id": f"BC-{i}", "household_id": f"HH-{i}", "enumerator": "ada"} for i in range(8)]
+    answers = {"reached": "yes", "child_under5": "yes"}
+    visits = [
+        {"household_id": f"BC-{i}", "answers": {**answers, "child_under5": "no" if i == 0 else "yes"}}
+        for i in range(8)
+    ]
+    survey_by_id = {f"HH-{i}": {"answers": answers} for i in range(8)}
+    (ada,) = recurring.backcheck_agreement(rows, survey_by_id, visits)["enumerators"]
+    assert ada["overall"]["share"] == 7 / 8 and ada["flag"] is True  # 12.5%: over 10%, under the old 15%
+
+
+def test_people_named_to_do_only_back_checks_are_kept_and_others_are_pointed_out(monkeypatch):
+    da, plan, rows = _drawn(monkeypatch)
+    block = plan.data["followup"]
+    names = sorted({r["enumerator"] for r in rows})
+    block["recurring"]["assignments"] = {"1": {"batch": 1, "enumerators": names, "plan": {"days": []}}}
+    asked = actions.preview(plan, "assign_backchecks", check_connect=False)["summary"]
+    assert "also do interviews" in asked and "only do back checks" in asked
+
+    actions.run(da, plan, "assign_backchecks", {"backcheckers": ["checker-a", "checker-b"]})
+    plan = da.plans[plan.id]
+    again = actions.preview(plan, "assign_backchecks", check_connect=False)
+    assert again["backcheckers"] == ["checker-a", "checker-b"] and "also do interviews" not in again["summary"]
+
+    swap = next(n for n in names if n != rows[0]["enumerator"])
+    _record(plan, [_visit(rows[0], swap), _visit(rows[1], "checker-a")])
+    bc = service.owner_monitor(plan)["backchecks"]
+    assert bc["by_interviewers"] == 1 and bc["revisited"] == 2  # still counted, only pointed out
 
 
 # --- what the organisation did in Connect --------------------------------------------------------
