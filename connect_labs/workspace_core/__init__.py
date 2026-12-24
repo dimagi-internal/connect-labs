@@ -16,7 +16,7 @@ The form engine
 * ``xpath.py``, ``xpath_lib.py``: CommCare's XPath.
 
 The host
-* ``source.py``: `Source`, everything the package asks of HQ. Labs' is ``connect_web/direct.py``.
+* ``source.py``: `Source`, everything the package asks of HQ. Labs' is ``commcare_screens/client.py``.
 * ``cases.py``, ``errors.py``: the shape of a case, and what is refused.
 
 The package imports nothing from Django, HQ or labs. Its tests compare it with commcare-core, the code
