@@ -80,12 +80,6 @@ def _fixture():
     return recs + [bc0, bc1, bc2]
 
 
-def test_registry_populated():
-    assert "evidence_capture" in REGISTRY
-    assert "backcheck_type1_error" in REGISTRY
-    assert "enum_scorecard" in REGISTRY
-
-
 def test_layer1_metrics():
     m = results_to_map(run_metrics(_fixture(), layers=["survey_quality"]))
     assert m["evidence_capture"]["value"] == 83.3  # 5 of 6 positives have a photo

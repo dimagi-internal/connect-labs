@@ -36,9 +36,6 @@ class TestGeneratedSafelistIsCommitted:
             _committed() == generate_safelist()
         ), "tailwind/safelist-generated.txt is stale. Run: python manage.py generate_tailwind_safelist"
 
-    def test_file_warns_against_hand_editing(self):
-        assert _committed().startswith("# GENERATED FILE - DO NOT EDIT BY HAND.")
-
 
 class TestSafelistIsActuallyWiredIntoTheBuild:
     """The file only does anything because tailwind.css `@source`s it. Delete

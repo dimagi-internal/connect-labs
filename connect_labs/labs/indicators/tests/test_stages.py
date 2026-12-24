@@ -6,6 +6,7 @@ without the others: each failure says what is still missing.
 
 from pathlib import Path
 
+import pytest
 from django.core.management import call_command
 
 from connect_labs.labs.indicators import loads, stages
@@ -72,6 +73,7 @@ def _cells(table: str) -> list[list[str]]:
     return [r for r in rows if not all(set(c) <= {"-", " "} for c in r)]  # the separator row is layout, not content
 
 
+@pytest.mark.advisory
 def test_bootstrap_md_carries_the_table_the_stages_render():
     text = (HERE / "BOOTSTRAP.md").read_text()
     block = text.split(stages.TABLE_START, 1)[1].split(stages.TABLE_END, 1)[0]

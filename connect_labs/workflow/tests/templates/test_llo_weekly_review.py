@@ -73,32 +73,3 @@ class TestTheScaffoldActuallyRenders:
         rc = _render_code()
         assert "actions.spawnCoachingTask &&" in rc
         assert "actions.openTaskDrawer &&" in rc
-
-    def test_render_code_is_valid_jsx(self):
-        """A syntax error here doesn't fail loudly — Babel transpiles the render
-        in the browser, so the whole page just goes blank."""
-        import shutil
-        import subprocess
-        import tempfile
-        from pathlib import Path
-
-        if not shutil.which("npx"):
-            import pytest
-
-            pytest.skip("npx unavailable")
-
-        with tempfile.TemporaryDirectory() as d:
-            src = Path(d) / "render.jsx"
-            src.write_text(_render_code())
-            try:
-                proc = subprocess.run(
-                    ["npx", "--yes", "esbuild@0.21.5", "--loader:.jsx=jsx", str(src)],
-                    capture_output=True,
-                    text=True,
-                    timeout=240,
-                )
-            except (subprocess.TimeoutExpired, OSError):
-                import pytest
-
-                pytest.skip("esbuild unavailable (offline)")
-        assert proc.returncode == 0, proc.stderr

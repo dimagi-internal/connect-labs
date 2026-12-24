@@ -16,14 +16,11 @@
 // The fixture (fixtures/indicator_payload.json) is a semantic_snapshot payload
 // from a synthetic programme, trimmed to nine workers and renamed; a few cells
 // are set to Watch and Off target so the band states draw.
-import { afterEach, describe, expect, test } from 'vitest';
-import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { transformSync } from '@babel/core';
+import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LabsReport } from '../../../../components/workflow/report/index';
+import { byText, click, mount, unmount } from './mount_render.js';
 import {
   clippedTileLabels,
   constantColumns,
@@ -38,79 +35,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PAYLOAD = JSON.parse(
   readFileSync(join(HERE, 'fixtures', 'indicator_payload.json'), 'utf8'),
 );
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-function loadRender(file) {
-  const src = readFileSync(join(HERE, '..', file), 'utf8');
-  const { code } = transformSync(src, {
-    filename: file.replace(/\.js$/, '.jsx'),
-    presets: [['@babel/preset-react', { runtime: 'classic' }]],
-    configFile: false,
-    babelrc: false,
-  });
-  // eslint-disable-next-line no-new-func
-  return new Function('React', code + '\nreturn WorkflowUI;')(React);
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
-let root = null;
-let host = null;
-afterEach(async () => {
-  if (root)
-    await React.act(async () => {
-      root.unmount();
-    });
-  if (host) host.remove();
-  root = null;
-  host = null;
-});
-
-/** Mount a render with `fetch` answered from `routes` ({substring: body}). */
-async function mount(file, { url, props, routes }) {
-  window.happyDOM.setURL('https://labs.example' + url);
-  window.LabsReport = LabsReport;
-  globalThis.fetch = window.fetch = async function (u) {
-    const key = Object.keys(routes).find((k) => String(u).indexOf(k) >= 0);
-    const body = key ? routes[key] : { error: 'no fixture for ' + u };
-    return {
-      ok: !!key,
-      status: key ? 200 : 404,
-      json: async () => JSON.parse(JSON.stringify(body)),
-    };
-  };
-  const WorkflowUI = loadRender(file);
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
-  await React.act(async () => {
-    root.render(React.createElement(WorkflowUI, props));
-  });
-  await settle();
-  return host;
-}
-
-async function settle() {
-  for (let i = 0; i < 4; i++)
-    await React.act(async () => {
-      await flush();
-    });
-}
-
-async function click(el) {
-  expect(el, 'element to click').toBeTruthy();
-  await React.act(async () => {
-    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-  });
-  await settle();
-}
-
-function byText(container, selector, text) {
-  return Array.from(container.querySelectorAll(selector)).find(
-    (e) => e.textContent.replace(/\s+/g, ' ').trim() === text,
-  );
-}
 
 function allGuards(el) {
   const g = {
@@ -910,11 +834,7 @@ describe('a finished case is not stale', () => {
     expect(el.textContent).not.toMatch(/no visit for \d+ days since/);
     expect(el.querySelectorAll('[data-finished]').length).toBe(2); // row + heading
     expect(allGuards(el)).toEqual(NONE);
-    await React.act(async () => {
-      root.unmount();
-    });
-    host.remove();
-    root = null;
+    await unmount();
 
     el = await openCase(finishedPayload()); // WORKER's case not finished
     expect(el.querySelector('rect[data-gap-open]')).toBeTruthy();

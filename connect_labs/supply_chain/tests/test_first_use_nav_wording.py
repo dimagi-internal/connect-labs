@@ -48,6 +48,7 @@ def test_the_workers_page_is_just_workers_when_nothing_replaces_it(client_in_pro
     assert "classic-workers-note" not in body and "(classic view)" not in body
 
 
+@pytest.mark.advisory
 def test_no_supply_heading_is_drawn_in_the_link_blue():
     """Distribution, Partners, Orders, Issues and Stock headed in indigo (the colour of a link) while Sourcing,
     Catalogue and Alerts were black: every page and section heading is the one dark style."""

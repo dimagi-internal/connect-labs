@@ -127,14 +127,6 @@ class TestURLResolution:
             url = reverse(full_name, kwargs=kwargs)
             assert url.startswith("/solicitations/"), f"{full_name} resolved to {url}"
 
-    def test_url_pattern_count(self):
-        """Ensure we have exactly the expected number of URL patterns (the JSON API is gone: MCP is the API)."""
-        from connect_labs.solicitations.urls import urlpatterns
-
-        # The latest: the targeting map. Before it who works where, and a geography link's places, tree and
-        # match; before them the call's Review tab: steps, summary, the AI review run, a response and its form.
-        assert len(urlpatterns) == 41
-
     def test_bulk_area_links_reverse(self):
         assert reverse("solicitations:bulk_area_links") == "/solicitations/area-links/"
         assert resolve("/solicitations/area-links/").url_name == "bulk_area_links"
@@ -143,3 +135,13 @@ class TestURLResolution:
         assert reverse("solicitations:org_page", kwargs={"org_slug": "acme"}) == "/solicitations/o/acme/"
         assert reverse("solicitations:org_manage", kwargs={"org_slug": "acme"}) == "/solicitations/o/acme/manage/"
         assert reverse("solicitations:past_detail", kwargs={"slug": "chc-2025"}) == "/solicitations/past/chc-2025/"
+
+    @pytest.mark.parametrize("read", ["viewport", "levels", "areas", "geometry", "places", "tree", "match"])
+    def test_a_geography_link_page_can_read_its_boundaries(self, read):
+        """A person drawing on a link they were sent has no other way to these."""
+        url = reverse(f"solicitations:geography_link_{read}", kwargs={"token": "tok"})
+        assert url == f"/solicitations/g/tok/boundaries/{read}/"
+
+    def test_award_and_generate_criteria(self):
+        assert reverse("solicitations:award", kwargs={"pk": 1}) == "/solicitations/response/1/award/"
+        assert reverse("solicitations:generate_criteria") == "/solicitations/api/generate-criteria/"

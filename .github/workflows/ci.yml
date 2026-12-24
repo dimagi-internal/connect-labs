@@ -73,6 +73,8 @@ jobs:
     steps:
       - name: Checkout Code Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # this commit and its parent: what the change is measured from
 
       - name: Set up Python
         id: py
@@ -96,10 +98,23 @@ jobs:
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      # Only the files this change touches: black over the whole tree was about half of
+      # this job, and it could turn a pull request red for a file nobody on it had edited.
+      # HEAD^1 is main for a pull request (HEAD is GitHub's merge of the two) and the
+      # previous main for a push. Every file is still checked nightly, and whenever the
+      # hooks or their settings change, which can newly fail a file nobody touched.
       - name: Run pre-commit
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
           python -m pip install pre-commit
-          pre-commit run --all-files --show-diff-on-failure
+          scope=(--from-ref HEAD^1 --to-ref HEAD)
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = merge_group ] ||
+            ! git diff --quiet HEAD^1 HEAD -- .pre-commit-config.yaml pyproject.toml setup.cfg .prettierrc .prettierignore; then
+            scope=(--all-files)
+          fi
+          echo "pre-commit ${scope[*]}"
+          pre-commit run "${scope[@]}" --show-diff-on-failure
 
   # The KMC render is a JSX template string transpiled by Babel IN THE BROWSER, so
   # no Python test can execute it -- which is how a duplicated 87-line block reached
@@ -366,9 +381,34 @@ jobs:
         # "created: 4/4 workers" to "created: 2/2 workers" -- the suite got ~40%
         # slower with no change to any test. This suite is mostly waiting on
         # Postgres, so it wants every vCPU the runner reports.
+        #
+        # RANDOM ORDER at night, and on a PR labelled `random-order`: main has already
+        # run this tree in file order, so the nightly run asks the other question --
+        # does any test need another to have run before it? The header prints the seed;
+        # the same `--shard` and `--random-order-seed` repeat the order.
+        #
+        # `--advisory-warn`: a failed `advisory` test (wording, docs) is a warning on
+        # the run, never a red check (connect_labs/testing/advisory.py).
+        env:
+          RANDOM_ORDER_SEED: >-
+            ${{ (github.event_name == 'schedule' ||
+            contains(github.event.pull_request.labels.*.name, 'random-order')) && github.run_id || '' }}
         run: |
-          .venv/bin/pytest connect_labs/ -n logical --shard=${{ matrix.shard }}/4 \
+          .venv/bin/pytest connect_labs/ -n logical --shard=${{ matrix.shard }}/4 --advisory-warn \
+            ${RANDOM_ORDER_SEED:+--random-order-seed=$RANDOM_ORDER_SEED} \
             --shard-durations-out=shard-durations-${{ matrix.shard }}.json -o faulthandler_timeout=300
+
+      # The tests of the scripts outside connect_labs/ (deploy and alarm tooling, the docs
+      # automation), which no slice collects. One run per directory: two of them are
+      # packages named `tests`. Seconds in all, so one slice carries them.
+      - name: Run the tooling's tests
+        if: always() && matrix.shard == 1 && steps.setup.outcome == 'success'
+        run: |
+          failed=0
+          for tests in tools/tests automation/tests tools/data_chat_eval/tests tools/walkthrough/tests; do
+            .venv/bin/pytest "$tests" -q --durations=0 --advisory-warn || failed=1
+          done
+          exit $failed
 
       # What each file took, for the next shard_durations.json. Uploaded even
       # from a red slice (its passing files' times are as good as any), and
@@ -538,5 +578,5 @@ jobs:
       - name: Run tests with the clock moved
         # faulthandler names the test if one hangs: a stack dump after 5 minutes.
         run: |
-          .venv/bin/pytest connect_labs/ -n logical --clock-shift=+${{ steps.shift.outputs.days }}d \
+          .venv/bin/pytest connect_labs/ -n logical --clock-shift=+${{ steps.shift.outputs.days }}d --advisory-warn \
             -o faulthandler_timeout=300

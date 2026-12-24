@@ -6,89 +6,40 @@
 // a ticked box hides the workers whose flag indicator is not above 0 (or has no
 // value), the table's count follows, ticked filters AND together, and the
 // headline tiles do not move.
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { transformSync } from '@babel/core';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LabsReport } from '../../../../components/workflow/report/index';
+import { mount, settle } from './mount_render.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PAYLOAD = JSON.parse(
   readFileSync(join(HERE, 'fixtures', 'indicator_payload.json'), 'utf8'),
 );
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-function loadRender(file) {
-  const src = readFileSync(join(HERE, '..', file), 'utf8');
-  const { code } = transformSync(src, {
-    filename: file.replace(/\.js$/, '.jsx'),
-    presets: [['@babel/preset-react', { runtime: 'classic' }]],
-    configFile: false,
-    babelrc: false,
-  });
-  // eslint-disable-next-line no-new-func
-  return new Function('React', code + '\nreturn WorkflowUI;')(React);
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
-async function settle() {
-  for (let i = 0; i < 4; i++)
-    await React.act(async () => {
-      await flush();
-    });
-}
-
-let root = null;
-let host = null;
-afterEach(async () => {
-  if (root)
-    await React.act(async () => {
-      root.unmount();
-    });
-  if (host) host.remove();
-  root = null;
-  host = null;
-});
-
-async function mountReport(payload) {
-  window.happyDOM.setURL(
-    'https://labs.example/labs/workflow/1/run/?opportunity_id=10097&run_id=12',
-  );
-  window.LabsReport = LabsReport;
-  globalThis.fetch = window.fetch = async function () {
-    return { ok: false, status: 404, json: async () => ({ error: 'none' }) };
-  };
-  const WorkflowUI = loadRender('indicator_report_render.js');
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
-  await React.act(async () => {
-    root.render(
-      React.createElement(WorkflowUI, {
-        definition: {
-          id: 1,
-          config: {
-            templateType: 'indicator_opp_report',
-            multi_opp: false,
-            stale_after_days: 14,
-          },
+function mountReport(payload) {
+  return mount('indicator_report_render.js', {
+    url: '/labs/workflow/1/run/?opportunity_id=10097&run_id=12',
+    routes: {},
+    props: {
+      definition: {
+        id: 1,
+        config: {
+          templateType: 'indicator_opp_report',
+          multi_opp: false,
+          stale_after_days: 14,
         },
-        instance: { id: 12, opportunity_id: 10097 },
-        workers: [],
-        pipelines: {},
-        links: {},
-        actions: {},
-        onUpdateState: () => {},
-        view: { isCompleted: true, state: { snapshot: payload } },
-      }),
-    );
+      },
+      instance: { id: 12, opportunity_id: 10097 },
+      workers: [],
+      pipelines: {},
+      links: {},
+      actions: {},
+      onUpdateState: () => {},
+      view: { isCompleted: true, state: { snapshot: payload } },
+    },
   });
-  await settle();
-  return host;
 }
 
 async function toggle(box) {

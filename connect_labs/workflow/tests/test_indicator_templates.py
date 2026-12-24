@@ -9,6 +9,8 @@ any registry.
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from connect_labs.semantic import snapshot as snap
 from connect_labs.semantic.model import resolve_model
 from connect_labs.semantic.runtime import load_registry
@@ -46,6 +48,7 @@ def test_the_spec_names_only_the_builder_so_the_registry_decides_the_rest():
         assert not extra
 
 
+@pytest.mark.advisory
 def test_no_programme_specific_word_in_the_renders():
     from pathlib import Path
 

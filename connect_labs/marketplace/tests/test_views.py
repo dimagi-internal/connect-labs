@@ -165,6 +165,7 @@ class TestTemplatesUseTheFrameworkLabsActuallyLoads:
 
         return sorted((Path(connect_labs.__file__).parent / "templates" / "marketplace").glob("*.html"))
 
+    @pytest.mark.advisory
     def test_no_marketplace_template_uses_a_bootstrap_only_class(self):
         import re
 

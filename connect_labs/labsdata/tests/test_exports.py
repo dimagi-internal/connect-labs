@@ -38,6 +38,9 @@ O2 = Opportunity(id=9812, name="Opp Other", llo="LLO Y")
 DIRECTORY = {o.id: o for o in (O1, O2)}
 HOLDS = {"ann": {O1.id, O2.id}, "ben": {O1.id, O2.id}, "cat": {O2.id}}
 MOTHERS = ["Zainab Okafor", "Halima Bello", "Ngozi Eze", "Amaka Uche"]
+#: Every phone number ``_form`` writes. Looked for whole: a prefix like "0803" also turns up
+#: by chance in the ids, hashes and timestamps around the values.
+PHONES = [f"0803{n:07d}" for n in range(24)]
 
 
 @pytest.fixture
@@ -69,7 +72,7 @@ def _form(n: int, *, extra: dict | None = None, lethargy_key: str = "lethargy", 
         "form": {
             "meta": {"appVersion": f"CommCare Android. App Version: {build}.", "username": f"worker{n % 2}"},
             "mother_name": MOTHERS[n % 4],
-            "phone": f"0803{n:07d}",
+            "phone": PHONES[n],
             "weight_g": str(2400 + 13 * n),
             "place": "home" if n % 2 else "hospital",
             "danger": {lethargy_key: "yes" if n % 3 == 0 else "no"},
@@ -172,9 +175,8 @@ def test_a_scan_stores_no_value(people, space):
         ],
         default=str,
     )
-    for name in MOTHERS:
-        assert name not in stored
-    assert "0803" not in stored
+    for secret in [*MOTHERS, *PHONES]:
+        assert secret not in stored
 
 
 def test_a_recased_question_joins_its_entry_and_a_dropped_field_is_flagged(people, space):
@@ -285,7 +287,7 @@ def test_an_export_carries_only_reviewed_fields_coded_and_signed_off_by_someone_
     data = z.read("data.csv").decode()
     header = data.splitlines()[0].split(",")
     assert set(header) == {"form.weight_g", "form.place", "form.case.@case_id", "entity_id", "visit_date"}
-    for secret in [*MOTHERS, "0803", "worker0", "7c9e6679", "seen"]:
+    for secret in [*MOTHERS, *PHONES, "worker0", "7c9e6679", "seen"]:
         assert secret not in data
     # The same case has the same code in the form and in the visits column.
     rows = [r.split(",") for r in data.splitlines()[1:]]
@@ -423,7 +425,7 @@ def test_the_tools_read_structure_and_ask_but_never_return_a_value(
         asked = tools.data_export_request(people["ben"], space, date_from="2026-09-01")
     listed = tools.data_exports(people["ann"], space)
     text = json.dumps([out, asked, listed])
-    for secret in [*MOTHERS, "0803", "worker0", "7c9e6679"]:
+    for secret in [*MOTHERS, *PHONES, "worker0", "7c9e6679"]:
         assert secret not in text
     assert listed["exports"][0]["status"] == SpaceExport.READY
     assert not hasattr(tools, "data_export_sign_off") and not hasattr(tools, "data_export_download")

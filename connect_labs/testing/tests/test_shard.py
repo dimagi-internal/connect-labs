@@ -1,17 +1,14 @@
 """`--shard=K/N`: every file runs in exactly one shard, and the shards come out even."""
 
 import json
-from pathlib import Path
 
 import pytest
 
-import connect_labs
 from connect_labs.testing.shard import assign, load_durations, parse, shard_of
 
 pytest_plugins = ["pytester"]
 
-# A bare pytest in a scratch dir: none of this repo's Django setup, no cache dir.
-_REPO = str(Path(connect_labs.__file__).resolve().parents[1])
+# A bare pytest in a scratch dir: no Django plugin, no cache dir.
 _ISOLATED = ("-p", "no:django", "-p", "no:cacheprovider", "-p", "no:logfire")
 
 
@@ -55,12 +52,8 @@ def test_a_missing_or_broken_table_is_an_empty_one(tmp_path):
 
 
 @pytest.fixture
-def scratch(pytester, monkeypatch):
-    """A scratch pytest that can import this repo's shard plugin, and nothing else of it."""
-    monkeypatch.setenv("PYTHONPATH", _REPO)
-    monkeypatch.delenv("DJANGO_SETTINGS_MODULE", raising=False)
-    pytester.makeconftest('pytest_plugins = ["connect_labs.testing.shard"]')
-    return pytester
+def scratch(scratch_plugins):
+    return scratch_plugins("connect_labs.testing.shard")
 
 
 @pytest.mark.parametrize("spec", ["0/3", "4/3", "3", "a/b", ""])

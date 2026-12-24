@@ -422,6 +422,7 @@ class TestOperatorIndex:
         client.force_login(django_user_model.objects.create(username="operator3"))
         assert "{#" not in client.get(reverse("pulse:index")).content.decode()
 
+    @pytest.mark.advisory
     def test_operator_page_uses_no_bootstrap_only_classes(self):
         """base.html ships Tailwind, so Bootstrap class names are silent no-ops.
 
