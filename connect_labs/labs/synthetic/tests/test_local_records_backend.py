@@ -284,6 +284,8 @@ def test_client_does_not_route_real_opps_to_local(real_opp, monkeypatch):
     called = {"hit": False}
 
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 

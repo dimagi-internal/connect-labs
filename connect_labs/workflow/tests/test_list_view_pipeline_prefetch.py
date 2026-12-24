@@ -161,6 +161,8 @@ def test_explicit_opportunity_scope_replaces_the_clients_program_scope():
     captured = {}
 
     class FakeResponse:
+        status_code = 200
+
         def raise_for_status(self):
             return None
 

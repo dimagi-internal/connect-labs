@@ -12,6 +12,7 @@ callers: every method returns the same ``LocalLabsRecord`` wrapper either way.
 import functools
 import inspect
 import logging
+import time
 
 import httpx
 from django.conf import settings
@@ -42,6 +43,12 @@ logger = logging.getLogger(__name__)
 
 
 _BODY_TRUNCATION = 2000
+
+# A read that Connect answers with one of these is asked once more, after a short pause. Not when the first answer
+# was slow in coming: asking again then doubles the wait and the load on a server that is already struggling.
+_RETRY_STATUSES = frozenset({500, 502, 503, 504})
+_RETRY_PAUSE_SECONDS = 0.5
+_RETRY_IF_ANSWERED_WITHIN_SECONDS = 10.0
 
 # "No snapshot to prime the returned run record with" (None is a legal snapshot).
 _UNSET = object()
@@ -226,6 +233,19 @@ class LabsRecordAPIClient:
         if self.http_client:
             self.http_client.close()
 
+    def _get(self, url: str, params: dict) -> httpx.Response:
+        """GET, asked a second time when Connect fails briefly. For reads only: a write may have been applied.
+
+        The caller handles the last answer, so a failure that lasts is raised and logged as an error as usual.
+        """
+        started = time.monotonic()
+        response = self.http_client.get(url, params=params)
+        if response.status_code in _RETRY_STATUSES and time.monotonic() - started < _RETRY_IF_ANSWERED_WITHIN_SECONDS:
+            logger.warning("Connect answered %s to a record read; asking once more", response.status_code)
+            time.sleep(_RETRY_PAUSE_SECONDS)
+            response = self.http_client.get(url, params=params)
+        return response
+
     def _effective_opportunity_id(self, opportunity_id: int | None = None) -> int | None:
         """Resolve the opportunity_id used for dispatch — caller arg wins, then client init."""
         return opportunity_id if opportunity_id is not None else self.opportunity_id
@@ -366,7 +386,7 @@ class LabsRecordAPIClient:
             url = f"{self.base_url}/export/labs_record/"
             logger.debug(f"GET {url} with params: {params}")
 
-            response = self.http_client.get(url, params=params)
+            response = self._get(url, params)
             response.raise_for_status()
 
             # Deserialize to LocalLabsRecord instances (or proxy model if specified)
@@ -484,7 +504,7 @@ class LabsRecordAPIClient:
                 if self.opportunity_id:
                     params["opportunity_id"] = self.opportunity_id
 
-            response = self.http_client.get(url, params=params)
+            response = self._get(url, params)
             response.raise_for_status()
 
             records_data = response.json()
@@ -538,7 +558,7 @@ class LabsRecordAPIClient:
             except httpx.HTTPStatusError:
                 hit = None
             if hit is None:
-                response = self.http_client.get(url, params=base)
+                response = self._get(url, base)
                 response.raise_for_status()
                 hit = next((r for r in response.json() or [] if r.get("id") == record_id), None)
             return self._attach_snapshot_loader(record_class(hit)) if hit else None
