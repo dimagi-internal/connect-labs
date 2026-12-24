@@ -97,6 +97,30 @@ Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`,
   Labs suggests who could go, refuses a suggestion that needs the original enumerator, can read the
   organisation's assignment from Connect and take back a wrong one (`check_backcheck_assignment`), and
   does not count a back check the original enumerator made anyway: the next draw replaces it.
+- **Acting on what the checks say** (2026-12-24, `followup/team.py`). A flag used to change nothing.
+  Three steps follow IPA's back-check action plan
+  (data.poverty-action.org/data-quality/backchecks.html), each a button on the monitor and an action
+  of `microplans_followup_action`, kept on the study with its date and reason (`recurring.team_log`):
+  - `watch_enumerator`: later draws back-check half of all their interviews. Those extra ones are
+    marked `why: watched` and kept out of the share the random draw is held to.
+  - `take_off_enumerator`: every household of theirs that nobody has visited, on their phone or in a
+    week still locked, is dealt to other people on their next field days with room under the daily
+    cap, and moved in Connect. Somebody new may take them.
+  - `redo_interviews`: their interviews that no back check confirmed go out again as new work areas
+    (`HH-0001R`; Connect counts the first one as visited, and the survey app's list filters on the
+    `HH-` prefix). The first interview is kept. The redone one replaces it in the dataset
+    (`redone`, `first_enumerator`), one that cannot be redone gets the outcome `doubtful` and no
+    weight, and the analysis shows its estimates beside what they were as first recorded.
+- **What a back check asks** (2026-12-24). First, whether anybody came and interviewed the family
+  (`interviewed`), then how many children under five live there (`children_under5`, a fact that cannot
+  be guessed from the group), then the programme questions. Two families who say nobody came mean stop
+  and redo; one means go back. Facts and programme answers are scored apart, and a question that
+  families of undoubted enumerators also answer differently is named as one to look at again.
+  `missed_share` also re-visits some of the households where the enumerator found nobody.
+- **Simulated fieldwork** (`followup/simulate.py`). Every household has one true story; an honest
+  interview, a back check and a redone interview each hear it, with slips, and an invented one never
+  does. The rates and their sources are in `simulate.RATES`. `events` adds rain, illness, a phone
+  that syncs late and who cuts corners. A visit already made never changes, whatever is decided later.
 - **Monitor.** Reads the survey and back-check Connect opportunities (`followup.connect`, set with
   `microplans_followup_set_connect`) as the viewer, joining `form.household_id` (else the work-area
   slug) to the key; labs-recorded (simulated) visits otherwise. Shows the rolling-quarter groups,

@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 from django.utils.dateparse import parse_datetime
 
-from connect_labs.microplans.followup import actions, recurring, service, survey, workplan
+from connect_labs.microplans.followup import actions, recurring, service, simulate, survey, workplan
 from connect_labs.microplans.tests.test_followup_recurring import (  # noqa: F401
     _call,
     _recurring_plan,
@@ -127,7 +127,7 @@ def test_simulated_fieldwork_follows_the_plan(monkeypatch):
     actions.run(da, plan, "assign", {"enumerators": ["sim-enumerator-1", recurring.SIM_CARELESS]})
     block = da.plans[plan.id].data["followup"]
     planned = {a["household_id"]: a for a in service.assignments(block)["1"]["plan"]["assignments"]}
-    visits = recurring.simulate_planned_visits(
+    visits = simulate.survey_visits(
         service.issued_key_rows(block), service.batches(block), service.assignments(block), seed=4, completion=1.0
     )
     assert visits
@@ -167,7 +167,7 @@ def test_the_monitor_checks_fieldwork_daily_by_enumerator_and_on_the_map(monkeyp
     block = da.plans[plan.id].data["followup"]
 
     def monitored(seed):
-        visits = recurring.simulate_planned_visits(
+        visits = simulate.survey_visits(
             service.issued_key_rows(block),
             service.batches(block),
             service.assignments(block),
@@ -183,17 +183,9 @@ def test_the_monitor_checks_fieldwork_daily_by_enumerator_and_on_the_map(monkeyp
     assert fw["daily"][-1]["cumulative_completed"] == fw["totals"]["completed"]
     assert fw["daily"][-1]["cumulative_planned"] == fw["totals"]["assigned"]
     assert {p["status"] for p in fw["map"]["points"]} <= {"to_go", "visited", "not_reached"}
-    # About five interviews each, so one draw can miss: over ten, the careless one is always the quick
-    # one and mostly flagged, and nobody else ever is.
-    flagged = 0
+    # Nobody who does the work properly is ever flagged (the one who does not: test_followup_team.py).
     for seed in range(10):
-        for e in monitored(seed)["enumerators"]:
-            if e["enumerator"] == recurring.SIM_CARELESS:
-                assert e["median_minutes"] < 20
-                flagged += bool(e["flags"])
-            else:
-                assert not e["flags"]
-    assert flagged >= 6
+        assert not any(e["flags"] for e in monitored(seed)["enumerators"] if e["enumerator"] != recurring.SIM_CARELESS)
     assert fw["distance"]["planned"] and fw["distance"]["actual"]
     assert "enum_speed_outlier" in fw["quality"]
 
@@ -204,7 +196,7 @@ def test_the_final_dataset_is_weighted_and_the_analysis_has_intervals(monkeypatc
     da, plan = _recurring_plan(monkeypatch)
     actions.run(da, plan, "assign", {"enumerators": ["sim-enumerator-1", "sim-enumerator-2"]})
     block = da.plans[plan.id].data["followup"]
-    visits = recurring.simulate_planned_visits(
+    visits = simulate.survey_visits(
         service.issued_key_rows(block), service.batches(block), service.assignments(block), seed=3, completion=0.9
     )
     data = service.final_dataset(block, {"survey": visits, "backcheck": []})
@@ -231,10 +223,10 @@ def test_the_final_dataset_is_weighted_and_the_analysis_has_intervals(monkeypatc
 def test_flagged_interviews_are_counted_from_interviews_only(monkeypatch):
     """A visit that found nobody home can be far from the household; it is not a flagged interview."""
     row = {"flag_short": "no", "flag_gps_far": "yes", "flag_enumerator_backcheck": "yes"}
-    row.update(backchecked="no", backcheck_agrees="")
+    row.update(backchecked="no", backcheck_agrees="", redone="no")
     rows = [{**row, "outcome": o} for o in ("completed", "not_home", "refused")]
     monkeypatch.setattr(service, "issued_batches", lambda block: [1])
-    monkeypatch.setattr(service, "final_dataset", lambda *a: {"rows": rows, "codebook": []})
+    monkeypatch.setattr(service, "final_dataset", lambda *a, **k: {"rows": rows, "codebook": []})
     monkeypatch.setattr(
         "connect_labs.microplans.followup.analysis.analyse", lambda rows: {"interviewed": 1, "issued": 3}
     )

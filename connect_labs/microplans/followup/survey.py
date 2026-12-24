@@ -43,6 +43,12 @@ QUESTIONS = (
         "when": ("reached", YES),
     },
     {
+        "id": "children_under5",
+        "text": "How many children under five live here",
+        "options": ("1", "2", "3", "4+"),
+        "when": ("child_under5", YES),
+    },
+    {
         "id": "screened",
         "text": "A community worker measured a child's arm (MUAC) in the last six months",
         "options": (YES, NO, DONT_KNOW),
@@ -306,6 +312,8 @@ def simulate_answers(group: str, rng: random.Random) -> dict:
     answers["child_under5"] = coin("child_under5")
     if answers["child_under5"] != YES:
         return answers
+    roll = rng.random()
+    answers["children_under5"] = "1" if roll < 0.45 else ("2" if roll < 0.8 else ("3" if roll < 0.95 else "4+"))
     answers["screened"] = DONT_KNOW if rng.random() < 0.03 else coin("screened")
     if answers["screened"] == YES:
         answers["referred"] = coin("referred")

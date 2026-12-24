@@ -2225,7 +2225,8 @@ class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
 class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
     do and changes nothing; ``run`` does it, in Connect as the viewer when the study's opportunity is
-    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?, "start"?}``.
+    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?, "start"?,
+    "enumerator"?, "note"?, "share"?, "missed_share"?}``.
     The monitor workflow's buttons call these through the sandbox, which asks the person before a
     ``run``."""
 

@@ -39,11 +39,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from connect_labs.microplans.followup import connect_work_areas as cwa
 from connect_labs.microplans.followup import recurring as rec
-from connect_labs.microplans.followup import service
+from connect_labs.microplans.followup import service, team
 
 ACTIONS = (
     "confirm_plan",
@@ -53,6 +53,9 @@ ACTIONS = (
     "draw_backchecks",
     "assign_backchecks",
     "check_backcheck_assignment",
+    "watch_enumerator",
+    "take_off_enumerator",
+    "redo_interviews",
     "close_fieldwork",
 )
 
@@ -64,8 +67,14 @@ LABELS = {
     "draw_backchecks": "Draw back checks",
     "assign_backchecks": "Suggest who goes",
     "check_backcheck_assignment": "Check who was assigned",
+    "watch_enumerator": "Check more of somebody's work",
+    "take_off_enumerator": "Take somebody off the study",
+    "redo_interviews": "Redo somebody's interviews",
     "close_fieldwork": "Close fieldwork",
 }
+
+#: The steps about one person: what the study does when the monitor or the back checks doubt their work.
+TEAM_ACTIONS = ("watch_enumerator", "take_off_enumerator", "redo_interviews")
 
 ASSIGNEES_HINT = "pass access_ids (ACE: connect_list_microplanning_assignees) or assign in Connect"
 
@@ -136,9 +145,10 @@ def access_ids(raw) -> dict[str, int]:
     return {k: v for k, v in out.items() if k}
 
 
-def _share(args: dict) -> float | None:
-    """The ``share`` of interviews to back-check that the caller gave, or None."""
-    raw = args.get("share")
+def _share(args: dict, name: str = "share") -> float | None:
+    """The ``share`` of interviews (or ``missed_share`` of the visits that found nobody) to back-check that
+    the caller gave, or None."""
+    raw = args.get(name)
     if raw in (None, ""):
         return None
     try:
@@ -146,7 +156,7 @@ def _share(args: dict) -> float | None:
     except (TypeError, ValueError):
         share = -1.0
     if not 0 < share <= 1:
-        raise ActionError("`share` is the part of the interviews to back-check, above 0 and up to 1 (0.2 is 20%).")
+        raise ActionError(f"`{name}` is the part of the visits to back-check, above 0 and up to 1 (0.2 is 20%).")
     return share
 
 
@@ -250,7 +260,7 @@ def _expected_points(plan, block, which) -> dict[str, str]:
     if which == "backcheck":
         rows = service.backcheck_work_rows(block, service.backcheck_rows(block))
     else:
-        rows = list(block.get("key") or [])
+        rows = [*(block.get("key") or []), *team.redo_rows(block)]
     rows = [r for r in rows if r.get("cell")]  # a row without its grid cell has no place to compare
     items, _missing = service.connect_items(plan, rows) if rows else ([], [])
     return {str(i["slug"]): i.get("centroid") for i in items}
@@ -613,6 +623,146 @@ def _run_unlock(da, plan, block, args, shown, supplied, *, at, connect):
     shown["done"] = True
 
 
+# --- acting on somebody's work --------------------------------------------------------------------------
+
+
+def _shares(dealt: list[dict]) -> str:
+    counts: dict[str, int] = {}
+    for a in dealt:
+        counts[a["enumerator"]] = counts.get(a["enumerator"], 0) + 1
+    return ", ".join(f"{name} {n}" for name, n in counts.items())
+
+
+def _by_day(dealt: list[dict]) -> list[dict]:
+    """Who gets how many on which date, for the preview's table."""
+    days: dict[tuple, int] = {}
+    for a in dealt:
+        key = (a["date"].isoformat(), a["enumerator"])
+        days[key] = days.get(key, 0) + 1
+    return [{"date": d, "enumerator": who, "households": n} for (d, who), n in sorted(days.items())]
+
+
+def _team_rows(dealt: list[dict]) -> list[dict]:
+    """The assignment, as Connect rows: each person's places in visit order."""
+    order: dict[tuple, int] = {}
+    rows = []
+    for a in dealt:
+        key = (a["enumerator"], a["date"])
+        order[key] = order.get(key, 0) + 1
+        rows.append(
+            {
+                "work_area": a["household_id"],
+                "username": a["enumerator"],
+                "day": a["date"].isoformat(),
+                "order": order[key],
+            }
+        )
+    return rows
+
+
+def _made_team_step(block, action, args, visits, at) -> dict:
+    """What a step about one person would change (``team.py``)."""
+    moment = at or datetime.now(timezone.utc)
+    people = _names(args.get("enumerators"))
+    try:
+        if action == "watch_enumerator":
+            name = team._known(block, args.get("enumerator"))
+            if name in team.off(block):
+                raise ActionError(f"{name} is off the study: there is no more work of theirs to check.")
+            return {"enumerator": name, "assignments": []}
+        if action == "take_off_enumerator":
+            return team.plan_handover(block, visits["survey"], args.get("enumerator"), people, moment)
+        return team.plan_redo(block, visits["survey"], visits["backcheck"], args.get("enumerator"), people, moment)
+    except team.TeamError as e:
+        raise ActionError(str(e)) from e
+
+
+def _preview_team(block, action, args, visits, *, at) -> dict:
+    made = _made_team_step(block, action, args, visits, at)
+    name, dealt = made["enumerator"], made["assignments"]
+    out = {"enumerator": name, "note": str(args.get("note") or "").strip()[:500]}
+    if action == "watch_enumerator":
+        out["summary"] = (
+            f"Watch {name}: from the next draw, back checks cover {round(rec.WATCHED_SHARE * 100)}% of all their "
+            "interviews. They go on working."
+        )
+        return out
+    out.update(
+        {
+            "enumerators": made["people"],
+            "by_day": _by_day(dealt),
+            "assignment_csv": service.assignment_csv(_team_rows(dealt)) if dealt else None,
+            "connect_pages": connect_pages(block, "survey"),
+        }
+    )
+    until = f", the last on {made['last_day']:%-d %B}" if made["last_day"] else ""
+    if action == "take_off_enumerator":
+        out["moved"] = made["moved"]
+        out["summary"] = f"Take {name} off the study. " + (
+            f"The {made['moved']} households planned for them that nobody has visited go to other people "
+            f"({_shares(dealt)}){until}. "
+            f"{len(made['unlocked'])} of them are on {name}'s phone now and move to the new person's."
+            if made["moved"]
+            else "They have no household left to visit."
+        )
+    else:
+        kept = made["confirmed"]
+        out["to_redo"] = len(made["rows"])
+        out["summary"] = (
+            f"Redo {len(made['rows'])} of {name}'s {made['interviews']} interviews ({_shares(dealt)}){until}. "
+            + (
+                f"{kept} stand{'s' if kept == 1 else ''}, because a back check confirmed "
+                f"{'it' if kept == 1 else 'them'}. "
+                if kept
+                else ""
+            )
+            + "The first answers are kept, and the new ones take their place in the results. An interview that "
+            "cannot be redone is left out."
+        )
+    return out
+
+
+def _run_team(da, plan, block, action, args, shown, supplied, visits, *, at, connect):
+    made = _made_team_step(block, action, args, visits, at)
+    step = {"action": action, "enumerator": made["enumerator"], "note": shown["note"], "summary": shown["summary"]}
+    if action == "watch_enumerator":
+        step["status"] = team.WATCHED
+    elif action == "take_off_enumerator":
+        step["status"] = team.OFF
+        step["moved"] = made["moved"]
+    else:
+        step["to_redo"] = len(made["rows"])
+    service.save_team_step(da, plan, step, made, at=at, access_ids=supplied)
+    shown["done"] = True
+    if action == "watch_enumerator":
+        return
+    # Read back, so what goes to Connect carries the new people's days.
+    plan = da.get_plan(int(plan.id))
+    block = service.recurring_block(plan)
+    dealt = made["assignments"]
+    if action == "take_off_enumerator":
+        # A batch still locked is on nobody's phone: its new people get it when it is unlocked.
+        now = set(made["unlocked"])
+        rows = [r for r in block.get("key") or [] if r["id"] in now]
+        dealt = [a for a in dealt if a["household_id"] in now]
+    else:
+        rows = made["rows"]
+    if not dealt:
+        return
+    shown["connect_upload"] = _upload(plan, block, "survey", rows, at=at, connect=connect)
+    result = _assign_in_connect(
+        block,
+        "survey",
+        _team_rows(dealt),
+        supplied,
+        at=at,
+        connect=connect,
+        expected=_expected_points(plan, block, "survey"),
+    )
+    shown["connect_assignment"] = result
+    _after_assignment(shown)
+
+
 # --- the actions --------------------------------------------------------------------------------------
 
 
@@ -729,8 +879,12 @@ def preview(
                 _note_path(out)
         elif action == "draw_backchecks":
             share = _share(args)
+            cfg = rec.recurring_config(block["recurring"].get("config"))
             if share is None:
-                share = rec.recurring_config(block["recurring"].get("config"))["backcheck_share"]
+                share = cfg["backcheck_share"]
+            missed = _share(args, "missed_share")
+            missed = cfg["missed_share"] if missed is None else missed
+            watched = sorted(team.watched(block))
             visits = service.require_read(service.study_visits(plan, visits_loader), "survey")
             done = sum(
                 1
@@ -749,6 +903,12 @@ def preview(
                         f"({done}), topping up what was drawn before, with everybody's work checked at least once "
                         f"a week. Draw every {rec.BACKCHECK_DRAW_EVERY_DAYS} days or sooner."
                         + (f" {len(wrong)} done by the original enumerator are drawn again." if wrong else "")
+                        + (f" More of the work of {_listed(watched)}, who is being watched." if watched else "")
+                        + (
+                            f" And {round(missed * 100)}% of the visits that found nobody, to hear whether anybody came."
+                            if missed
+                            else ""
+                        )
                     ),
                     "handoff": "Upload the draw's work areas to the back-check opportunity in Connect.",
                     "connect_pages": connect_pages(block, "backcheck"),
@@ -818,6 +978,11 @@ def preview(
                     "connect_pages": connect_pages(block, "backcheck"),
                 }
             )
+        elif action in TEAM_ACTIONS:
+            if (block.get("recurring") or {}).get("closed_at"):
+                raise ActionError("Fieldwork is closed.")
+            visits = service.require_read(service.study_visits(plan, visits_loader))
+            out.update(_preview_team(block, action, args, visits, at=at))
         elif action == "close_fieldwork":
             if (block.get("recurring") or {}).get("closed_at"):
                 raise ActionError("Fieldwork is already closed.")
@@ -825,6 +990,13 @@ def preview(
             out["summary"] = "Close fieldwork: the dataset becomes final and no more batches are issued" + (
                 f" ({len(pending)} batch(es) never issued)." if pending else "."
             )
+            if team.redo_rows(block):
+                stands = team.effective(block, service.study_visits(plan, visits_loader)["survey"])
+                if stands["doubtful"]:
+                    out["summary"] += (
+                        f" {len(stands['doubtful'])} interviews in doubt were not redone and are left out of the "
+                        "results."
+                    )
             out["urls_after"] = "The final dataset and codebook download from the monitor."
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e
@@ -920,7 +1092,14 @@ def run(
             )
             shown["done"] = True
         elif action == "draw_backchecks":
-            drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, share=_share(args), at=at)
+            drawn = service.draw_backchecks(
+                da,
+                plan,
+                visits_loader=visits_loader,
+                share=_share(args),
+                missed_share=_share(args, "missed_share"),
+                at=at,
+            )
             shown["redrawn"] = drawn["redrawn"]
             shown["summary"] = f"{len(drawn['rows'])} back check(s) drawn." + (
                 f" {drawn['redrawn']} of them replace one the original enumerator did." if drawn["redrawn"] else ""
@@ -1003,6 +1182,9 @@ def run(
                 else _assignment_summary(found)
             )
             shown["done"] = True
+        elif action in TEAM_ACTIONS:
+            visits = service.require_read(service.study_visits(plan, visits_loader))
+            _run_team(da, plan, block, action, args, shown, supplied, visits, at=at, connect=connect)
         elif action == "close_fieldwork":
             shown.update(service.close_fieldwork(da, plan, at=at))
             _after_close(shown, _take_back(plan, block, at=at, connect=connect))

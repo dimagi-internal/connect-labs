@@ -44,6 +44,10 @@ function WorkflowUI({ definition, instance, scope, view }) {
   var drillState = React.useState('completed'); // which check's trend the hero shows
   var drill = drillState[0];
   var setDrill = drillState[1];
+  // The steps about one person: whose work, why, and who takes over.
+  var teamState = React.useState({ who: '', note: '', people: '' });
+  var teamForm = teamState[0],
+    setTeamForm = teamState[1];
   var actState = React.useState({
     busy: false,
     preview: null,
@@ -107,6 +111,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
     },
     back_check_due: { color: '#a78bfa', label: 'Interviewed, back check due' },
     back_checked: { color: '#6d28d9', label: 'Interviewed and back-checked' },
+    redo: { color: '#e11d48', label: 'In doubt, to be interviewed again' },
+    redone: { color: '#0d9488', label: 'Interviewed again by somebody else' },
   };
   var ENUM_COLORS = [
     '#2563eb',
@@ -1390,6 +1396,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
       enumerators: p.enumerators,
       backcheckers: p.backcheckers,
       start: p.start,
+      enumerator: p.enumerator,
+      note: p.note,
     })
       .then(function (d) {
         setAct({ busy: false, preview: null, result: d, error: null });
@@ -1405,6 +1413,122 @@ function WorkflowUI({ definition, instance, scope, view }) {
       });
   }
   var pv = act.preview;
+  var TEAM_ACTIONS = [
+    { key: 'watch_enumerator', label: 'Check more of their work' },
+    { key: 'take_off_enumerator', label: 'Take them off the study' },
+    { key: 'redo_interviews', label: 'Redo their interviews' },
+  ];
+  function teamField(field, value) {
+    var next = Object.assign({}, teamForm);
+    next[field] = value;
+    setTeamForm(next);
+  }
+  function teamActions() {
+    var box = {
+      display: 'block',
+      width: '100%',
+      boxSizing: 'border-box',
+      border: '1px solid #d1d5db',
+      borderRadius: '0.4rem',
+      padding: '0.3rem 0.5rem',
+      fontSize: '0.85rem',
+      marginTop: '0.15rem',
+    };
+    var who = teamForm.who || selEnum;
+    return (
+      <div
+        style={{
+          marginTop: '0.7rem',
+          borderTop: '1px solid #e5e7eb',
+          paddingTop: '0.5rem',
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+          When somebody's work is in doubt
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.6rem',
+            marginTop: '0.3rem',
+          }}
+        >
+          <label style={{ flex: '1 1 10rem', fontSize: '0.8rem' }}>
+            Whose
+            <select
+              value={who}
+              onChange={function (e) {
+                teamField('who', e.target.value);
+              }}
+              style={box}
+            >
+              <option value="">Choose an enumerator</option>
+              {enumNames.map(function (n) {
+                return (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          <label style={{ flex: '2 1 16rem', fontSize: '0.8rem' }}>
+            Why (kept on the study)
+            <input
+              type="text"
+              value={teamForm.note}
+              onChange={function (e) {
+                teamField('note', e.target.value);
+              }}
+              style={box}
+            />
+          </label>
+          <label style={{ flex: '2 1 16rem', fontSize: '0.8rem' }}>
+            Who takes over (empty: the rest of the team)
+            <input
+              type="text"
+              value={teamForm.people}
+              onChange={function (e) {
+                teamField('people', e.target.value);
+              }}
+              style={box}
+            />
+          </label>
+        </div>
+        {TEAM_ACTIONS.map(function (a) {
+          return (
+            <button
+              key={a.key}
+              disabled={act.busy || !who}
+              onClick={function () {
+                previewAction(a.key, {
+                  enumerator: who,
+                  note: teamForm.note,
+                  enumerators: teamForm.people,
+                });
+              }}
+              style={{
+                border: '1px solid #fecdd3',
+                background: '#fff1f2',
+                color: ROSE,
+                borderRadius: '0.5rem',
+                padding: '0.35rem 0.7rem',
+                marginRight: '0.4rem',
+                marginTop: '0.4rem',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                cursor: who ? 'pointer' : 'not-allowed',
+                opacity: who ? 1 : 0.5,
+              }}
+            >
+              {a.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
   // The full plan's two choices, edited in the preview, then checked again.
   function planChoice(field, value) {
     var next = Object.assign({}, pv, { edited: true });
@@ -1531,6 +1655,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
           );
         })}
       </div>
+      {enumNames.length ? teamActions() : null}
       {act.error ? (
         <div style={{ marginTop: '0.5rem', color: ROSE, fontSize: '0.85rem' }}>
           {act.error}
@@ -1588,6 +1713,30 @@ function WorkflowUI({ definition, instance, scope, view }) {
                             ')'}
                         </td>
                         <td style={cell}>{w.flagged_days}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {pv.by_day && pv.by_day.length ? (
+            <div style={scroll}>
+              <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
+                <thead>
+                  <tr>
+                    <th style={headFirst}>Day</th>
+                    <th style={headFirst}>Who</th>
+                    <th style={head}>Households added</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pv.by_day.map(function (d, i) {
+                    return (
+                      <tr key={i}>
+                        <td style={first}>{dayLabel(d.date)}</td>
+                        <td style={first}>{d.enumerator}</td>
+                        <td style={cell}>{d.households}</td>
                       </tr>
                     );
                   })}
@@ -1883,7 +2032,12 @@ function WorkflowUI({ definition, instance, scope, view }) {
                         marginRight: '0.3rem',
                       }}
                     />
-                    {e.enumerator}
+                    {e.enumerator}{' '}
+                    {e.status === 'off'
+                      ? chip('flag', 'Off the study')
+                      : e.status === 'watched'
+                        ? chip('review', 'Watched')
+                        : null}
                   </td>
                   <td style={cell}>{assignedTo[e.enumerator] || 0}</td>
                   <td style={cell}>{e.attempted}</td>
@@ -1958,6 +2112,70 @@ function WorkflowUI({ definition, instance, scope, view }) {
       </div>
     </section>
   );
+
+  // ── what was done about somebody's work, and how the redoing goes ─────────
+  var team = m.team || {};
+  var redo = team.redo;
+  var DID = {
+    watch_enumerator: 'More of their work checked',
+    take_off_enumerator: 'Taken off the study',
+    redo_interviews: 'Interviews opened again',
+  };
+  var teamBlock = (team.log || []).length ? (
+    <section aria-label="Steps taken" style={card}>
+      <h2 style={h2}>What was done about it</h2>
+      {redo ? (
+        <div style={{ fontSize: '0.85rem', marginTop: '0.2rem' }}>
+          <b>
+            {redo.redone} of {redo.opened} interviews done again
+          </b>
+          {redo.to_go ? ', ' + redo.to_go + ' to go' : ''}
+          {redo.not_possible
+            ? ', ' + redo.not_possible + ' refused or not found again'
+            : ''}
+          . A redone interview takes the first one's place in the results; one
+          still in doubt is left out.
+        </div>
+      ) : null}
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>When</th>
+              <th style={headFirst}>Who</th>
+              <th style={headFirst}>What</th>
+              <th style={headFirst}>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {team.log.map(function (s, i) {
+              return (
+                <tr key={i}>
+                  <td style={first}>{when(s.at)}</td>
+                  <td style={first}>{s.enumerator}</td>
+                  <td
+                    style={Object.assign({}, first, { whiteSpace: 'normal' })}
+                  >
+                    <b>{DID[s.action] || s.action}.</b>{' '}
+                    {s.action === 'take_off_enumerator'
+                      ? s.moved + ' households moved to other people.'
+                      : s.action === 'redo_interviews'
+                        ? s.to_redo + ' to do again.'
+                        : ''}
+                  </td>
+                  <td
+                    style={Object.assign({}, first, { whiteSpace: 'normal' })}
+                  >
+                    {s.note || '—'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ) : null;
 
   // ── distance QA: planned and walked, per enumerator per day ──────────────
   var dist = fw.distance || {};
@@ -2147,8 +2365,34 @@ function WorkflowUI({ definition, instance, scope, view }) {
           ? ', ' + fw.backchecks.reached + ' found somebody home'
           : ''}
         . Done by somebody else from the same organisation, never the enumerator
-        who did the interview. Over 10% disagreement is a red flag.
+        who did the interview. Over 10% disagreement is a red flag, and so is a
+        family that says nobody came.
+        {bc.why && bc.why.watched
+          ? ' ' +
+            bc.why.watched +
+            ' were added because the enumerator is being watched.'
+          : ''}
+        {bc.why && bc.why.missed
+          ? ' ' + bc.why.missed + ' are visits that had found nobody.'
+          : ''}
       </div>
+      {(bc.questions || []).some(function (x) {
+        return x.ask_again;
+      }) ? (
+        <div style={{ fontSize: '0.85rem', marginTop: '0.3rem' }}>
+          Look at the question itself:{' '}
+          {bc.questions
+            .filter(function (x) {
+              return x.ask_again;
+            })
+            .map(function (x) {
+              return x.label;
+            })
+            .join('; ')}
+          . Families of enumerators nobody doubts also answer it differently the
+          second time.
+        </div>
+      ) : null}
       {bc.next_draw && bc.next_draw.since_last ? (
         <div style={{ fontSize: '0.85rem', marginTop: '0.3rem' }}>
           <b>Next draw by {dayLabel(bc.next_draw.draw_by)}:</b>{' '}
@@ -2182,6 +2426,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
               <th style={headFirst}>Enumerator checked</th>
               <th style={head}>Drawn</th>
               <th style={head}>Somebody home</th>
+              <th style={head}>Say somebody came</th>
               {qs.map(function (qq) {
                 return (
                   <th key={qq.question} style={head}>
@@ -2201,6 +2446,11 @@ function WorkflowUI({ definition, instance, scope, view }) {
                   <td style={first}>{e.enumerator || '—'}</td>
                   <td style={cell}>{e.drawn}</td>
                   <td style={cell}>{e.revisited}</td>
+                  <td style={Object.assign({}, cell, rose(e.refuted > 0))}>
+                    {e.confirm && e.confirm.asked
+                      ? e.confirm.yes + '/' + e.confirm.asked
+                      : '—'}
+                  </td>
                   {(e.questions || []).map(function (qq) {
                     return (
                       <td key={qq.question} style={cell}>
@@ -2336,6 +2586,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
       {actionsBlock}
       {groupsBlock}
       {enumRows.length ? enumBlock : null}
+      {teamBlock}
       {plannedDays.length ? distanceBlock : null}
       {beforeFieldwork ? null : backcheckBlock}
       {beforeFieldwork ? null : qualityBlock}
@@ -2428,6 +2679,13 @@ function WorkflowUI({ definition, instance, scope, view }) {
             {c.flag_enumerator_backcheck || 0} by an enumerator whose back
             checks disagree on over 10%. {c.backchecked || 0} back-checked,{' '}
             {c.backcheck_disagree || 0} of them disagreeing.
+            {c.redone || c.left_out
+              ? ' ' +
+                (c.redone || 0) +
+                ' interviews were done again by somebody else and replace the first ones; ' +
+                (c.left_out || 0) +
+                ' still in doubt are left out.'
+              : ''}
           </div>
         </section>
         <section
@@ -2559,6 +2817,61 @@ function WorkflowUI({ definition, instance, scope, view }) {
               </tbody>
             </table>
           </div>
+
+          {a.as_first_recorded ? (
+            <div>
+              <div
+                style={{
+                  marginTop: '0.7rem',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                }}
+              >
+                What the redone interviews changed (as first recorded → now)
+              </div>
+              <div style={scroll}>
+                <table style={table}>
+                  <thead>
+                    <tr>
+                      <th style={headFirst}></th>
+                      {(a.estimates || []).map(function (e) {
+                        return (
+                          <th key={e.group} style={head}>
+                            {e.label}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {questions.map(function (q2) {
+                      return (
+                        <tr key={q2}>
+                          <td style={first}>{labelOf(q2)}</td>
+                          {(a.estimates || []).map(function (e) {
+                            var now = ind(e, q2);
+                            var was = null;
+                            (a.as_first_recorded.estimates || []).forEach(
+                              function (o) {
+                                if (o.group === e.group) was = ind(o, q2);
+                              },
+                            );
+                            return (
+                              <td key={e.group} style={cell}>
+                                {pct(was && was.share) +
+                                  ' → ' +
+                                  pct(now && now.share)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           <div
             style={{

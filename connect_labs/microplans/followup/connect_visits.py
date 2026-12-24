@@ -6,9 +6,10 @@ turns Connect visit rows (as ``AnalysisPipeline.backend.fetch_raw_visits`` retur
 ``{household_id, enumerator, visited_at, answers}``, with answers under the instrument's own ids.
 
 Survey form: ``form.household_id``, ``form.reached``, ``form.child_under5``, ``form.child_screened``,
-``form.referred``, ``form.received_rutf``, ``form.recovered``, ``form.satisfaction``.
+``form.children_under5``, ``form.referred``, ``form.received_rutf``, ``form.recovered``, ``form.satisfaction``.
 Back-check form: ``form.household_id``, ``form.bc_reached``, ``form.bc_child_under5``,
-``form.bc_child_screened``, ``form.bc_received_rutf``.
+``form.bc_child_screened``, ``form.bc_received_rutf``, and on forms that ask them ``form.bc_interviewed``
+(whether anybody from the survey came) and ``form.bc_children_under5``.
 
 The household id is ``form.household_id``; a visit without one falls back to its work area's slug
 when the row carries one. The visit's ``username`` is the enumerator.
@@ -20,6 +21,7 @@ SURVEY_FIELDS = {
     "reached": "reached",
     "not_reached": "not_reached",
     "child_under5": "child_under5",
+    "children_under5": "children_under5",
     "child_screened": "screened",
     "referred": "referred",
     "received_rutf": "received_rutf",
@@ -29,6 +31,8 @@ SURVEY_FIELDS = {
 
 BACKCHECK_FIELDS = {
     "bc_reached": "reached",
+    "bc_interviewed": "interviewed",
+    "bc_children_under5": "children_under5",
     "bc_child_under5": "child_under5",
     "bc_child_screened": "screened",
     "bc_received_rutf": "received_rutf",
@@ -89,6 +93,10 @@ def normalise(visits: list[dict], fields: dict) -> list[dict]:
                 answers["satisfaction"] = str(int(float(answers["satisfaction"])))
             except ValueError:
                 answers.pop("satisfaction")
+        if "children_under5" in answers:
+            count = answers.pop("children_under5").rstrip("+")
+            if count.isdigit() and int(count) > 0:
+                answers["children_under5"] = count.lstrip("0") if int(count) < 4 else "4+"
         meta = form.get("meta") if isinstance(form.get("meta"), dict) else {}
         out.append(
             {

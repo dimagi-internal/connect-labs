@@ -82,6 +82,7 @@ def monitor_context(program_id: int, plan, result: dict) -> dict:
         "recurring": bool(result.get("recurring")),
         "months": result.get("months") or [],
         "backchecks": result.get("backchecks") or {},
+        "team": result.get("team") or {},
         "rolling_batches": (result.get("rolling") or {}).get("batches") or [],
         "monitor_source": result.get("source") or "labs",
         "monitor_errors": result.get("errors") or [],
