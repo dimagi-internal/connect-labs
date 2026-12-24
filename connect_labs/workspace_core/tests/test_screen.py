@@ -55,6 +55,12 @@ def test_code_with_no_block_at_its_top_names_nothing():
     assert screen.parse("function WorkflowUI() { return null; }") is None
     assert screen.parse("const x = 1;\n" + code(USES)) is None
     assert screen.parse(None) is None
+    assert screen.parse("/* labs-screens {} */") is None
+    assert screen.parse("/* labs-screen {}") is None
+
+
+def test_the_block_can_be_on_one_line():
+    assert screen.parse('/* labs-screen {"case_types": ["baby"]} */ x').case_types == ("baby",)
 
 
 @pytest.mark.parametrize(
@@ -77,7 +83,7 @@ def test_code_with_no_block_at_its_top_names_nothing():
     ],
 )
 def test_a_block_that_is_not_right_is_an_error(uses, why):
-    with pytest.raises(ValueError, match=why):
+    with pytest.raises(screen.BlockError, match=why):
         screen.parse(code(uses))
 
 

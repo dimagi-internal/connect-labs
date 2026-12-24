@@ -234,8 +234,8 @@ def screen_block_problem(source: str) -> str | None:
 
     try:
         screen.parse(source)
-    except ValueError as exc:
-        return f"the labs-screen block at the top of render_code isn't right: {exc}"
+    except screen.BlockError as exc:
+        return f"the labs-screen block at the top of render_code isn't right: {exc.message}"
     return None
 
 

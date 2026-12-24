@@ -31,9 +31,9 @@ def screen_of(request) -> screens.Screen | None:
     if found is None:
         try:
             found = screens.parse(declared_reads.reader_render_code(request) or "")
-        except ValueError as exc:
+        except screens.BlockError as exc:
             raise InvalidInput(
-                f"This screen's labs-screen block isn't right: {exc}.", error_code=NOT_DECLARED
+                f"This screen's labs-screen block isn't right: {exc.message}.", error_code=NOT_DECLARED
             ) from None
         if found is None:
             raise InvalidInput(
