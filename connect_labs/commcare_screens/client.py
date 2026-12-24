@@ -343,9 +343,7 @@ class HQClient:
 def _receipt(content: bytes) -> str:
     """The message in HQ's OpenRosa answer, or ""."""
     try:
-        root = (
-            ET.fromstring(content[:MAX_RECEIPT]) if content and b"<!DOCTYPE" not in content[:4096].upper() else None
-        )
+        root = ET.fromstring(content[:MAX_RECEIPT]) if content and b"<!DOCTYPE" not in content[:4096].upper() else None
     except ET.ParseError:
         root = None
     if root is None:

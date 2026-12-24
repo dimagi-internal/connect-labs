@@ -62,9 +62,7 @@ def forget(hq_base: str, domain: str, app_id: str) -> None:
 
 
 def _profile(hq_base: str, domain: str, app_id: str) -> bytes:
-    url = (
-        f"{hq_base.rstrip('/')}/a/{quote(domain, safe='')}/apps/download/{quote(app_id, safe='')}/media_profile.ccpr"
-    )
+    url = f"{hq_base.rstrip('/')}/a/{quote(domain, safe='')}/apps/download/{quote(app_id, safe='')}/media_profile.ccpr"
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with http.answer("GET", url, seconds=BUDGET, what="the app's profile", params={"latest": "true"}) as found:
