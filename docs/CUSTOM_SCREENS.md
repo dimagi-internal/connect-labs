@@ -1,39 +1,57 @@
 # Custom screens over a CommCare project
 
-A custom screen is a page with its own design that reads a worker's cases and saves real CommCare forms.
-Labs can run these. The parts are built so that CommCare HQ's own version can reuse them.
+A custom screen is a page with its own design that reads a person's cases and saves real CommCare forms.
+It works on any CommCare project, through CommCare HQ's ordinary web APIs. The parts are built so that CommCare HQ's own
+version can reuse them.
 
 ## Architecture
 
 ```
 screen code, in a sandboxed frame       may ask only for what its first lines name
-        |  a fixed list of requests
-labs page around the frame              asks the person before a save
         |
-labs' server routes                     fill in the worker, hold the screen to its list
+labs routes                             one set of operations, two callers:
+        |                                 - a Connect worker, in an opportunity
+        |                                 - a person signed in with CommCare HQ, on a project
+        |                               the caller says who the user is and which app
+HQ client                               HQ's web APIs, as that user
         |
-workspace_core                          reads cases, runs the form's rules, builds the form
-        |  one interface: Source
-HQClient                                HQ's web APIs, as the signed-in worker
-        |
-CommCare HQ
+HQ's APIs                               restore, form receiver, app files; search where a screen names it
 ```
 
-| Part                 | Where                                                              | Does                                                                                  |
-| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| The package          | `connect_labs/workspace_core/`                                     | The rules, with no Django, HQ or labs imports. `__init__.py` lists the modules        |
-| `Source`             | `workspace_core/source.py`                                         | Everything the package asks of HQ. A host implements it once                          |
-| `HQClient`           | `commcare_screens/client.py`                                       | Labs' `Source`: HQ over HTTP. It is given the server, project, app and token          |
-| The operations       | `commcare_screens/operations.py`                                   | What a screen can ask for, and how a request is read and answered                     |
-| Who and which app    | `connect_web/direct.py`, `api.py`                                  | The worker, their opportunity and its deliver app, at `…/deliver/direct/<operation>/` |
-| Sandbox and versions | `components/workflow/sandbox/`, `workflow/render_code_versions.py` | Shared with every labs page. Custom screens add no second copy                        |
-| Example              | `workflow/templates/outreach_day.py`, `outreach_day_render.js`     | Lists outreach days, and saves a day, its people and their photos as one form         |
+Between the labs routes and the HQ client sits `workspace_core`: it reads the cases, runs the form's rules and builds the
+form. It has no Django, HQ or labs imports, and asks for everything through one interface, `Source`.
+
+### Who the user is
+
+|                    | Connect worker                                         | Person on a CommCare project                                            |
+| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Where              | `/connect-web/api/opportunities/<id>/deliver/direct/…` | `/commcare/projects/<id>/workflows/<page>/screen/…`                     |
+| The user           | The worker the viewer has checked out in Connect Web   | The viewer, by their own CommCare HQ account                            |
+| May use it if      | The worker has claimed the opportunity                 | HQ lists the project for them, checked daily (`access.may_use_project`) |
+| The app            | The opportunity's deliver app                          | The page's saved `commcare_app_id`, which must be in that project       |
+| Signed in to HQ by | The worker's own token (`service.hq_token`)            | Their own permission for that project (`HQScreenPermission`)            |
+| Code               | `connect_web/direct.py`, `api.py`                      | `hqdata/screens.py`, `web/screen_views.py`, `web/permission_views.py`   |
+
+The build is always the app's released one. The browser and the screen can't choose the user, project, app or
+build. A screen doesn't know which caller it has: it calls `scope.commcare_url`, and the same code runs on both.
+
+### Where the code is
+
+| Part                      | Where                                                              | Does                                                                           |
+| ------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| The package               | `connect_labs/workspace_core/`                                     | The rules. `__init__.py` lists the modules                                     |
+| `Source`                  | `workspace_core/source.py`                                         | Everything the package asks of HQ. A host implements it once                   |
+| `HQClient`                | `commcare_screens/client.py`                                       | Labs' `Source`. It is given the server, project, app, build, token and a cache |
+| The operations            | `commcare_screens/operations.py`                                   | What a screen can ask for, and how a request is read and answered              |
+| Sandbox and versions      | `components/workflow/sandbox/`, `workflow/render_code_versions.py` | Shared with every labs page. Custom screens add no second copy                 |
+| Example                   | `workflow/templates/outreach_day.py`, `outreach_day_render.js`     | Lists outreach days; saves a day, its people and their photos as one form      |
+| Tests every caller passes | `commcare_screens/tests/contract.py`, `outreach.py`                | Against `stub_hq.py`, a CommCare HQ as strict as HQ's own code                 |
 
 ### A read
 
 1. The screen asks for its cases.
 2. The server reads the screen's list from the code labs keeps, never from the browser.
-3. `Source` gets the cases from HQ as the worker. HQ decides which cases are theirs.
+3. `Source` gets the cases from HQ as the user. HQ decides which cases are theirs.
 
 ### A save
 
@@ -60,27 +78,67 @@ The code starts with a block:
 It is part of the code, so it is versioned and rolled back with it. Anything it doesn't name is refused.
 `workspace_core/screen.py` has every field, saved queries included.
 
-The `project` route says whether the worker's project has each thing named, and why not. A screen shows that
+The `project` route says whether the user's project has each thing named, and why not. A screen shows that
 reason. It never switches to another way of reading, because the three return different cases.
+
+## On a CommCare project
+
+### Permission
+
+Labs' ordinary CommCare sign-in can't read a restore or save a form, and it stays that way. The first time someone opens
+a screen in a project, it shows **Continue to CommCare HQ**. HQ asks them, and labs keeps the answer for that person and
+that project only, encrypted. Disconnecting CommCare in labs ends it at HQ too.
+
+| Scope asked for    | Why                                                                     |
+| ------------------ | ----------------------------------------------------------------------- |
+| `sync`             | What HQ asks for on restore, search, claim and the form receiver        |
+| `mobile_access`    | HQ's name for its successor. HQ declares it but asks for it nowhere yet |
+| `access_apis`      | So labs can check that the account is the one the person uses in labs   |
+| `domain:<project>` | HQ refuses the token on any other project                               |
+
+HQ does not limit which scopes an OAuth application may ask for, so labs' existing one is enough. The project's stored API
+key is never used for a screen.
+
+### What the person needs in HQ
+
+- A role with **Mobile App Access**. Project admins have it. HQ's ready-made web roles (App Editor, Read Only, Field
+  Implementer, Billing Admin) don't, and a project admin can add it to a role. Without it HQ answers 403, and the screen says so.
+- A project whose mobile addresses are on. HQ can turn them off for a project, and then answers 503.
+- For search, case search turned on in the project. Restore, saving and app files need nothing turned on.
+
+### What a web user's restore holds
+
+HQ gives web users a restore like a mobile worker's, but it is often nearly empty:
+
+- **Cases:** open cases owned by their own account, or by the case-sharing groups of locations they are assigned to. Cases
+  made by mobile workers belong to those workers, so they are not there.
+- **Lookup tables:** the ones open to everyone, not rows given to particular workers.
+- **Also:** their user data, locations and reports.
+
+So a screen for one person's own work suits restore. A screen over a whole team's cases needs search.
 
 ## Running the example
 
-Outreach day needs, in the opportunity's CommCare project:
+Outreach day needs, in the CommCare project:
 
-1. A lookup table `clinic` with the fields `id`, `name`, `district`, `beds`, open to every worker:
+1. A lookup table `clinic` with the fields `id`, `name`, `district`, `beds`, open to everyone:
    `workflow/templates/outreach_day_app/clinic.csv`.
-2. In the deliver app, the form `record_outreach_day.xml` from the same folder, uploaded as it is into a menu whose
+2. In the app, the form `record_outreach_day.xml` from the same folder, uploaded as it is into a menu whose
    case type is `outreach_day`. Give it no case actions in HQ: it writes its own cases. Its address (xmlns) must stay the same.
 3. A released build.
 
-Then create the page in labs from the `outreach_day` template, pick a worker in Connect Web who has claimed the
-opportunity, and open `/labs/p/opportunity/<id>/outreach-day/`.
+Then, on either caller:
+
+- **CommCare project:** with the MCP tool `commcare_workflow_create`, make a page whose `render_code` is
+  `outreach_day_render.js` as it is and whose `commcare_app_id` is the app's id. Open the address it returns.
+- **Connect opportunity:** the form goes in the deliver app. Create the page in labs from the `outreach_day` template,
+  pick a worker in Connect Web who has claimed the opportunity, and open `/labs/p/opportunity/<id>/outreach-day/`.
 
 ## Which way to read
 
 | Read with         | When                                                                       |
 | ----------------- | -------------------------------------------------------------------------- |
-| **Restore**       | The default. Complete, the worker's own cases, and shows a save at once    |
+| **Restore**       | The default. Complete, the user's own cases, and shows a save at once      |
 | **Remote search** | About 10,000 cases or more, or finding one case by name                    |
 | **Saved query**   | Joins and totals over many cases, where the project has a project database |
 
@@ -91,11 +149,13 @@ the worker's cases, and it needs [setting up](CASE_READS.md#setting-up-a-project
 
 ## What this does not protect against
 
-- **A worker calling HQ directly.** They have an HQ login. HQ's form receiver does not run a form's rules, remote
+- **A person calling HQ directly.** They have an HQ login. HQ's form receiver does not run a form's rules, remote
   search covers the whole project, and a saved query takes any owner it is given. Labs limits the screen, not
   the person.
 - **A saved query that ignores the worker.** Labs always sends the worker's id, but can't tell whether the query
   uses it. Test each query with two workers before a screen names it.
+- **Who writes the screen.** On a CommCare project any member can change a page. It then acts as whoever opens it,
+  within its block, once they allow the save.
 - **What the screen shows leaving the frame.** The sandbox stops a screen acting as the viewer. Its author could
   still copy out what it displays.
 - **A save HQ never confirmed.** The person is told it may already be saved. Sending it again makes a second

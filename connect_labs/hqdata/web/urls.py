@@ -1,6 +1,6 @@
 from django.urls import path
 
-from connect_labs.hqdata.web import auth_views, views, workflow_views
+from connect_labs.hqdata.web import auth_views, permission_views, screen_views, views, workflow_views
 
 app_name = "hq"
 
@@ -29,6 +29,16 @@ urlpatterns = [
         "projects/<int:project_id>/workflows/<int:definition_id>/pipeline-data/",
         workflow_views.workflow_pipeline_data,
         name="workflow_pipeline_data",
+    ),
+    path(
+        "projects/<int:project_id>/workflows/<int:definition_id>/screen/<slug:operation>/",
+        screen_views.screen,
+        name="screen",
+    ),
+    path(
+        "projects/<int:project_id>/workflows/<int:definition_id>/allow/",
+        permission_views.allow,
+        name="screen_allow",
     ),
     path("connection/", views.connection, name="connection"),
     path("tokens/", views.tokens, name="tokens"),

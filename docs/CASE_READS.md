@@ -1,5 +1,8 @@
 # Reading a worker's cases from CommCare HQ
 
+"The worker" here is whoever the screen acts as: a Connect worker, or a person signed in with CommCare HQ
+([who the user is](CUSTOM_SCREENS.md#who-the-user-is)). Everything below is the same for both.
+
 How labs reads cases for a custom screen, why, and what CommCare HQ's APIs do not offer. The code is
 `connect_labs/workspace_core/caseload.py` and `search.py`, and `HQClient` in
 `connect_labs/commcare_screens/client.py`, which makes the requests.
@@ -7,7 +10,7 @@ How labs reads cases for a custom screen, why, and what CommCare HQ's APIs do no
 ## How it works
 
 ```
-screen  ->  labs' routes  ->  HQClient  ->  HQ's restore API, as the worker
+screen  ->  labs' routes  ->  HQClient  ->  HQ's restore API, as the user
                                   |
                       the caseload, encrypted, 30 minutes
 ```

@@ -738,7 +738,8 @@ never sent anywhere, since only `connect_web_form_submit` sends a form to HQ.
 
 ## Custom screens
 
-A custom screen is a page with its own design over the opportunity's CommCare app. How it fits together and
+A custom screen is a page with its own design over the opportunity's CommCare app. Here it acts as the checked-out
+worker; the same screen can run on a CommCare project as the person themselves (`hqdata/screens.py`). How it fits together and
 what it does not protect against: [`docs/CUSTOM_SCREENS.md`](../../docs/CUSTOM_SCREENS.md).
 
 Its routes read and save **without Formplayer** (deliver app only), at

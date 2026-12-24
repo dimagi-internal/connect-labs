@@ -74,20 +74,17 @@ function shownDay(value) {
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const number = (v) => Number(v) || 0;
 
-/** Calls one of labs' routes for screens. Throws `{code, message}`. */
-function hq(opportunity) {
+/** Calls one of labs' routes for screens, under `scope.commcare_url`. Throws `{code, message, action?}`. */
+function hq(url) {
   return async (route, body) => {
     let answer = null;
     let response;
     try {
-      response = await fetch(
-        `/connect-web/api/opportunities/${opportunity}/deliver/direct/${route}/`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body || {}),
-        },
-      );
+      response = await fetch(`${url}${route}/`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
       answer = await response.json();
     } catch (e) {
       throw {
@@ -162,12 +159,11 @@ function Wrong({ id, text }) {
 
 function Problem({ error }) {
   return (
-    <div className="note bad" role="alert">
+    <div className={error.action ? 'note' : 'note bad'} role="alert">
       {error.message}
-      {error.code === 'NO_WORKER' ? (
+      {error.action ? (
         <div>
-          <a href="/connect-web/workers/">Pick a worker in Connect Web</a>, then
-          come back to this page.
+          <a href={error.action.url}>{error.action.label}</a>
         </div>
       ) : null}
     </div>
@@ -589,13 +585,9 @@ function Record({ call, form, onSaved, onBack }) {
   );
 }
 
-function WorkflowUI({ scope, definition }) {
-  const s = scope || {};
-  const opportunity =
-    (s.opportunity && s.opportunity.id) ||
-    (definition && definition.opportunity_id) ||
-    null;
-  const call = React.useMemo(() => hq(opportunity), [opportunity]);
+function WorkflowUI({ scope }) {
+  const url = scope && scope.commcare_url;
+  const call = React.useMemo(() => hq(url), [url]);
   const [state, setState] = React.useState({ loading: true });
   const [view, setView] = React.useState({ name: 'days' });
 
@@ -613,8 +605,13 @@ function WorkflowUI({ scope, definition }) {
   };
 
   React.useEffect(() => {
-    if (!opportunity) {
-      setState({ error: { message: 'Open this page in an opportunity.' } });
+    if (!url) {
+      setState({
+        error: {
+          message:
+            "This page can't reach CommCare here. Open the page itself, in an opportunity or a CommCare project.",
+        },
+      });
       return;
     }
     (async () => {
@@ -627,7 +624,7 @@ function WorkflowUI({ scope, definition }) {
             .map((t) => t.problem);
           setState({
             error: {
-              message: `This opportunity can't use this page. ${why.join(' ')}`,
+              message: `This project can't use this page. ${why.join(' ')}`,
             },
           });
           return;
@@ -641,7 +638,7 @@ function WorkflowUI({ scope, definition }) {
         setState({ error });
       }
     })();
-  }, [opportunity]);
+  }, [url]);
 
   const saved = async (notice) => {
     // The save is done: a failed read after it must not look like a failed save.

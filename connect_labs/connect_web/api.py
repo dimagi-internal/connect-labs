@@ -25,7 +25,7 @@ import re
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse, JsonResponse
-from django.middleware.csrf import CsrfViewMiddleware
+from django.urls import reverse
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
@@ -74,8 +74,7 @@ CHECKOUT_HEADER = "X-Connect-Web-Checkout"
 FORM_SESSION_TTL = engine.FORM_SESSION_TTL
 
 
-def error_response(code: str, message: str, status: int, *, retryable: bool = False) -> JsonResponse:
-    return JsonResponse({"error": {"code": code, "message": message, "retryable": retryable}}, status=status)
+error_response = operations.refused
 
 
 def _status_for(exc: ConnectWebError) -> tuple[int, bool]:
@@ -103,9 +102,6 @@ def _status_for(exc: ConnectWebError) -> tuple[int, bool]:
     return 400, False
 
 
-_csrf = CsrfViewMiddleware(lambda request: None)
-
-
 class _JSONView(View):
     """Signed in and allowed (as JSON, not a redirect), with the user's open worker session.
 
@@ -126,8 +122,8 @@ class _JSONView(View):
         if refused := self.refuse_early(request):
             return refused
         if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE"):
-            if _csrf.process_view(request, None, (), {}) is not None:
-                return error_response("CSRF_FAILED", "Labs refused the request. Reload the page and try again.", 403)
+            if refused := operations.csrf_refused(request):
+                return refused
         handle = request.headers.get(CHECKOUT_HEADER)
         if handle:
             # An agent's handled checkout (connect_web_checkout with a holder): the page API acts
@@ -143,7 +139,12 @@ class _JSONView(View):
         else:
             self.worker_session = service.current_session(request.user)
         if self.worker_session is None:
-            return error_response("NO_WORKER", "Pick a worker to act as first.", 409)
+            return error_response(
+                "NO_WORKER",
+                "Pick a worker to act as first.",
+                409,
+                action={"label": "Pick a worker in Connect Web", "url": reverse("connect_web:workers")},
+            )
         try:
             service.touch(self.worker_session)  # the player in use keeps the checkout from looking idle
             return super().dispatch(request, *args, **kwargs)

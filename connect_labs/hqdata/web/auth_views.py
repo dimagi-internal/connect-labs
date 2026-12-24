@@ -7,46 +7,33 @@ application in CommCare HQ: until it is, HQ refuses the authorization request.
 
 from __future__ import annotations
 
-import hashlib
-import logging
 import secrets
-from base64 import urlsafe_b64encode
 from datetime import timedelta
-from urllib.parse import urlencode
 
-import httpx
-from django.conf import settings
 from django.contrib.auth import login, logout
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.shortcuts import render as django_render
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from connect_labs.hqdata import hq_oauth
 from connect_labs.hqdata.identity import (
     IdentityError,
     fetch_identity,
-    hq_base_url,
     hq_host,
     sync_identity,
     user_for_identity,
 )
+from connect_labs.hqdata.web import permission_views
 from connect_labs.labs.models import UserCCHQToken
-
-logger = logging.getLogger(__name__)
 
 _STATE, _VERIFIER, _NEXT = "hq_login_state", "hq_login_verifier", "hq_login_next"
 
 
 def render(request, template, context=None, **kwargs):
     return django_render(request, template, {"present_mode": True, **(context or {})}, **kwargs)
-
-
-def _callback_uri(request: HttpRequest) -> str:
-    """The redirect URI sent to HQ, which must match one registered on its OAuth app exactly."""
-    return request.build_absolute_uri(reverse("hq:login_callback"))
 
 
 def _safe_next(value: str | None) -> str:
@@ -74,29 +61,18 @@ def login_page(request: HttpRequest) -> HttpResponse:
 
 
 def login_initiate(request: HttpRequest) -> HttpResponse:
-    client_id = getattr(settings, "COMMCARE_OAUTH_CLIENT_ID", None)
-    if not client_id:
-        return _denied(request, "CommCare sign-in is not configured on this server.", 500)
-
-    verifier = secrets.token_urlsafe(64)
-    challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
-    state = secrets.token_urlsafe(32)
-    request.session[_STATE], request.session[_VERIFIER] = state, verifier
+    try:
+        asked = hq_oauth.ask(request, "access_apis")
+    except hq_oauth.OAuthProblem as exc:
+        return _denied(request, str(exc), exc.status)
+    request.session[_STATE], request.session[_VERIFIER] = asked.state, asked.verifier
     request.session[_NEXT] = _safe_next(request.GET.get("next"))
-
-    params = {
-        "client_id": client_id,
-        "redirect_uri": _callback_uri(request),
-        "scope": "access_apis",
-        "response_type": "code",
-        "state": state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    }
-    return redirect(f"{hq_base_url()}/oauth/authorize/?{urlencode(params)}")
+    return redirect(asked.url)
 
 
 def login_callback(request: HttpRequest) -> HttpResponse:
+    if permission_views.is_answer(request):  # the return address is one, for both trips
+        return permission_views.permission_callback(request)
     if request.GET.get("error"):
         return _denied(request, request.GET.get("error_description") or request.GET["error"], 403)
 
@@ -106,27 +82,9 @@ def login_callback(request: HttpRequest) -> HttpResponse:
         return _denied(request, "Invalid or expired sign-in attempt. Please try again.", 400)
 
     try:
-        with httpx.Client() as client:
-            resp = client.post(
-                f"{hq_base_url()}/oauth/token/",
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": _callback_uri(request),
-                    "client_id": settings.COMMCARE_OAUTH_CLIENT_ID,
-                    "client_secret": settings.COMMCARE_OAUTH_CLIENT_SECRET,
-                    "code_verifier": verifier,
-                },
-                timeout=30.0,
-            )
-    except httpx.RequestError as exc:
-        logger.warning("hq login token exchange network error: %s", exc)
-        return _denied(request, "Could not reach CommCare.", 502)
-    if resp.status_code != 200:
-        logger.warning("hq login token exchange failed: %s", resp.status_code)
-        return _denied(request, "CommCare rejected the sign-in.", 403)
-
-    token = resp.json()
+        token = hq_oauth.exchange(request, code, verifier)
+    except hq_oauth.OAuthProblem as exc:
+        return _denied(request, str(exc), exc.status)
     try:
         identity = fetch_identity(token["access_token"])
     except (IdentityError, KeyError):

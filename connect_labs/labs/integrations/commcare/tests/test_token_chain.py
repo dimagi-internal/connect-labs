@@ -352,7 +352,7 @@ class TestRefreshLocking:
 
         with (
             patch(LOCK, winner_lands_while_we_wait),
-            patch("connect_labs.labs.integrations.commcare.cchq_tokens._exchange_refresh_token") as exchange,
+            patch("connect_labs.labs.integrations.commcare.cchq_tokens.exchange_refresh_token") as exchange,
         ):
             assert client._refresh_token() is True
 
@@ -368,7 +368,7 @@ class TestRefreshLocking:
 
         with (
             patch(LOCK, return_value=contextlib.nullcontext(False)),
-            patch("connect_labs.labs.integrations.commcare.cchq_tokens._exchange_refresh_token") as exchange,
+            patch("connect_labs.labs.integrations.commcare.cchq_tokens.exchange_refresh_token") as exchange,
         ):
             assert client._refresh_token() is False
 

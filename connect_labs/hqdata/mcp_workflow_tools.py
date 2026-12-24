@@ -1,11 +1,11 @@
 """The ``commcare_workflow_*`` MCP tools: write and change the workflow pages over a CommCare project.
 
 A page is a workflow of the page kind (``workflow/page_mode.py``): render code drawn by the standard workflow
-runner in a sandbox, reading pipelines saved in the project (``commcare_pipeline_save``), read-only, no runs. These
-tools
-act as the signed-in person and pass the same gate as everything in ``hqdata``: a verified member of the project; a
-project the person is not in is "not found". A ``commcare``-scope token reaches them
-(``token_scopes.COMMCARE_TOOLS``; a test pins that the registered ``commcare_*`` tools and that list are the same).
+runner in a sandbox, reading pipelines saved in the project (``commcare_pipeline_save``), with no runs, and read-only
+unless it is a custom screen (docs/CUSTOM_SCREENS.md). These tools act as the signed-in person and pass the same gate
+as everything in ``hqdata``: a verified member of the project; a project the person is not in is "not found". A
+``commcare``-scope token reaches them (``token_scopes.COMMCARE_TOOLS``; a test pins that the registered ``commcare_*``
+tools and that list are the same).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from connect_labs.hqdata.mcp_tools import _PROJECT_ID, _project
 from connect_labs.hqdata.models import HQProject
 from connect_labs.hqdata.pipelines import PipelineProblem
 from connect_labs.hqdata.workflows import (
+    PAGE_FIELDS,
     PageNotFound,
     PageProblem,
     ProjectWorkflowsUnavailable,
@@ -38,6 +39,12 @@ from connect_labs.hqdata.workflows import (
 from connect_labs.mcp.tool_registry import MCPToolError, register
 from connect_labs.workflow.page_mode import is_page
 
+_APP_ID = {
+    "type": "string",
+    "description": (
+        "For a custom screen: the id of the CommCare app it uses, in this project. The app must have a released build."
+    ),
+}
 _WORKFLOW_ID = {"type": "integer", "description": "The page's id (from commcare_workflow_list)."}
 
 
@@ -81,6 +88,7 @@ def _summary(project: HQProject, definition) -> dict:
         "name": data.get("name"),
         "description": data.get("description", ""),
         "pipeline_sources": data.get("pipeline_sources") or [],
+        "commcare_app_id": data.get("commcare_app_id") or None,
         "url": _url(project, definition.id),
     }
 
@@ -162,13 +170,22 @@ def commcare_workflow_get(user, project_id=None, workflow_id=None, **_):
                 "type": "object",
                 "description": "true/false flags: showFilters, showSummaryCards, renderWhileLoading.",
             },
+            "commcare_app_id": _APP_ID,
         },
         "required": ["project_id", "name"],
     },
     is_write=True,
 )
 def commcare_workflow_create(
-    user, project_id=None, name="", description="", render_code=None, pipeline_sources=None, config=None, **_
+    user,
+    project_id=None,
+    name="",
+    description="",
+    render_code=None,
+    pipeline_sources=None,
+    config=None,
+    commcare_app_id=None,
+    **_,
 ):
     project = _project(user, project_id)
     definition = _guard(
@@ -180,6 +197,7 @@ def commcare_workflow_create(
             render_code=render_code,
             pipeline_sources=pipeline_sources,
             config=config,
+            commcare_app_id=commcare_app_id,
         )
     )
     project_event(Action.CREATE, project.pk, user=user, kind="workflow")
@@ -190,7 +208,8 @@ def commcare_workflow_create(
     name="commcare_workflow_update",
     description=(
         "Change a workflow page. Send only what changes: name, description, pipeline_sources (replaces the list), "
-        "config flags, render_code (replaces the JSX). Any member of the project may change a page."
+        'config flags, commcare_app_id ("" removes it), render_code (replaces the JSX). Any member of '
+        "the project may change a page."
     ),
     input_schema={
         "type": "object",
@@ -202,6 +221,7 @@ def commcare_workflow_create(
             "render_code": {"type": "string"},
             "pipeline_sources": {"type": "array", "items": {"type": "object"}},
             "config": {"type": "object"},
+            "commcare_app_id": _APP_ID,
         },
         "required": ["project_id", "workflow_id"],
     },
@@ -211,10 +231,11 @@ def commcare_workflow_update(user, project_id=None, workflow_id=None, **changes)
     project = _project(user, project_id)
     if not isinstance(workflow_id, int):
         raise MCPToolError("INVALID_SCHEMA", "workflow_id is the page's id.")
-    fields = {"name", "description", "render_code", "pipeline_sources", "config"}
-    unknown = sorted(set(changes) - fields)
+    unknown = sorted(set(changes) - PAGE_FIELDS)
     if unknown:
-        raise MCPToolError("INVALID_SCHEMA", f"commcare_workflow_update changes only {sorted(fields)}, not {unknown}.")
+        raise MCPToolError(
+            "INVALID_SCHEMA", f"commcare_workflow_update changes only {sorted(PAGE_FIELDS)}, not {unknown}."
+        )
     allowed = dict(changes)
     _guard(lambda: update_page(user, project, workflow_id, **allowed))
     project_event(Action.UPDATE, project.pk, user=user, kind="workflow")
@@ -407,8 +428,8 @@ GUIDE = """\
 Workflow pages over a CommCare project
 ======================================
 
-A page is a React component drawn by labs' workflow runner inside a sandboxed frame, read-only, for people who
-belong to the project. It reads pipelines you save with commcare_pipeline_save.
+A page is a React component drawn by labs' workflow runner inside a sandboxed frame, for people who belong to the
+project. It reads pipelines you save with commcare_pipeline_save.
 
 1. Save a pipeline:   commcare_pipeline_save(project_id, name, store_kind="forms"|"cases", schema={...})
    schema = {"grouping_key": "username", "terminal_stage": "aggregated",
@@ -439,6 +460,24 @@ belong to the project. It reads pipelines you save with commcare_pipeline_save.
                      next to the pipeline source it names. pipelines.kpis.rows is one row per scope key with each
                      measure as a column; pipelines.kpis.metadata.measures has titles, units and bands.
 
+7. A custom screen:  a page that reads the viewer's own cases from CommCare HQ and saves real forms as them. Give the
+                     page commcare_app_id, and start its render code, on the first line, with a block naming all it
+                     uses (forms by xmlns, case types, and how it reads them):
+                       /* labs-screen
+                       {"forms": {"visit": "http://openrosa.org/formdesigner/..."},
+                        "case_types": ["household"], "reads": ["restore"]}
+                       */
+                     Its code calls POST scope.commcare_url + "<operation>/" with a JSON body: project ({} -> ready),
+                     cases ({case_types} -> cases), case ({case_id}), contract ({form} -> its questions and choices),
+                     check and submit ({form, contract, answers: {question id: value}, case_id, files}). submit saves
+                     one form, after labs has asked the viewer. An error is {error: {code, message, action}}; show the
+                     message, and the action as a link ({label, url}): the first time, it is how the viewer lets the
+                     page act as them. scope.commcare_url is null in a saved run and when embedded.
+                     The viewer's role in the CommCare project needs "Mobile App Access" (project admins have it), and
+                     they see the cases that a mobile worker with their account would: for a web user that is often
+                     none but those they made.
+                     A whole example: connect_labs/workflow/templates/outreach_day_render.js in connect-labs.
+
 Render code is JSX defining ONE function component:
 
     function WorkflowUI({ definition, pipelines, scope, config }) {
@@ -448,8 +487,10 @@ Render code is JSX defining ONE function component:
 
 - pipelines.<alias>.rows are plain objects (one per group); pipelines.<alias>.metadata has row_count, errors.
 - Style with Tailwind utility classes (text-brand-indigo is the accent). React is in scope (React.useState, ...).
-  Chart.js is available as window.Chart for charts. Do not fetch(): the frame has no network.
-- The page is read-only and sandboxed: no buttons that save, no runs, no links out except plain <a href>.
+  Chart.js is available as window.Chart for charts. Do not fetch(), except a custom screen's operations (7): the
+  frame has no network.
+- The page is sandboxed: no runs, no links out except plain <a href>, and nothing it can save but a custom screen's
+  forms.
 - Pipelines are kept up to date with the project's syncs in place: a read after a sync handles only what changed,
   so any size of project can be read. Narrowing a pipeline (app_id/xmlns/case_type) still makes it smaller.
 - The page's address (returned by create/get/list) is /commcare/projects/<id>/workflows/<id>/; the same page can be
