@@ -213,8 +213,8 @@ under **Add or join a project**, and open the page's address. They see their own
 
 4. **Try it as two different people.** Each should see only their own cases.
 
-Most forms work. A form can't be used if it calls a web address, reads stock levels, or uses one of a few rare features. The page then says
-which, as soon as you open it.
+Repeats, choices, conditions, calculations, lookup tables and photos all work in the test forms. A form can't be used if it calls a web address,
+reads stock levels, or uses one of a few rare features. Labs then refuses the whole form and says why.
 
 There is [a complete small screen](CUSTOM_SCREENS_REFERENCE.md#a-complete-small-screen) in the reference, with everything a screen can ask for.
 
