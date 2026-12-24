@@ -10,8 +10,6 @@ form engine API (api.py) and Inbox API (inbox.py). Its pages are templates under
   or a reviewer sees on the web what they see on a phone.
 * ``aiki`` (Hausa for "work"): a worker app designed from the worker's day rather than copied from
   the phone (see templates/connect_web/aiki/).
-* ``sprouts``: a fully custom app with routes of its own (``x/sprouts/``, headless.py). It has no
-  pages here; choosing it sends the worker's home to its entry page.
 
 Choosing a surface, in order (`surface_for`):
 
@@ -50,8 +48,6 @@ PARAM = "surface"
 class Surface:
     id: str
     label: str
-    #: The URL name a surface with routes of its own starts at (sprouts); None for a page surface.
-    entry: str | None = None
 
 
 REGISTRY: dict[str, Surface] = {
@@ -59,7 +55,6 @@ REGISTRY: dict[str, Surface] = {
     for s in (
         Surface(DEFAULT_SURFACE, "Connect (Android app)"),
         Surface("aiki", "Aiki"),
-        Surface("sprouts", "Sprouts", entry="connect_web:sprouts"),
     )
 }
 SURFACES = tuple(REGISTRY)
@@ -97,7 +92,7 @@ NAMESPACE = register_namespace(
                     "title": "Surface",
                     "description": (
                         "connect-default: the Android app's screens. aiki: the worker-day design. "
-                        "sprouts: the Sprouts custom app. Empty: inherit (the default is connect-default)."
+                        "Empty: inherit (the default is connect-default)."
                     ),
                 },
             },
@@ -198,11 +193,6 @@ def surface_for(request) -> str:
     if configured in REGISTRY:
         return configured
     return DEFAULT_SURFACE
-
-
-def entry_url_name(request) -> str | None:
-    """The URL name to send the worker's home to when the surface has routes of its own."""
-    return REGISTRY[surface_for(request)].entry
 
 
 def templates(request, name: str) -> list[str]:

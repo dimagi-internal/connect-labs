@@ -911,7 +911,7 @@ def _refresh_org_data(user) -> None:
     description=(
         "Choose the surface Connect Web draws an opportunity's pages with (opportunity_id: its numeric Connect "
         "id) or one labs user's (username: overrides the opportunity's, for that person only). surface: "
-        "'connect-default' (the Android app's screens), 'aiki' (the worker-day design) or 'sprouts'; '' clears "
+        "'connect-default' (the Android app's screens) or 'aiki' (the worker-day design); '' clears "
         "it (inherit; the default is connect-default). Dimagi staff only. Stored in labs Settings (namespace "
         "connect_web), attributed and undoable with labs_config_undo; ?surface= in a URL still overrides it "
         "for one browser session. Returns the layer now in effect."

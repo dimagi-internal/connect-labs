@@ -555,7 +555,6 @@ default.
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `connect-default` | The default: a replica of CommCare Android's Connect and CommCare screens (`templates/connect_web/connect-default/`, `static/connect_web/connect-default/`, CSS scope `.cw-connect-default`) |
 | `aiki`            | A worker app designed from the worker's day (`templates/connect_web/aiki/`, `static/connect_web/aiki/`)                                                                                      |
-| `sprouts`         | A custom app with routes of its own (`x/sprouts/`); choosing it sends the worker's home to its entry page                                                                                    |
 
 ### aiki: Start visit, menu icons, quick questions
 
@@ -604,7 +603,7 @@ connect-default is never translated (it is the Android app's English).
 Android 2.65's Connect (PersonalID) screens: layout, spacing, colours, Roboto type, the app's own
 icons (`static/connect_web/connect-default/icons.json`, converted from its vector drawables) and its
 wording (quoted from commcare-android `res/values/strings.xml`). Each template names the layout it
-copies. Web tooling (who is being acted as, "Switch worker", custom-page links such as Sprouts)
+copies. Web tooling (who is being acted as, "Switch worker")
 sits outside the app column and is not part of the replica.
 
 - **Connect home** (`opportunities.html`; `connect_job_list_item.xml`): sections _In Progress_,
@@ -737,20 +736,12 @@ never submits and the form stays open. `connect_web_form_discard(session_id)` th
 session (answer, submit and instance on it say "start the form again"); Formplayer's own copy is
 never sent anywhere, since only `connect_web_form_submit` sends a form to HQ.
 
-## Custom pages: the headless API (`headless.py`) and Sprouts
+## Custom screens
 
-Connect Web can carry a fully custom UI that still reads and writes a Connect opportunity's
-CommCare app as the checked-out worker. Underneath is a headless JSON API over `engine.py` (the
-one server-side path to Formplayer), with the player API's scoping (the worker's own opportunity,
-a claim for deliver, server-chosen user / domain / build / token), CSRF, the 2 MB body limit and
-plain-language errors (404 for a menu, form or question the app doesn't have):
+A custom screen is a page with its own design over the opportunity's CommCare app. How it fits together and
+what it does not protect against: [`docs/CUSTOM_SCREENS.md`](../../docs/CUSTOM_SCREENS.md).
 
-| Route (`/connect-web/api/opportunities/<opp>/<kind>/…`)                                 | Does                                                                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cases/` `{module, form?, fresh?}`                                                      | Walks the menus by label to the module's case list (through the follow-up `form` when the module shows forms first), reads every page (100 a page, at most 50) and returns `{title, columns, cases: [{case_id, <header>: value}]}`. `fresh` resyncs from HQ first.                                                                                                                       |
-| `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
-
-A second path reads and saves **without Formplayer** (deliver app only), at
+Its routes read and save **without Formplayer** (deliver app only), at
 `…/deliver/direct/<route>/` (`api.Direct*View` → `direct.py`; each view's docstring has its request and answer):
 
 | Route               | Does                                                                            |
@@ -778,16 +769,6 @@ cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance
 A form that asks a web address, or reads stock levels, is refused (`FORM_NOT_DIRECT`).
 A caseload of 1,000 cases or more is kept, encrypted, and brought up to date with what changed on
 every request, instead of being downloaded again: [`docs/CASE_READS.md`](../../docs/CASE_READS.md).
-
-**Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
-`views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry
-`static/js/connect-web-sprouts.tsx`) is the first such page: a newborn-screening coordinator's home
-and a hospital's monthly report, desktop-only, with its own look (`sprouts.css`, Nunito). It uses the
-worker's claimed opportunity whose deliver app has a "Babies" menu (a "Sprouts" one tried first), or
-`?opportunity=<uuid>`. Everything shown comes from `baby` and `facility_month` cases (`model.ts`,
-unit-tested in `model.test.js`); "Save report" submits one "Update screens" per changed baby and one
-"Update monthly report" (with a "Report updated" history entry), then reads both lists back. The
-coordinator's name in the home header and the rail's icons are fixed text.
 
 ## The journey check (`journey.py`)
 

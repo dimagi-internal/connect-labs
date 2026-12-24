@@ -36,26 +36,6 @@ urlpatterns = [
         _page(views.FormEntryView),
         name="form_entry",
     ),
-    # Custom pages on Connect Web (headless.py underneath): Sprouts newborn screening.
-    path("x/sprouts/", _view(views.SproutsPageView), name="sprouts"),
-    *[
-        path(
-            f"x/sprouts/{route}", transaction.non_atomic_requests(views.SproutsPageView.as_view(page=page)), name=name
-        )
-        for route, page, name in (
-            ("report/<str:case_id>/", "report", "sprouts_report"),
-            ("child/<str:case_id>/", "child", "sprouts_child"),
-            # A child's hearing follow-up: reads and saves without Formplayer (direct.py).
-            ("followup/<str:case_id>/", "followup", "sprouts_followup"),
-            ("list/<str:key>/", "list", "sprouts_list"),
-            ("records/", "records", "sprouts_records"),
-            ("reports/", "reports", "sprouts_reports"),
-            ("partners/", "partners", "sprouts_partners"),
-            ("partners/<str:key>/", "partner", "sprouts_partner"),
-            ("settings/", "settings", "sprouts_settings"),
-            ("help/", "help", "sprouts_help"),
-        )
-    ],
     # The Inbox: PersonalID messages and notifications (messaging.py, inbox.py).
     path("inbox/", _page(views.InboxPageView), name="inbox"),
     path("inbox/<str:channel_id>/", _page(views.ChannelPageView), name="inbox_channel"),
@@ -95,9 +75,6 @@ urlpatterns = [
             ("change-locale", api.ChangeLocaleView, "change_locale"),
             ("submit", api.SubmitView, "submit"),
             ("sync", api.SyncView, "sync"),
-            # The headless API (headless.py): a module's cases as data; a form filled by question id.
-            ("cases", api.CasesView, "cases"),
-            ("fill-form", api.FillFormView, "fill_form"),
             # Aiki's "Start visit": a Connect family's CommCare case (family_cases.py).
             ("family-case", api.FamilyCaseView, "family_case"),
             # The direct path (direct.py): no Formplayer; the app's XForm compiled to a contract.

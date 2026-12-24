@@ -37,7 +37,6 @@ from . import (
     engine,
     family_cases,
     formplayer,
-    headless,
     media,
     screen_requests,
     service,
@@ -106,12 +105,6 @@ def _status_for(exc: ConnectWebError) -> tuple[int, bool]:
     return 400, False
 
 
-def _status(exc: ConnectWebError) -> tuple[int, bool]:
-    if isinstance(exc, headless.NotFound):
-        return 404, False
-    return _status_for(exc)
-
-
 _csrf = CsrfViewMiddleware(lambda request: None)
 
 
@@ -145,7 +138,7 @@ class _JSONView(View):
             try:
                 self.worker_session = service.handled_session(request.user, handle)
             except ConnectWebError as exc:
-                status, retryable = _status(exc)
+                status, retryable = _status_for(exc)
                 return error_response(
                     exc.error_code or type(exc).__name__, user_message(exc), status, retryable=retryable
                 )
@@ -159,7 +152,7 @@ class _JSONView(View):
         except PermissionDenied:
             return error_response("FORBIDDEN", "Connect Web isn't open to this account.", 403)
         except ConnectWebError as exc:
-            status, retryable = _status(exc)
+            status, retryable = _status_for(exc)
             logger.info("connect_web api %s failed: %s", type(self).__name__, exc)
             return error_response(exc.error_code or type(exc).__name__, user_message(exc), status, retryable=retryable)
 
@@ -468,80 +461,25 @@ class MediaView(_JSONView):
         return response
 
 
-# ---------------------------------------------------------------------------
-# The headless API (headless.py): an app as data, for custom pages on Connect Web
-# ---------------------------------------------------------------------------
-
-
-class _HeadlessView(_EngineView):
-    """A POST naming the opportunity and app kind in the URL, and labels / answers in the body.
-
-    Scoped as every engine call is (`engine.run` inside `headless`): the worker's own opportunity,
-    a claim for deliver, the server's username, domain, build and token.
-    """
-
-    def post(self, request, opportunity_id, app_kind):
-        if app_kind not in service.APP_KINDS:
-            return error_response("NOT_FOUND", "Unknown app.", 404)
-        formplayer.require_configured()
-        return JsonResponse(self.handle(self._body(request), opportunity_id, app_kind))
-
-    def handle(self, data: dict, opportunity_id: str, app_kind: str) -> dict:
-        raise NotImplementedError
-
-
-class CasesView(_HeadlessView):
-    """``{module, form?, fresh?}`` → ``{title, columns, cases: [{case_id, <column header>: value}]}``.
-
-    Every case the module's case list shows, all pages. `form` names the follow-up form whose case
-    list to read when the module shows its forms first.
-    """
-
-    def handle(self, data, opportunity_id, app_kind):
-        return headless.list_cases(
-            self.worker_session,
-            opportunity_id,
-            app_kind,
-            data.get("module"),
-            form=data.get("form"),
-            fresh=data.get("fresh") is True,
-        )
-
-
-class FillFormView(_HeadlessView):
-    """``{module, form, case_id?, answers: {question id: answer}, meta_location?}`` → HQ's result.
-
-    Opens the form (on the case, or a registration form), answers by question id and submits:
-    ``{"submitted": true, "message"}`` or ``{"submitted": false, "errors": {question id: why}, "message"}``.
-    """
-
-    def handle(self, data, opportunity_id, app_kind):
-        return headless.fill_form(
-            self.worker_session,
-            opportunity_id,
-            app_kind,
-            data.get("module"),
-            data.get("form"),
-            data.get("answers") or {},
-            case_id=data.get("case_id"),
-            meta_location=data.get("meta_location"),
-        )
-
-
-class FamilyCaseView(_HeadlessView):
+class FamilyCaseView(_EngineView):
     """``{family, name?}`` → ``{"case_id": <CommCare case id> | null}``: the case of one of the worker's
     families (a Connect delivery's entity id up to its first ``-``, and the family's name), read from
     the worker's restore (`family_cases`). Aiki's "Start visit" opens that case's form with it.
     Deliver only.
     """
 
-    def handle(self, data, opportunity_id, app_kind):
+    def post(self, request, opportunity_id, app_kind):
+        if app_kind not in service.APP_KINDS:
+            return error_response("NOT_FOUND", "Unknown app.", 404)
+        formplayer.require_configured()
+        data = self._body(request)
         if app_kind != "deliver":
             raise InvalidInput("Families are in the deliver app.")
         family, name = data.get("family"), data.get("name")
         if not isinstance(family, str) or (name is not None and not isinstance(name, str)):
             raise InvalidInput("Name the family to look for.")
-        return {"case_id": family_cases.case_for_family(self.worker_session, opportunity_id, family, name or "")}
+        case_id = family_cases.case_for_family(self.worker_session, opportunity_id, family, name or "")
+        return JsonResponse({"case_id": case_id})
 
 
 class _DirectView(_EngineView):

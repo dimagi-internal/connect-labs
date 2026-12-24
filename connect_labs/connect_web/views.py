@@ -8,7 +8,6 @@ a stack trace, a response body or a token.
 from __future__ import annotations
 
 import logging
-import re
 from datetime import date
 
 from django.conf import settings
@@ -232,9 +231,6 @@ class OpportunityListView(_SessionMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         if response := self._require_session():
             return response
-        # A surface with routes of its own (Sprouts) starts the worker's home at its entry page.
-        if entry := surfaces.entry_url_name(request):
-            return redirect(entry)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -260,12 +256,6 @@ class OpportunityListView(_SessionMixin, TemplateView):
             )
             if rows
         ]
-        # Custom pages built on Connect Web (headless.py) for one of this worker's opportunities.
-        ctx["custom_pages"] = (
-            [{"label": "Open Sprouts screens", "url": reverse("connect_web:sprouts")}]
-            if any(_sprouts_first(item)[0] == 0 and item["opp"].get("claim") for item in ctx["opportunities"])
-            else []
-        )
         if ctx["surface"] == "aiki":
             ctx.update(_aiki_home(self.request, self.worker_session, ctx["opportunities"]))
         return ctx
@@ -935,79 +925,4 @@ class ChannelPageView(_InboxPage):
         ctx.update(self.shell_context())
         ctx["in_channel"] = True
         ctx["inbox_config"] = self.inbox_config(view="channel", channelId=kwargs["channel_id"])
-        return ctx
-
-
-# ---------------------------------------------------------------------------
-# Custom pages on Connect Web: Sprouts (static/connect_web/sprouts)
-# ---------------------------------------------------------------------------
-
-
-def _sprouts_first(item: dict) -> tuple:
-    name = str(item["opp"].get("name") or "")
-    return (0 if "sprouts" in name.lower() else 1, name.lower())
-
-
-class SproutsPageView(_SessionMixin, TemplateView):
-    """The Sprouts newborn-screening screens: a coordinator home, a hospital's monthly report, and the
-    pages they link to (a child, worklists, Child Records, facility reporting, partners, data
-    sources, help). Every route renders this view with a ``page`` name; the bundle draws the page.
-
-    A fully custom desktop UI on Connect Web that reads and writes CommCare through the headless
-    API (`headless.py`) as the checked-out worker. The page only decides which of the worker's
-    claimed opportunities to try -- ``?opportunity=<uuid>``, else every claimed one, a "Sprouts" one
-    first -- and the bundle uses the first whose deliver app has the "Babies" menu.
-    """
-
-    template_name = "connect_web/sprouts.html"
-    page = "home"
-    #: The worklists behind the home's glance rows (static/connect_web/sprouts/model.ts WORKLIST_KEYS).
-    WORKLISTS = ("hearing", "assignments", "early", "guides", "transfers")
-    #: A partner facility's slug (model.ts facilitySlug).
-    SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
-
-    def get_context_data(self, **kwargs):
-        key = kwargs.get("key") or ""
-        if self.page == "list" and key not in self.WORKLISTS:
-            raise Http404("No such worklist.")
-        if self.page == "partner" and not self.SLUG_RE.match(key):
-            raise Http404("No such facility.")
-        ctx = super().get_context_data(**kwargs)
-        ctx["worker_session"] = self.worker_session
-        if self.worker_session is None:
-            return ctx  # the template says to pick a worker first
-        explicit = (self.request.GET.get("opportunity") or "").strip()
-        try:
-            if explicit:
-                items = [{"opp": service.get_opportunity(self.worker_session, explicit)}]
-            else:
-                items = sorted(
-                    (i for i in service.list_opportunities(self.worker_session) if i["opp"].get("claim")),
-                    key=_sprouts_first,
-                )
-        except ConnectWebError as exc:
-            _log_failure("sprouts", exc)
-            ctx["error"] = user_message(exc)
-            return ctx
-        # Ids and names only: the bundle builds every URL from fixed routes
-        # (static/connect_web/sprouts/client.ts; test_sprouts.py pins them).
-        candidates = [
-            {"id": str(item["opp"]["opportunity_id"]), "name": item["opp"].get("name") or ""} for item in items
-        ]
-        if not candidates:
-            ctx["error"] = (
-                f"{self.worker_session.pool_worker.display_name} has no claimed opportunity yet. "
-                "Claim the Sprouts opportunity first."
-            )
-            return ctx
-        ctx["sprouts_config"] = {
-            "page": self.page,
-            "caseId": kwargs.get("case_id") or "",
-            "key": key,
-            "worker": {"name": self.worker_session.pool_worker.display_name},
-            "candidates": candidates,
-            "explicit": bool(explicit),
-            "csrfToken": get_token(self.request),
-            "today": timezone.localdate().isoformat(),
-        }
         return ctx

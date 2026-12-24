@@ -481,11 +481,6 @@ def test_a_surface_without_a_page_falls_back_to_the_default_template(rf):
     ]
 
 
-def test_choosing_sprouts_sends_home_to_its_entry_page(acting, mocked):
-    response = acting.get(reverse("connect_web:opportunities") + "?surface=sprouts")
-    assert response.status_code == 302 and response["Location"] == reverse("connect_web:sprouts")
-
-
 def test_the_aiki_surface_draws_the_same_player_and_inbox_bundles(acting, mocked):
     # templates/connect_web/aiki/form_entry.html + inbox.html: the same bundles and labs-only config,
     # with the surface in the config so the bundle draws Aiki's screens (static/connect_web/aiki).
@@ -548,3 +543,20 @@ def test_the_health_check_is_not_shown_on_a_demo(client, staff, pool_worker):
     url = reverse("connect_web:workers")
     assert 'data-testid="cw-health"' in client.get(url).content.decode()
     assert 'data-testid="cw-health"' not in client.get(url, {"from": "demo"}).content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "target, lands",
+    [
+        ("/connect-web/inbox/", "/connect-web/inbox/"),
+        ("https://evil.example/", None),
+        ("//evil.example/connect-web/", None),
+        ("/labs/other/", None),
+        ("/connect-web/workers/", None),
+    ],
+)
+def test_the_picker_only_returns_to_connect_web_pages(client, staff, pool_worker, target, lands):
+    client.force_login(staff)
+    response = client.post(reverse("connect_web:workers"), {"pool_worker": pool_worker.pk, "next": target})
+    assert response["Location"] == (lands or reverse("connect_web:opportunities"))

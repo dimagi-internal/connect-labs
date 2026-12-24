@@ -9,15 +9,6 @@
 {% endcomment %}
 {% block title %}Opportunities{% endblock %}
 {% block content %}<div class="cwa-screen">
-  {% if custom_pages %}
-    {# Custom surfaces built on Connect Web (Sprouts): web tooling, not part of the Android replica. #}
-    <div class="cw-webtools cw-webtools--pages">
-      {% for page in custom_pages %}
-        {# A custom page opens full-window, out of present mode's phone frame. #}
-        <a href="{{ page.url }}" target="_top" data-testid="cw-custom-page">{{ page.label }} &rarr;</a>
-      {% endfor %}
-    </div>
-  {% endif %}
 
   {% if error %}
     <div class="cwa-error-card" data-testid="cw-error" role="alert">
