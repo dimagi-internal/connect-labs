@@ -18,10 +18,10 @@ the SDK README, "Wake on visit". A third server is a set of parameters, not code
 - **Only labs calls it:** give the waker a metric that counts real requests, and `CallerRoleNames=labs-jj-ecs-task-role`.
   Where labs' call fails to connect, wake it and say so (`connect_web/engine_power.py` is the example).
 
-| Server                                                        | Status                                     | Where                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
-| Connect Web's Formplayer (ECS, called by labs)                | Labs' side is built; it does not sleep yet | `formplayer/README.md` § Sleeping                                      |
-| Labs CommCare (EC2, `/commcare-hq` on the labs load balancer) | Being prepared; it does not sleep yet      | the commcare-hq-workspace repository, `workspace-demo/infra/README.md` |
+| Server                                                        | Status                             | Where                                                                  |
+| ------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| Connect Web's Formplayer (ECS, called by labs)                | Live; sleeps after 30 idle minutes | `formplayer/README.md` § Sleeping                                      |
+| Labs CommCare (EC2, `/commcare-hq` on the labs load balancer) | Live; sleeps after 60 idle minutes | the commcare-hq-workspace repository, `workspace-demo/infra/README.md` |
 
 ## Running an expensive model from Labs
 
