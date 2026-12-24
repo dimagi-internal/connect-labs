@@ -774,7 +774,7 @@ The regressions that matter here — Formplayer refusing a restore, a stale or m
 an opportunity on another HQ server — surface only when a worker actually opens a form. The journey
 check does that on the server, through the same `service` and `engine` code the pages use:
 
-checkout (the pool worker `CONNECT_WEB_JOURNEY_WORKER`, default **ACE Test 4**, as the labs user
+checkout (the pool worker `CONNECT_WEB_JOURNEY_WORKER`, default **ACE Test 9**, as the labs user
 `connect-web-journey-check`) → sign_in → opportunities → opportunity (learn / delivery progress) →
 player_bundle (the bundle is in the deployed static files) → `learn_open` / `learn_form` /
 `learn_answer` and, once claimed, the same for deliver (open the player — HQ token, restore, install
@@ -787,7 +787,7 @@ their checkout back afterwards.
 
 ```bash
 manage.py connect_web_journey_check                      # step table; non-zero exit on failure (2 = skipped)
-manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or id> --json --record
+manage.py connect_web_journey_check --worker "ACE Test 9" --opportunity <uuid or id> --json --record
 ```
 
 - **Scheduled:** Celery beat `connect-web-journey-check` (`tasks.journey_check`, minute 29 every six
@@ -797,7 +797,8 @@ manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or
   a problem that starts while nobody uses it is found within a day rather than six hours.
 - **Alerting:** a failed run is an `ERROR` log line (`[connect_web] journey check FAILED for <worker>
 at <step>: …`), which labs' Sentry logging integration reports — the repo's alert path (as
-  `effectiveness.check_model_sheets` does). A skipped run is a warning.
+  `effectiveness.check_model_sheets` does). A skipped run is a warning. The default worker must be
+  one that no canopy reservation sets aside, or every run is skipped (ACE Test 4 was reserved in December 2026).
 - **Shown:** the worker picker has a **Health** strip for staff: the last run's result, when, and
   each step.
 - **After a deploy:** `deploy-labs.yml` has no post-deploy verification step to hang this on (it ends

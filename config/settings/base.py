@@ -685,8 +685,9 @@ CONNECT_WEB_CANOPY_POOL = env("CONNECT_WEB_CANOPY_POOL", default="ace/test-worke
 # limit (4 MB less 1 KB).
 CONNECT_WEB_MEDIA_MAX_BYTES = env.int("CONNECT_WEB_MEDIA_MAX_BYTES", default=4 * 1048576 - 1024)
 # The journey check (connect_web/journey.py, every 6 h; it never submits a form): the pool worker it
-# acts as, and the opportunity it drives (empty: the worker's first claimed one).
-CONNECT_WEB_JOURNEY_WORKER = env("CONNECT_WEB_JOURNEY_WORKER", default="ACE Test 4")
+# acts as, and the opportunity it drives (empty: the worker's first claimed one). Name a worker that no
+# canopy reservation sets aside: the check can't check out a reserved one, so every run would be skipped.
+CONNECT_WEB_JOURNEY_WORKER = env("CONNECT_WEB_JOURNEY_WORKER", default="ACE Test 9")
 CONNECT_WEB_JOURNEY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_OPPORTUNITY", default="")
 # Pre-install app builds in Formplayer's shared build cache (connect_web/tasks.py): when labs first
 # resolves a newly released build, and hourly for the apps workers can see. Needs the Celery worker

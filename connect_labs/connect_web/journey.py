@@ -1,13 +1,13 @@
 """The worker journey, driven on the server through the same code the UI uses: a regression check.
 
-    result = journey.run()                       # pool worker "ACE Test 4", nothing submitted
+    result = journey.run()                       # pool worker "ACE Test 9", nothing submitted
     print(journey.format_table(result))
 
 Each step goes through `service` and the form-engine bridge (`engine`, `formplayer`) exactly as a
 page or the player's API would -- no browser, so no page or bundle is exercised beyond checking
 the player's bundle is there. In order:
 
-1. **checkout** the pool worker (configurable; default ``CONNECT_WEB_JOURNEY_WORKER``, "ACE Test 4")
+1. **checkout** the pool worker (configurable; default ``CONNECT_WEB_JOURNEY_WORKER``, "ACE Test 9")
    as the check's own labs user. A worker someone else holds is left alone (the run is *skipped*)
    unless ``take_over`` -- and then their checkout is put back afterwards.
 2. **sign_in** (PersonalID, as `service.ensure_signed_in`), **opportunities** (Connect's list),
@@ -43,7 +43,7 @@ from .models import JourneyCheck, PoolWorker, WorkerSession
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_WORKER = "ACE Test 4"
+DEFAULT_WORKER = "ACE Test 9"
 #: The labs user the check acts as (created on first use; it can't sign in to labs).
 CHECK_USERNAME = "connect-web-journey-check"
 CHECK_NAME = "Connect Web journey check"
