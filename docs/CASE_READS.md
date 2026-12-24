@@ -25,14 +25,14 @@ A smaller caseload is downloaded whole every time, because that is as quick as s
 24 December 2026, on a CommCare HQ test server (4 vCPU, 32 GB) with demo data, over HTTPS from another
 AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is network.
 
-| | 60 cases | 3,308 cases | 5,340 cases |
-|---|---|---|---|
-| Whole restore | 0.33 s | 2.6 s | 4.0 s |
-| What changed since the last one | 0.29 s | 0.33 s | 0.40 s |
-| **Changes, applied and confirmed (step 3)** | not used | not measured | **0.75 s** |
-| Filter or count, once in memory | < 1 ms | < 1 ms | < 1 ms |
-| Remote search, one filter | 0.22 s | not measured | 0.31 s, 500 of 1,560 rows |
-| Submit a form | 0.35 s | not measured | 0.26 s |
+|                                             | 60 cases | 3,308 cases  | 5,340 cases               |
+| ------------------------------------------- | -------- | ------------ | ------------------------- |
+| Whole restore                               | 0.33 s   | 2.6 s        | 4.0 s                     |
+| What changed since the last one             | 0.29 s   | 0.33 s       | 0.40 s                    |
+| **Changes, applied and confirmed (step 3)** | not used | not measured | **0.75 s**                |
+| Filter or count, once in memory             | < 1 ms   | < 1 ms       | < 1 ms                    |
+| Remote search, one filter                   | 0.22 s   | not measured | 0.31 s, 500 of 1,560 rows |
+| Submit a form                               | 0.35 s   | not measured | 0.26 s                    |
 
 - **A whole restore takes about 0.7 ms a case.** At 10,000 cases that would be about 7 s. This is worked
   out from the three sizes, not measured.
@@ -42,11 +42,11 @@ AWS machine, one request at a time. Medians of 3 to 7. About 44 ms of each is ne
 
 ## The other ways to read cases
 
-| HQ API | Use it for | Limits that matter |
-|---|---|---|
-| Remote search, `phone/search/<app_id>/` | Caseloads too large to restore | At most 500 rows, and **the answer does not say when there were more**. No count. Open cases only. Trails a save by seconds. Covers the whole project, not the worker's cases. |
-| Saved ProjectDB query, the same address with `x_commcare_endpoint_id` | Joins and totals over many cases | At most 500 rows and 5 seconds. Needs a project database, which HQ marks as in testing. **Not limited to the caller's cases** (below). |
-| Case API v2, `api/case/v2/` | Back-office screens, for people allowed to edit data and use the API | Not limited to a worker's cases. Never a fallback for a worker. |
+| HQ API                                                                | Use it for                                                           | Limits that matter                                                                                                                                                             |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Remote search, `phone/search/<app_id>/`                               | Caseloads too large to restore                                       | At most 500 rows, and **the answer does not say when there were more**. No count. Open cases only. Trails a save by seconds. Covers the whole project, not the worker's cases. |
+| Saved ProjectDB query, the same address with `x_commcare_endpoint_id` | Joins and totals over many cases                                     | At most 500 rows and 5 seconds. Needs a project database, which HQ marks as in testing. **Not limited to the caller's cases** (below).                                         |
+| Case API v2, `api/case/v2/`                                           | Back-office screens, for people allowed to edit data and use the API | Not limited to a worker's cases. Never a fallback for a worker.                                                                                                                |
 
 Labs uses neither remote search nor saved queries yet. A screen that does must follow these rules:
 
@@ -64,9 +64,9 @@ way. Labs' rules limit what a **screen** can do. They do not limit what a person
 
 ## What CommCare HQ would need to add
 
-| Missing | Why it matters |
-|---|---|
-| A saved query that can use the signed-in user's id and groups, set by HQ | Without it a saved query can't be limited to the caller's own cases |
-| Asking for one version of a saved query | HQ runs the current version, so a query can change under a screen that was checked with the old one |
-| "There were more" and a total in search results | 500 of 1,560 rows looks the same as 500 of 500 |
-| Reading a worker's own cases by type or filter | The only complete answer today is the whole restore |
+| Missing                                                                  | Why it matters                                                                                      |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| A saved query that can use the signed-in user's id and groups, set by HQ | Without it a saved query can't be limited to the caller's own cases                                 |
+| Asking for one version of a saved query                                  | HQ runs the current version, so a query can change under a screen that was checked with the old one |
+| "There were more" and a total in search results                          | 500 of 1,560 rows looks the same as 500 of 500                                                      |
+| Reading a worker's own cases by type or filter                           | The only complete answer today is the whole restore                                                 |
