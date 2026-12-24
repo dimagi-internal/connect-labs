@@ -272,7 +272,7 @@ def test_stock_a_worker_hands_back_is_returned_and_no_longer_theirs(client_in_pr
     hand_back("12")
     wrong = hand_back("7")
     op(da, "movement_remove", movement_id=wrong["id"], reason="Counted twice by mistake")
-    (row,) = [w for w in op(da, "worker_stock", item_id=item["id"])["workers"] if w["supply_point_id"] == worker]
+    (row,) = (w for w in op(da, "worker_stock", item_id=item["id"])["workers"] if w["supply_point_id"] == worker)
     assert Decimal(row["returned"]["amount"]) == 12
     assert Decimal(row["on_hand"]["amount"]) == 48
     body = client_in_programme.get(reverse("supply_chain:handouts")).content.decode()
