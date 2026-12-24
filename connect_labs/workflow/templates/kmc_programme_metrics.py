@@ -705,6 +705,14 @@ SNAPSHOT_SCHEMA = {
             "Each roll-up: workers, scored, notScored, red, yellow, green, pctRed and per-flag "
             "{tripped, assessed}. Computed per PERSON across every opportunity in the window"
         ),
+        "state.snapshot.visitLocations": (
+            "Where visits were recorded, per worker (semantic/visit_locations.py), present when "
+            "the builder spec has `visit_locations: {pipeline, registration_xmlns, visit_xmlns, "
+            "groups: [...]}`: {asOf, window, config, groups: [{name, opps, window, cumulative}]}. "
+            "Each period lists its workers: username, opps, firstDay, lastDay, days, forms, "
+            "located, checked, scored and, when scored, the counts and percentages atOther, "
+            "awayAlone, quick, spot and multiples. No coordinate is stored"
+        ),
         "state.snapshot.cohortEdges": (
             "The cut-points behind `byFLW[].caseloadBand`, as {caseload: [lo, hi]} — quantiles "
             "over the whole worker population, computed once here so no two readers band "

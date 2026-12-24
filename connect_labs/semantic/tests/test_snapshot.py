@@ -589,6 +589,8 @@ class TestDeclaredSchemaMatchesThePayload:
         from connect_labs.semantic import dq_flags
 
         payload["dqFlags"] = dq_flags.compute([], as_of="2026-11-29")
+        # Likewise `visit_locations` (semantic/visit_locations.py), opt-in per workflow.
+        payload["visitLocations"] = {}
         # And the outcome-month trends, which it builds when the spec names
         # `outcome_months` (opt-in per workflow, like dq_flags).
         payload["outcomeMonthly"] = snap.build(

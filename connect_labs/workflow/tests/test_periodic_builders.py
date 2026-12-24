@@ -138,10 +138,10 @@ def captured(monkeypatch):
     return seen
 
 
-def _run_builder(period_end, **spec_extra):
+def _run_builder(period_end, pipelines=None, **spec_extra):
     return semantic_snapshot(
         spec={"series": "KMC", "scopes": ["programme"], "state_key": "snapshot", **spec_extra},
-        pipelines={},
+        pipelines=pipelines or {},
         opportunity_id=10,
         context={"definition_id": 1, "opportunity_ids": [10], "period_end": period_end},
     )
@@ -158,6 +158,32 @@ def test_outcome_months_add_their_anchor_scopes_to_the_one_pass(captured):
 def test_without_outcome_months_the_scopes_are_unchanged(captured):
     _run_builder("2026-09-06")
     assert captured["scopes"] == ["programme"]
+
+
+@pytest.mark.django_db
+def test_visit_locations_are_computed_as_of_the_period_end(captured):
+    def row(i, day):
+        return {
+            "form_id": f"f{i}",
+            "xmlns": "x/visit",
+            "username": "w1",
+            "opportunity_id": 10,
+            "time_start_raw": f"2026-09-{day:02d}T08:00:00Z",
+            "location_raw": "0.5 32.0 1100 5",
+            "main_case_id": "b1",
+        }
+
+    spec = {
+        "pipeline": "location_visits",
+        "registration_xmlns": "x/reg",
+        "visit_xmlns": ["x/visit"],
+        "groups": [{"name": "A", "opportunities": [10], "tz_hours": 0}],
+    }
+    pipelines = {"location_visits": {"rows": [row(i, day) for i, day in enumerate((1, 6, 7))]}}
+    snapshot = _run_builder("2026-09-06", pipelines, visit_locations=spec)["state"]["snapshot"]
+    assert snapshot["visitLocations"]["asOf"] == "2026-09-06"
+    assert snapshot["visitLocations"]["groups"][0]["cumulative"][0]["forms"] == 2
+    assert "visitLocations" not in _run_builder("2026-09-06", pipelines)["state"]["snapshot"]
 
 
 @pytest.mark.django_db
