@@ -1292,6 +1292,30 @@ class TestGetCachedPipelineData:
             assert exc.value.alias == "visits"
             assert exc.value.opportunity_id == 700
 
+    def test_a_definition_is_read_once_however_many_opportunities_it_spans(self, workflow_data_access):
+        from connect_labs.workflow.data_access import PipelineDataAccess
+
+        wda, _ = workflow_data_access
+        opp_ids = [700, 701, 702, 703]
+        wda.get_definition = MagicMock(return_value=self._make_definition(opportunity_ids=opp_ids))
+        reads = []
+
+        def read(access, definition_id):
+            reads.append(definition_id)
+            return SimpleNamespace(id=definition_id, name="p", schema={"fields": []})
+
+        pipeline = MagicMock()
+        pipeline.get_cached_result_only.return_value = SimpleNamespace(rows=[])
+        with (
+            patch.object(PipelineDataAccess, "_read_definition", autospec=True, side_effect=read),
+            patch.object(PipelineDataAccess, "_analysis_pipeline", return_value=pipeline),
+        ):
+            result = wda.get_cached_pipeline_data(definition_id=1, opportunity_id=700)
+
+        assert sorted(reads) == [101, 102]
+        assert [c.args[1] for c in pipeline.get_cached_result_only.call_args_list] == opp_ids * 2
+        assert set(result) == {"visits", "registrations"}
+
     def test_no_matching_aliases_returns_empty_without_touching_pipelines(self, workflow_data_access):
         wda, _ = workflow_data_access
         wda.get_definition = MagicMock(return_value=self._make_definition())
