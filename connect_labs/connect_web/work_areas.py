@@ -25,7 +25,7 @@ from __future__ import annotations
 import io
 import logging
 import xml.etree.ElementTree as ET
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -70,19 +70,21 @@ def cache_name(opportunity_uuid: str) -> str:
     return f"wa:{opportunity_uuid}"
 
 
-def restore_url(hq_base: str, domain: str) -> str:
-    return (
+def restore_url(hq_base: str, domain: str, since: str = "", state: str = "") -> str:
+    url = (
         f"{hq_base.rstrip('/')}/a/{quote(domain, safe='')}/phone/restore/"
         f"?version=2.0&skip_fixtures=true&device_id={DEVICE_ID}"
     )
+    return f"{url}&{urlencode({'since': since, 'state': state})}" if since else url
 
 
-def fetch_restore(hq_base: str, domain: str, token: str) -> bytes:
-    """The worker's restore payload (bounded). A 202 (HQ preparing a large restore) is retryable."""
+def fetch_restore(hq_base: str, domain: str, token: str, since: str = "", state: str = "") -> bytes:
+    """The worker's restore payload (bounded). A 202 (HQ preparing a large restore) is retryable.
+    With `since` and `state`, what changed since that sync (`workspace_core.caseload`)."""
     try:
         with http.client().stream(
             "GET",
-            restore_url(hq_base, domain),
+            restore_url(hq_base, domain, since, state),
             headers={"Authorization": f"Bearer {token}", "X-OpenRosa-Version": "3.0"},
             timeout=httpx.Timeout(RESTORE_BUDGET_SECONDS, connect=http.CONNECT_TIMEOUT),
         ) as response:

@@ -81,6 +81,8 @@ class Restore:
     user_id: str
     username: str
     cases: list[dict]
+    #: HQ's name for this sync, to ask later for what changed since (`caseload.refresh`).
+    sync_token: str = ""
 
     def case(self, case_id: str) -> dict | None:
         return next((c for c in self.cases if c["case_id"] == case_id), None)
@@ -289,11 +291,13 @@ def parse_restore(content: bytes) -> Restore:
     """A restore payload's user (``Registration``) and every case, with properties, owner and
     indices."""
     root = _safe_xml(content, "The restore")
-    user_id = username = ""
+    user_id = username = sync_token = ""
     cases = []
     for el in root.iter():
         name = _local(el.tag)
-        if name == "Registration":
+        if name == "restore_id":
+            sync_token = (el.text or "").strip()
+        elif name == "Registration":
             for c in el:
                 if _local(c.tag) == "uuid":
                     user_id = (c.text or "").strip()
@@ -329,7 +333,7 @@ def parse_restore(content: bytes) -> Restore:
             cases.append(case)
     if not user_id:
         raise SourceError("The restore didn't say who the user is.")
-    return Restore(user_id=user_id, username=username, cases=cases)
+    return Restore(user_id=user_id, username=username, cases=cases, sync_token=sync_token)
 
 
 def _clean_types(types) -> list[str]:
