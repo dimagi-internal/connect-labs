@@ -225,7 +225,18 @@ def render_code_problem(source) -> str | None:
             f"render_code exceeds {MAX_RENDER_CODE_BYTES // 1024} KB. Split it into helper "
             "workflows or move data to pipelines."
         )
-    return render_code_parse_problem(source)
+    return render_code_parse_problem(source) or screen_block_problem(source)
+
+
+def screen_block_problem(source: str) -> str | None:
+    """Why the block that says what a screen uses of CommCare HQ isn't right (workspace_core/screen.py)."""
+    from connect_labs.workspace_core import screen
+
+    try:
+        screen.parse(source)
+    except ValueError as exc:
+        return f"the labs-screen block at the top of render_code isn't right: {exc}"
+    return None
 
 
 # How compileRenderCode wraps render code before Babel sees it: the code is a function

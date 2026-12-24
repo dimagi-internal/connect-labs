@@ -34,3 +34,31 @@ describe("labs' route policy on the route engine", () => {
     );
   });
 });
+
+describe('a custom screen over CommCare HQ', () => {
+  const to = (opp, what) =>
+    `/connect-web/api/opportunities/${opp}/deliver/direct/${what}/`;
+
+  it('reads as a read, and saves only after the host asks', () => {
+    for (const what of ['project', 'cases', 'search', 'query', 'check']) {
+      expect(checkFetch(to(1, what), 'POST', CTX, '{}').gate).toBe('read');
+    }
+    const save = checkFetch(to(1, 'submit'), 'POST', CTX, '{}');
+    expect(save.gate).toBe('effect');
+    expect(save.label).toMatch(/save a form to CommCare HQ/);
+    expect(save.sandboxFor).toBe('7');
+  });
+
+  it("reaches no other opportunity, app or part of Connect Web's API", () => {
+    for (const url of [
+      to(2, 'cases'),
+      to('1f0e', 'cases'),
+      '/connect-web/api/opportunities/1/learn/direct/cases/',
+      '/connect-web/api/opportunities/1/deliver/fill-form/',
+      '/connect-web/api/opportunities/1/deliver/direct/anything/',
+      '/connect-web/workers/release/',
+    ]) {
+      expect(() => checkFetch(url, 'POST', CTX, '{}')).toThrow(RouteError);
+    }
+  });
+});

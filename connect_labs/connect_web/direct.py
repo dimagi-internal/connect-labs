@@ -44,8 +44,10 @@ from connect_labs.utils import encrypted_fields
 from connect_labs.workspace_core import caseload
 from connect_labs.workspace_core import cases as case_data
 from connect_labs.workspace_core import direct as core
+from connect_labs.workspace_core import screen as screens
 from connect_labs.workspace_core import search as case_search
-from connect_labs.workspace_core.files import File
+from connect_labs.workspace_core.files import MAX_FILES, File
+from connect_labs.workspace_core.screen import Screen
 
 from . import cache as lcache
 from . import formplayer, http, media, service, work_areas
@@ -67,6 +69,8 @@ MAX_KEPT_LOOKUPS = 2 * 1024 * 1024
 #: Largest search answer read, and how long HQ may take over one (its own limit on a query is 5 s).
 MAX_SEARCH_BYTES = 20 * 1024 * 1024
 SEARCH_BUDGET = 30
+#: Longest file name a screen may give (it is never stored: a form refers to a file by a new name).
+MAX_FILE_NAME = 200
 #: The submission's own budget (HQ processes the form before answering).
 SUBMIT_BUDGET = 60
 
@@ -374,46 +378,124 @@ def _openrosa_message(content: bytes) -> str:
 
 
 @_labs_errors
-def forms(session, opportunity_id: str, app_kind: str = "deliver") -> list[dict]:
-    """Every form in the worker's build, and whether it can be submitted directly."""
-    return core.forms(_source(session, opportunity_id, app_kind))
+def project(session, opportunity_id: str, screen: Screen, app_kind: str = "deliver") -> dict:
+    """Whether the worker's project has what a screen needs, each thing with why not."""
+    return screens.project(_source(session, opportunity_id, app_kind), screen)
 
 
 @_labs_errors
-def describe(session, opportunity_id: str, xmlns: str, app_kind: str = "deliver") -> dict:
-    return core.describe(_source(session, opportunity_id, app_kind), xmlns)
+def forms(session, opportunity_id: str, app_kind: str = "deliver", screen: Screen | None = None) -> list[dict]:
+    """Every form in the worker's build (or those a screen names), and whether it can be submitted directly."""
+    found = core.forms(_source(session, opportunity_id, app_kind))
+    return found if screen is None else [f for f in found if f["xmlns"] in screen.forms.values()]
 
 
 @_labs_errors
-def cases(session, opportunity_id: str, case_types: list[str] | None = None, app_kind: str = "deliver") -> dict:
-    """The worker's open cases (optionally of some types) straight from HQ's restore."""
-    return core.cases(_source(session, opportunity_id, app_kind), case_types)
+def describe(
+    session, opportunity_id: str, xmlns: str, app_kind: str = "deliver", *, language=None, screen: Screen | None = None
+) -> dict:
+    return core.describe(_source(session, opportunity_id, app_kind), screen.form(xmlns) if screen else xmlns, language)
 
 
 @_labs_errors
-def case_with_family(session, opportunity_id: str, case_id: str, app_kind: str = "deliver") -> dict:
-    """One case of the worker's, its parent chain and its open children."""
-    return core.case_with_family(_source(session, opportunity_id, app_kind), case_id)
-
-
-@_labs_errors
-def search(session, opportunity_id: str, case_type, filters=None, app_kind: str = "deliver") -> dict:
-    """The worker's open cases of a type that match, from HQ's remote search: ``{cases, more}``."""
-    return case_search.search(_source(session, opportunity_id, app_kind), case_type, filters)
-
-
-@_labs_errors
-def run_query(
+def cases(
     session,
     opportunity_id: str,
-    allowed: list[case_search.SavedQuery],
-    name,
-    values=None,
+    case_types: list[str] | None = None,
     app_kind: str = "deliver",
+    screen: Screen | None = None,
 ) -> dict:
-    """One of the saved queries `allowed` to the screen that asks: ``{rows, more}``. `allowed` comes from
-    the screen's own version on the server. No route calls this until a screen has such a list."""
-    return case_search.run_query(_source(session, opportunity_id, app_kind), allowed, name, values)
+    """The worker's open cases (optionally of some types) straight from HQ's restore."""
+    src = _source(session, opportunity_id, app_kind)
+    return screens.cases(src, screen, case_types) if screen else core.cases(src, case_types)
+
+
+@_labs_errors
+def case_with_family(
+    session, opportunity_id: str, case_id: str, app_kind: str = "deliver", screen: Screen | None = None
+) -> dict:
+    """One case of the worker's, its parent chain and its open children."""
+    src = _source(session, opportunity_id, app_kind)
+    return screens.case_with_family(src, screen, case_id) if screen else core.case_with_family(src, case_id)
+
+
+@_labs_errors
+def search(
+    session, opportunity_id: str, case_type, filters=None, app_kind: str = "deliver", screen: Screen | None = None
+) -> dict:
+    """The worker's open cases of a type that match, from HQ's remote search: ``{cases, more}``."""
+    src = _source(session, opportunity_id, app_kind)
+    return screens.find(src, screen, case_type, filters) if screen else case_search.search(src, case_type, filters)
+
+
+@_labs_errors
+def run_query(session, opportunity_id: str, screen: Screen, name, values=None, app_kind: str = "deliver") -> dict:
+    """One of the saved queries a screen names: ``{rows, more}``."""
+    return screens.run_query(_source(session, opportunity_id, app_kind), screen, name, values)
+
+
+@_labs_errors
+def form_search(
+    session,
+    opportunity_id: str,
+    xmlns,
+    chosen,
+    step,
+    *,
+    tz_offset_minutes=None,
+    language=None,
+    app_kind: str = "deliver",
+    screen: Screen | None = None,
+) -> dict:
+    """One of the searches a form opens from, with what the person typed: ``{cases, related}``."""
+    return core.form_search(
+        _source(session, opportunity_id, app_kind),
+        screen.form(xmlns) if screen else xmlns,
+        chosen,
+        step,
+        tz_offset_minutes=tz_offset_minutes,
+        language=language,
+    )
+
+
+@_labs_errors
+def check(
+    session,
+    opportunity_id: str,
+    xmlns,
+    answers,
+    /,
+    *,
+    app_kind: str = "deliver",
+    screen: Screen | None = None,
+    **given,
+) -> dict:
+    """What a form makes of the answers so far: ``{questions, choices, errors, message}``. Saves nothing."""
+    return core.check(
+        _source(session, opportunity_id, app_kind),
+        screen.form(xmlns) if screen else xmlns,
+        answers,
+        max_answers=formplayer.MAX_ANSWERS,
+        **given,
+    )
+
+
+def read_files(given) -> dict[str, File]:
+    """``{name: base64}`` as the files a form's answers name. What a question takes is the form's to check."""
+    if given in (None, {}):
+        return {}
+    if not isinstance(given, dict) or len(given) > MAX_FILES:
+        raise InvalidInput("The files aren't valid.")
+    out = {}
+    for name, data in given.items():
+        if not name or len(name) > MAX_FILE_NAME or not isinstance(data, str):
+            raise InvalidInput("The files aren't valid.")
+        try:
+            body = base64.b64decode(data, validate=True)
+        except ValueError:
+            raise InvalidInput("The files aren't valid.") from None
+        out[name] = File(name=name, size=len(body), head=body[:1024], body=body)
+    return out
 
 
 @_labs_errors
@@ -422,25 +504,23 @@ def submit(
     opportunity_id: str,
     xmlns,
     answers,
+    /,
     *,
-    case_id=None,
-    contract_id=None,
-    meta_location=None,
-    tz_offset_minutes=None,
+    files: dict[str, File] | None = None,
     app_kind: str = "deliver",
+    screen: Screen | None = None,
+    **given,
 ) -> dict:
     """Check and submit one form directly: ``{submitted, message, form_id, case_transactions}`` or
-    ``{submitted: false, errors, message}``."""
+    ``{submitted: false, errors, message}``. `given`: as `workspace_core.direct.submit`."""
     src = _source(session, opportunity_id, app_kind)
     out = core.submit(
         src,
-        xmlns,
+        screen.form(xmlns) if screen else xmlns,
         answers,
-        case_id=case_id,
-        contract_id=contract_id,
-        meta_location=meta_location,
-        tz_offset_minutes=tz_offset_minutes,
+        files=files,
         max_answers=formplayer.MAX_ANSWERS,
+        **given,
     )
     if out.get("submitted"):
         logger.info("connect_web direct: form submitted for opportunity %s", src.target.opportunity_id)
@@ -450,12 +530,16 @@ def submit(
 
 __all__ = [
     "LabsSource",
+    "project",
     "forms",
     "describe",
     "cases",
     "case_with_family",
     "search",
     "run_query",
+    "form_search",
+    "check",
+    "read_files",
     "submit",
     "post_to_receiver",
 ]
