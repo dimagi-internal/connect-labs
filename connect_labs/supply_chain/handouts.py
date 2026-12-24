@@ -110,7 +110,7 @@ def bags(runs, points, names, partner_of=None) -> list[dict]:
 
 
 def totals(runs, stock_by_product, names) -> list[dict]:
-    """One row per product: handed out, confirmed by the people it went to, used at visits, left, and last counted.
+    """One row per product: handed out, confirmed, used at visits, returned to the store, left, and last counted.
 
     `stock_by_product` maps a product to its worker stock rows (`worker_stock`), which carry the use and the counts.
     A product with no such rows (nothing reads its use) shows what was handed out and confirmed, and no more.
@@ -126,6 +126,7 @@ def totals(runs, stock_by_product, names) -> list[dict]:
         stock = stock_by_product.get(product) or []
         counted = [r for r in stock if r.get("reported") is not None]
         used = sum((_dec(r.get("dispensed")) or ZERO for r in stock), ZERO)
+        returned = sum((_dec(r.get("returned")) or ZERO for r in stock), ZERO)
         held = [_dec(r.get("on_hand")) for r in stock]
         variances = [_dec(r.get("variance_reported_minus_ledger")) or ZERO for r in counted]
         rows.append(
@@ -139,6 +140,7 @@ def totals(runs, stock_by_product, names) -> list[dict]:
                 "missing": sum((c["given"] - c["received"] for c in said), ZERO),
                 "differs": sum(1 for c in said if c["given"] != c["received"]),
                 "used": used if used else None,
+                "returned": returned,
                 "left": sum((h for h in held if h is not None), ZERO) if used else None,
                 "people": len(stock),
                 "counted": len(counted),

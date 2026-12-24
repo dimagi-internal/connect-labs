@@ -80,13 +80,14 @@ def test_the_totals_follow_a_product_from_the_store_to_the_count():
         amount = {"unit": "unit"}
         return {
             "dispensed": {**amount, "amount": used},
+            "returned": {**amount, "amount": "5"},
             "on_hand": {**amount, "amount": left},
             "reported": None if off is None else {**amount, "amount": "1"},
             "variance_reported_minus_ledger": None if off is None else {**amount, "amount": off},
         }
 
     (total,) = handouts.totals(runs, {"8": [held("40", "20", "-10"), held("30", "30", None)]}, NAMES)
-    assert (total["given"], total["used"], total["left"]) == (120, 70, 50)
+    assert (total["given"], total["used"], total["returned"], total["left"]) == (120, 70, 10, 50)
     assert (total["signed"], total["handovers"], total["missing"]) == (2, 2, 10)
     assert (total["counted"], total["people"], total["count_off"], total["count_differs"]) == (1, 2, -10, 1)
 
@@ -233,3 +234,46 @@ def test_the_page_can_show_one_partner(client_in_programme, da, bag):
 def test_stock_by_llo_links_to_hand_outs(client_in_programme, da, bag):
     body = client_in_programme.get(reverse("supply_chain:stock_by_llo")).content.decode()
     assert reverse("supply_chain:handouts") in body
+
+
+def test_stock_a_worker_hands_back_is_returned_and_no_longer_theirs(client_in_programme, da, bag):
+    item = op(da, "item_upsert", data={"name": "Capsules, jar", "commodity_slug": "caps"})
+    given = {"item_id": item["id"], "commodity_slug": "caps", "quantity_unit": "capsule", "source": "we_recorded"}
+    store, worker = bag["store"]["id"], bag["worker"]["id"]
+    op(
+        da,
+        "distribution_record",
+        data={
+            "supply_point_id": store,
+            "opportunity_id": 4244,
+            "commodity_slug": "caps",
+            "distributed_on": "2026-12-01",
+            "lines": [
+                {"to_supply_point_id": worker, "item_id": item["id"], "quantity": "60", "quantity_unit": "capsule"}
+            ],
+            "source": "partner_reported",
+        },
+    )
+
+    def hand_back(quantity):
+        return op(
+            da,
+            "movement_record",
+            data={
+                **given,
+                "kind": "return",
+                "occurred_on": "2026-12-02",
+                "quantity": quantity,
+                "from_supply_point_id": worker,
+                "to_supply_point_id": store,
+            },
+        )
+
+    hand_back("12")
+    wrong = hand_back("7")
+    op(da, "movement_remove", movement_id=wrong["id"], reason="Counted twice by mistake")
+    (row,) = [w for w in op(da, "worker_stock", item_id=item["id"])["workers"] if w["supply_point_id"] == worker]
+    assert Decimal(row["returned"]["amount"]) == 12
+    assert Decimal(row["on_hand"]["amount"]) == 48
+    body = client_in_programme.get(reverse("supply_chain:handouts")).content.decode()
+    assert "Returned" in body and "12 capsules" in body

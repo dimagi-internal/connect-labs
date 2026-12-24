@@ -208,6 +208,36 @@ def visit_consumption_ingest(access, opportunity_id, until=None, refresh=False):
     return visit_reader.ingest_visit_consumption(access, opportunity_id=opportunity_id, visits=visits, until=day)
 
 
+@register_operation(
+    name="visit_consumption_reread",
+    summary=(
+        "Read an opportunity's visits again after a dispensing rule was corrected. A posted visit is "
+        "otherwise never re-read, so a corrected rule reaches new visits only. Takes the named items' visit "
+        "use off the ledger and starts the visit reader, which posts it afresh under the rules as they stand "
+        "now: a few minutes, during which those items show too much stock. An entry somebody removed by hand "
+        "stays removed. Synthetic programs only."
+    ),
+    input_schema=obj(
+        {"opportunity_id": ID, "item_ids": {"type": "array", "items": ID, "minItems": 1}},
+        required=("opportunity_id", "item_ids"),
+    ),
+    is_write=True,
+)
+def visit_consumption_reread(access, opportunity_id, item_ids):
+    from django.db import transaction
+
+    from connect_labs.supply_chain import scopes
+    from connect_labs.supply_chain.stock.services import visit_reader, visit_source
+    from connect_labs.supply_chain.tasks import ingest_visit_consumption
+
+    scopes.require_synthetic(access.program_id, "read visits into the stock ledger again")
+    scopes.require_programme_opportunity(access.program_id, opportunity_id)
+    visits = visit_source.fetch_visits(opportunity_id, access.access_token)
+    cleared = visit_reader.clear_posted(access, opportunity_id=opportunity_id, item_ids=item_ids, visits=visits)
+    transaction.on_commit(lambda: ingest_visit_consumption.delay())
+    return {"opportunity_id": opportunity_id, "cleared": cleared, "reading": True}
+
+
 _WINDOW = {
     "type": "integer",
     "minimum": 7,
@@ -226,7 +256,7 @@ def _on(as_of):
     name="worker_stock",
     summary=(
         "What we believe each field worker holds of one item, in its single unit: issued, dispensed (and how "
-        "much of that rests on visits not yet approved or on protocol estimates), ledger on hand, the last "
+        "much of that rests on visits not yet approved or on protocol estimates), returned, ledger on hand, the last "
         "count, the ledger on the count day and variance_reported_minus_ledger, days since checked, months "
         "of cover, days to stock-out, and receipts the worker reported that no recorded delivery explains. "
         "One row per worker, by name -- nothing is ranked. as_of reads a past day."

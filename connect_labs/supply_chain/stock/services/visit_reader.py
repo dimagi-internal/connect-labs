@@ -6,7 +6,7 @@ For each visit on or after a rule's `active_from`:
 - for each active rule, sum the rule's lines over the visit's answers
   (dispensing.evaluate) and post ONE consumption per item, dated the visit's
   day. Already posted: skip -- the rule may have been edited since, and a
-  posted visit is not re-read;
+  posted visit is not re-read (`clear_posted` is how a simulation does it);
 - a visit `rejected`, `duplicate`, or flagged as a duplicate, whose
   consumption stands: post its reversal. A visit first seen rejected is not
   posted;
@@ -36,6 +36,7 @@ import logging
 from django.db import connection, transaction
 from django.utils import timezone
 
+from connect_labs.supply_chain import scopes
 from connect_labs.supply_chain.models import DispensingRule, Movement, SupplyPoint, WorkerVisit
 from connect_labs.supply_chain.stock.services import ingest, ledger, posting
 from connect_labs.supply_chain.stock.services.dispensing import (
@@ -290,6 +291,45 @@ def ingest_visit_consumption(access, *, opportunity_id, visits, until=None, toda
     return report
 
 
+def clear_posted(access, *, opportunity_id, item_ids, visits) -> int:
+    """Take these items' visit use off a synthetic ledger, so the next read posts it under today's rules.
+
+    The one exception to an append-only ledger besides `purge`, and synthetic-only for the same reason: the visits
+    are invented, so a corrected rule should read as if it had always been there. One consumption per visit and item
+    is a constraint, so the old entry has to go before a new one can be posted.
+
+    Kept: an entry somebody removed by hand (they meant it), an entry for a visit no longer in the export (nothing
+    would post it again), and any item with no active rule here (same).
+    """
+    program_id = access._require_program()
+    scopes.require_synthetic(program_id, "clear visit use")
+    _lock_opportunity(opportunity_id)
+    ruled = set(
+        DispensingRule.objects.filter(
+            program_id=program_id, opportunity_id=opportunity_id, status="active", item_id__in=item_ids
+        ).values_list("item_id", flat=True)
+    )
+    unruled = sorted(set(item_ids) - ruled)
+    if unruled:
+        raise ValueError(f"no active dispensing rule on opportunity {opportunity_id} for item(s) {unruled}")
+    ids = [str(v["id"]) for v in visits if v.get("id") not in (None, "")]
+    posted = Movement.objects.filter(
+        program_id=program_id,
+        opportunity_id=opportunity_id,
+        item_id__in=ruled,
+        visit_id__in=ids,
+        kind="consumption",
+        source="connect_visit",
+        reverses__isnull=True,
+    )
+    by_hand = Movement.objects.filter(reverses__in=posted, kind="adjustment").values_list("reverses_id", flat=True)
+    going = list(posted.exclude(pk__in=list(by_hand)).values_list("pk", flat=True))
+    # A put-back protects the entry it reverses, so it goes first.
+    Movement.objects.filter(reverses_id__in=going).delete()
+    Movement.objects.filter(pk__in=going).delete()
+    return len(going)
+
+
 def _collect_reports(pending, rules, visit, visit_id, form_json, point, on):
     """Gather what the worker's app says on this visit, per rule that reads reports.
 
@@ -527,7 +567,6 @@ def run_scheduled() -> dict:
     """
     from connect_labs.labs.access.scopes import SYSTEM
     from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
-    from connect_labs.supply_chain import scopes
     from connect_labs.supply_chain.data_access import SupplyDataAccess
     from connect_labs.supply_chain.operations import call_operation
 

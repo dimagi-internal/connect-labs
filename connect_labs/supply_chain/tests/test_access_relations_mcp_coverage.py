@@ -161,6 +161,7 @@ UNCOVERED_TODAY = frozenset(
         "view_list",
         "view_pin",
         "view_unpin",
+        "visit_consumption_reread",
         "worker_stock",
         "worker_stock_days",
         "worker_stock_get",
