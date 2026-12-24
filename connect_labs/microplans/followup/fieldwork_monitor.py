@@ -447,6 +447,13 @@ def fieldwork(
             e["flags"].append(f"over a fifth of interviews under {int(SHORT_FLOOR_MIN)} minutes")
         if e["gps_away_share"] and e["gps_away_share"] > 0.2:
             e["flags"].append(f"over a fifth of points more than {int(GPS_AWAY_M)} m from the household")
+        # Both readings together: what families say, and what the phone recorded.
+        bc = bc_by_enum.get(e["enumerator"]) or {}
+        e["backcheck_stop"] = recurring.refuted_means_stop(
+            e["backcheck_refuted"],
+            bc.get("refuted_of") or 0,
+            phone_signs=(e["short_share"] or 0) > 0.2 or (e["gps_away_share"] or 0) > 0.2,
+        )
         if e["backcheck_refuted"]:
             n = e["backcheck_refuted"]
             e["flags"].append(f"{n} household{'s say' if n > 1 else ' says'} nobody came")

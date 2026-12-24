@@ -283,9 +283,51 @@ def home_refuted(score):
     return e["refuted"]
 
 
-def test_two_refuted_interviews_mean_stop_and_one_means_go_back():
-    assert recurring.backcheck_next_step(0.0, 20, 2).startswith("Stop")
-    assert recurring.backcheck_next_step(0.0, 20, 1).startswith("Go back")
+def test_denials_mean_stop_only_when_the_phone_agrees_or_honest_families_would_not_say_so():
+    stop = recurring.refuted_means_stop
+    assert stop(2, 7, phone_signs=True) and not stop(2, 7)
+    assert not stop(1, 2, phone_signs=True)  # one can be another adult who did not know
+    assert stop(3, 7) and stop(4, 10)
+    assert not stop(3, 30) and not stop(0, 0, phone_signs=True)
+    step = recurring.backcheck_next_step
+    assert step(0.0, 20, 2, True).startswith("Stop")
+    assert step(0.0, 20, 2).startswith("Ask those families again")
+    assert step(0.0, 20, 1).startswith("Go back")
+
+
+def test_an_honest_enumerator_two_families_deny_is_not_told_to_stop(field, monkeypatch):
+    """Normal interviews at the right house, and two of six families who say nobody came."""
+    _to_the_take_off(field)
+    field.by = _at("2026-11-18T18:00")
+    field.act("draw_backchecks", "2026-11-18T18:00", share=0.6)
+    really = field.visits
+    drawn = {who: [r["id"] for r in field.block["backcheck_key"] if r["enumerator"] == who][:6] for who in TEAM}
+    honest = next(n for n in TEAM if n != CUTTER and len(drawn[n]) == 6)
+
+    def denied():
+        out = really()
+        out["backcheck"] = [
+            {
+                "household_id": hid,
+                "enumerator": "dee",
+                "visited_at": "2026-11-17T10:00:00+00:00",
+                "answers": {"reached": "yes", "interviewed": "no" if i < 2 else "yes"},
+            }
+            for who in (honest, CUTTER)
+            for i, hid in enumerate(drawn[who])
+        ]
+        return out
+
+    monkeypatch.setattr(field, "visits", denied)
+    out = service.recurring_monitor(field.plan)
+    steps = {e["enumerator"]: e for e in out["backchecks"]["enumerators"]}
+    assert steps[honest]["refuted"] == steps[CUTTER]["refuted"] == 2
+    assert steps[honest]["refuted_of"] == 6
+    assert steps[honest]["next_step"].startswith("Ask those families again")
+    assert steps[CUTTER]["next_step"].startswith("Stop")
+    field.act("take_off_enumerator", "2026-11-18T19:00", enumerator=CUTTER)
+    out = service.recurring_monitor(field.plan)
+    assert {e["enumerator"]: e["next_step"] for e in out["backchecks"]["enumerators"]}[CUTTER] == "Taken off the study"
 
 
 # --- the simulator --------------------------------------------------------------------------------------------
