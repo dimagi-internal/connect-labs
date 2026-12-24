@@ -633,3 +633,52 @@ test('a trend line ends at the last day of data, not at zero for days to come', 
   days.push({ ...days[1], date: '2026-11-25', completed: 0 });
   assert.strictEqual(points(m), days.length - 1);
 });
+
+const ACTED_ON = JSON.parse(JSON.stringify(planned()));
+ACTED_ON.team = {
+  log: [
+    {
+      action: 'take_off_enumerator',
+      enumerator: 'sim-enumerator-4',
+      at: '2026-11-24T19:00:00+00:00',
+      note: 'Families say nobody came',
+      moved: 9,
+    },
+    {
+      action: 'redo_interviews',
+      enumerator: 'sim-enumerator-4',
+      at: '2026-11-24T20:00:00+00:00',
+      to_redo: 12,
+    },
+  ],
+  redo: { opened: 12, redone: 7, not_possible: 2, to_go: 3 },
+};
+
+test('what was done about a doubtful enumerator shows who, why and how the redoing goes', () => {
+  const t = text(drawSaved(ACTED_ON));
+  assert.ok(t.includes('What was done about it'));
+  assert.ok(t.includes('9 households moved to other people'));
+  assert.ok(t.includes('Families say nobody came'));
+  assert.ok(t.includes('7 of 12 interviews done again'));
+  assert.ok(t.includes('3 to go'));
+  assert.ok(t.includes('2 refused or not found again'));
+  assert.ok(!text(drawSaved(planned())).includes('What was done about it'));
+});
+
+test('acting on somebody needs a person chosen, and a saved run offers none of it', () => {
+  const buttons = (tree) =>
+    find(
+      tree,
+      (n) =>
+        n.type === 'button' &&
+        [
+          'Check more of their work',
+          'Take them off the study',
+          'Redo their interviews',
+        ].includes(text(n)),
+    );
+  const live = buttons(drawLive(ACTED_ON));
+  assert.equal(live.length, 3);
+  assert.ok(live.every((b) => b.props.disabled));
+  assert.equal(buttons(drawSaved(ACTED_ON)).length, 0);
+});
