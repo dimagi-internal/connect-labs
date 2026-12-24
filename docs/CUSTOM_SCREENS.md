@@ -16,6 +16,13 @@ trust ([limits](#what-it-does-not-do-or-protect-against)).
 
 **Status:** ready to try with a test project, [not ready for a real one](#status-on-24-december-2026).
 
+**To see custom screens working, open [Sprouts](https://labs.connect.dimagi.com/commcare-hq/a/sprouts-demo/workspace/sprouts/)**, a
+newborn-screening demo with made-up data. It is the proof of concept of the same idea built inside a copy of CommCare HQ, on the Labs CommCare server.
+[Its documentation](https://labs.connect.dimagi.com/commcare-hq/workspace-docs/) has the overview, the architecture and
+[how to try it](https://labs.connect.dimagi.com/commcare-hq/workspace-docs/#try-it), including how to get a login. The server sleeps
+when nobody uses it, so the first page can take about three minutes. The page you are reading is about the version that runs
+outside HQ, on Connect Labs.
+
 ## How it fits together
 
 Screens run on Connect Labs ("labs" below), Dimagi's site for trying out new tools. Labs talks to CommCare HQ the way a phone does, so
@@ -50,7 +57,7 @@ copies are encrypted and used only for you. Forms are not kept.
 
 | Question                                | Answer                                                                                                                                                        |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is it live?                             | Yes, on labs, since 24 December 2026. There is no shared demo page to open: [make one](#make-a-screen) in a test project.                                     |
+| Is it live?                             | Yes, on labs, since 24 December 2026. To try this version, [make a screen](#make-a-screen) in a test project. To see a finished demo, open Sprouts (above).   |
 | Who can use it?                         | Web users of a CommCare project. Not mobile workers or Connect workers yet.                                                                                   |
 | Has it been used on www.commcarehq.org? | **No**, as far as we know. No person has signed in, read cases or saved a form there with a screen.                                                           |
 | How was it tested?                      | By automated tests, and in a browser, against a stand-in for HQ written from HQ's own code.                                                                   |
