@@ -84,7 +84,8 @@ opportunity, and open `/labs/p/opportunity/<id>/outreach-day/`.
 | **Saved query**   | Joins and totals over many cases, where the project has a project database |
 
 10,000 is where a first restore would take about 7 seconds. That is worked out from measurements at 60, 3,308
-and 5,340 cases, not measured. Saved queries have not been measured. Numbers and method:
+and 5,340 cases, not measured. A saved query answers in about 0.3 s and shows a save at once, but HQ does not limit it to
+the worker's cases, and it needs [setting up](CASE_READS.md#setting-up-a-project-database). Numbers and method:
 [CASE_READS.md](CASE_READS.md).
 
 ## What this does not protect against
@@ -125,6 +126,8 @@ asks a web address, or reads stock levels. `direct/forms` lists a project's form
 | Missing                                                       | What it costs today                                                         |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | A saved query limited to the signed-in user by HQ             | Only the screen is limited, not the person                                  |
+| Saying which case types have no ProjectDB table               | One missing from the data dictionary is left out without a warning          |
+| Totals without a `case_id` column                             | A saved query without one answers "not found", with no reason               |
 | Asking for one version of a saved query                       | A query can change under a screen that was checked with the old one         |
 | "There were more" and a total in search results               | 500 of 1,560 rows looks the same as 500 of 500                              |
 | A worker's own cases by type or filter                        | The only complete answer is the whole restore                               |

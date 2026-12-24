@@ -112,6 +112,13 @@ def test_the_project_check_says_what_is_missing(screen, servers):
     assert "case search" in got["reads"]["search"]["problem"] and "case search" in got["queries"]["due"]["problem"]
 
 
+def test_a_saved_query_hq_fails_on_is_not_called_missing_search(screen, servers):
+    servers.search_answer = (404, "\n<!DOCTYPE html><title>404 Not Found</title>")
+    got = screen("query", query="due")
+    assert code_of(got) == "SEARCH_REFUSED" and "case_id" in got.json()["error"]["message"]
+    assert code_of(screen("search", case_type="hearing_followup")) == "SEARCH_NOT_AVAILABLE"
+
+
 def test_files_are_read_from_the_request_and_bad_ones_refused(screen, servers):
     given = {"form": LOG_CONTACT, "case_id": FOLLOW_UP, "answers": GOOD}
     for files in ({"a.png": "not base64!"}, {"a.png": 5}, ["a.png"], {"": "aGk="}):

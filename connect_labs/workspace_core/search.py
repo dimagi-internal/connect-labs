@@ -212,6 +212,7 @@ class SavedQuery:
     """A query saved on HQ that a screen may run. Written on the server, never by the browser.
 
     HQ always runs the query's latest version: editing it there changes every screen that uses it.
+    Its SQL must select a column named ``case_id``, totals included (``status AS case_id``), or HQ fails.
     """
 
     name: str
