@@ -96,7 +96,7 @@ def _codebook() -> list[dict]:
         note = f"asked when {when[0]} = {when[1]}" if when else ""
         rows.append((q["id"], q["text"], "category", ", ".join(q["options"]) + (f" ({note})" if note else "")))
     rows += [
-        ("backchecked", "A back-check team re-visited the household", "yes/no", ""),
+        ("backchecked", "Somebody other than the enumerator re-visited the household", "yes/no", ""),
         ("backcheck_agrees", "The back check's answers to the stable questions matched", "yes/no/blank", ""),
         ("flag_short", "Interview under 10 minutes", "yes/no", ""),
         ("flag_gps_far", "Form finished more than 15 m from the household", "yes/no", ""),

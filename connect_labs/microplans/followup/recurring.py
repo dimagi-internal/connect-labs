@@ -364,6 +364,7 @@ def draw_backchecks(
     occupied: set,
     draw: int,
     batches: set | None = None,
+    redo: list[dict] | None = None,
     prefix: str = "BC",
     width: int = 4,
 ) -> list[dict]:
@@ -371,7 +372,9 @@ def draw_backchecks(
 
     ``completed`` are survey visits that reached the household: ``{household_id, enumerator}``.
     ``already`` are the back-check rows drawn before: a batch is topped up to its share of what is
-    completed now, never re-drawn. Returns the new back-check key rows: ``{id, household_id,
+    completed now, never re-drawn. ``redo`` are drawn rows whose only visit was by the original
+    enumerator: each gets a new row (``replaces`` = the old id), since Connect counts its old work area
+    as visited. Returns the new back-check key rows: ``{id, household_id,
     enumerator, quarter, batch, number, lat, lon, cell, draw}``; ``occupied`` (cells used in the
     back-check opportunity) is updated in place."""
     by_id = {r["id"]: r for r in key_rows}
@@ -415,6 +418,19 @@ def draw_backchecks(
                 }
             )
             number += 1
+    for old in redo or []:
+        cell = free_cell(old["lat"], old["lon"], occupied)
+        occupied.add(cell)
+        out.append(
+            {
+                **{k: old[k] for k in ("household_id", "enumerator", "quarter", "batch", "lat", "lon")},
+                "id": f"{prefix}-{number:0{width}d}",
+                "cell": [int(cell[0]), int(cell[1])],
+                "draw": int(draw),
+                "replaces": old["id"],
+            }
+        )
+        number += 1
     # Shuffle the new ids among themselves so an id's order says nothing about its batch.
     ids = [r["id"] for r in out]
     rng.shuffle(ids)
@@ -494,6 +510,38 @@ def latest_visits(visits: list[dict]) -> dict:
         if hid not in out or str(v.get("visited_at") or "") >= str(out[hid].get("visited_at") or ""):
             out[hid] = v
     return out
+
+
+#: Field days a drawn back check has to be done in, so that the word that a household is being
+#: checked has little time to travel.
+BACKCHECK_FIELD_DAYS = 5
+
+
+def backcheck_due(row: dict):
+    """The last day to do this back check (a datetime), or None when the row has no draw time."""
+    return _field_date(row["drawn_at"], BACKCHECK_FIELD_DAYS) if row.get("drawn_at") else None
+
+
+def same_person(a, b) -> bool:
+    """Whether two Connect usernames are one person. An unknown one is nobody's."""
+    a, b = str(a or "").strip().casefold(), str(b or "").strip().casefold()
+    return bool(a) and a == b
+
+
+def split_backcheck_visits(backcheck_rows: list[dict], visits: list[dict]) -> tuple[list[dict], list[dict]]:
+    """``(valid, same_person)``: a back check made by whoever did the interview it checks is not a
+    back check. The organisation assigns its people in Connect, so labs can only see this here."""
+    original = {r["id"]: r.get("enumerator") for r in backcheck_rows}
+    valid, same = [], []
+    for v in visits:
+        (same if same_person(original.get(v.get("household_id")), v.get("enumerator")) else valid).append(v)
+    return valid, same
+
+
+def live_backcheck_rows(rows: list[dict]) -> list[dict]:
+    """The back checks that stand: a row drawn again (``replaces``) takes the place of the old one."""
+    replaced = {r["replaces"] for r in rows if r.get("replaces")}
+    return [r for r in rows if r["id"] not in replaced]
 
 
 def backcheck_agreement(backcheck_rows: list[dict], survey_by_id: dict, backcheck_visits: list[dict]) -> dict:

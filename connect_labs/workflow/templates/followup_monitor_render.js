@@ -1338,7 +1338,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
         : [{ key: 'confirm_plan', label: 'Make the full plan' }]
   ).concat([
     { key: 'draw_backchecks', label: 'Draw back checks' },
-    { key: 'assign_backchecks', label: 'Assign back checks' },
+    { key: 'assign_backchecks', label: 'Suggest who goes' },
+    { key: 'check_backcheck_assignment', label: 'Check who was assigned' },
     { key: 'close_fieldwork', label: 'Close fieldwork' },
   ]);
   function post(step, body) {
@@ -1478,15 +1479,24 @@ function WorkflowUI({ definition, instance, scope, view }) {
       </div>
     );
   }
-  var cannotRun = Boolean(pv && (pv.edited || pv.fits === false));
+  var cannotRun = Boolean(
+    pv && (pv.edited || pv.fits === false || pv.can_run === false),
+  );
+  var ASSIGNED = {
+    ok: ['ok', 'OK'],
+    original: ['flag', 'Did the interview'],
+    unassigned: ['review', 'Not assigned'],
+    not_in_connect: ['review', 'Not in Connect'],
+  };
   var actionsBlock = completed ? null : (
     <section aria-label="Fieldwork actions" style={card}>
       <h2 style={h2}>Fieldwork actions</h2>
       <div style={small}>
-        Labs makes the plan and draws back checks, then uploads the work areas
-        to Connect and assigns them to workers as you. When it cannot, the
-        preview says why, and the action prepares the file and links to the page
-        in Connect.
+        Labs makes the plan, uploads the work areas to Connect and assigns them
+        to workers as you. It also draws the back checks; the organisation
+        decides who does each one, anyone but the enumerator who did the
+        interview. When Labs cannot act in Connect, the preview says why, and
+        the action prepares the file and links to the page in Connect.
       </div>
       <div style={{ marginTop: '0.4rem' }}>
         {ACTIONS.map(function (a) {
@@ -1620,6 +1630,37 @@ function WorkflowUI({ definition, instance, scope, view }) {
               </table>
             </div>
           ) : null}
+          {pv.assignments ? (
+            <div style={scroll}>
+              <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
+                <thead>
+                  <tr>
+                    <th style={headFirst}>Back check</th>
+                    <th style={headFirst}>Cannot be sent</th>
+                    <th style={headFirst}>Assigned to</th>
+                    <th style={head}>Do by</th>
+                    <th style={head}>Visited</th>
+                    <th style={head}>Check</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pv.assignments.map(function (a) {
+                    var s = ASSIGNED[a.status] || ['review', a.status];
+                    return (
+                      <tr key={a.id}>
+                        <td style={first}>{a.id}</td>
+                        <td style={first}>{a.do_not_send || '—'}</td>
+                        <td style={first}>{a.assigned_to || '—'}</td>
+                        <td style={cell}>{a.do_by || '—'}</td>
+                        <td style={cell}>{a.visited ? 'Yes' : 'No'}</td>
+                        <td style={cell}>{chip(s[0], s[1])}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
           {pv.assignment_csv ? (
             <a
               download={
@@ -1640,7 +1681,9 @@ function WorkflowUI({ definition, instance, scope, view }) {
                 textDecoration: 'underline',
               }}
             >
-              Download the assignment (work area, username, day, order)
+              {pv.action === 'assign_backchecks'
+                ? 'Download the suggestion (back check, username, day, order)'
+                : 'Download the assignment (work area, username, day, order)'}
             </a>
           ) : null}
           {pv.handoff ? (
@@ -1698,6 +1741,21 @@ function WorkflowUI({ definition, instance, scope, view }) {
           style={{ marginTop: '0.5rem', fontSize: '0.85rem', color: '#166534' }}
         >
           Done: {act.result.summary}
+          {act.result.org_csv ? (
+            <div>
+              <a
+                download={'back-checks-' + act.result.draw + '.csv'}
+                href={
+                  'data:text/csv;charset=utf-8,' +
+                  encodeURIComponent(act.result.org_csv)
+                }
+                style={{ textDecoration: 'underline' }}
+              >
+                Download the list for the organisation (who cannot be sent, and
+                the last day)
+              </a>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -2066,6 +2124,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
     </section>
   ) : null;
 
+  var samePerson = (m.backchecks && m.backchecks.same_person) || [];
   var backcheckBlock = (
     <section aria-label="Back checks" style={card}>
       <h2 style={h2}>Back checks</h2>
@@ -2073,10 +2132,23 @@ function WorkflowUI({ definition, instance, scope, view }) {
         {(fw.backchecks && fw.backchecks.drawn) || 0} drawn (
         {pct(fw.backchecks && fw.backchecks.share_drawn)} of completed
         interviews; the guidance is 10 to 20%),{' '}
-        {(fw.backchecks && fw.backchecks.revisited) || 0} re-visited. Questions
-        whose answers should not change; over 10% disagreement is J-PAL's red
-        flag.
+        {(fw.backchecks && fw.backchecks.revisited) || 0} re-visited by somebody
+        else from the same organisation, never the enumerator who did the
+        interview. Questions whose answers should not change; over 10%
+        disagreement is J-PAL's red flag.
       </div>
+      {samePerson.length ? (
+        <div style={{ color: ROSE, fontSize: '0.85rem', marginTop: '0.3rem' }}>
+          {samePerson.length} done by the enumerator who did the interview, so
+          not counted:{' '}
+          {samePerson
+            .map(function (b) {
+              return b.id;
+            })
+            .join(', ')}
+          . The next draw replaces {samePerson.length === 1 ? 'it' : 'them'}.
+        </div>
+      ) : null}
       <div style={scroll}>
         <table style={table}>
           <thead>

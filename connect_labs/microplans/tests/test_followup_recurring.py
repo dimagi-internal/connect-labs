@@ -433,6 +433,8 @@ def test_the_monitor_reads_the_connect_opportunities_when_set(monkeypatch):
     result = service.owner_monitor(plan, loader)
     assert loaded == [5001, 5002]
     assert result["source"] == "connect" and result["total"]["visited"] == 1
+    service.issue_next_batch(da, plan)  # the first batch is over: its back checks can be drawn
+    plan = da.plans[plan.id]
     drawn = service.draw_backchecks(da, plan, visits_loader=loader)
     assert [r["household_id"] for r in drawn["rows"]] == [hid] and drawn["rows"][0]["enumerator"] == "enum-a"
 
@@ -525,7 +527,11 @@ def test_simulated_fieldwork_and_back_checks_through_the_tools(recurring_tools):
     args = {"program_id": 10242, "plan_id": plan.id}
     sim = _call(user, "microplans_followup_simulate_visits", args)["structuredContent"]
     assert sim["recorded"] > 0 and sim["firm"] == "simulated-firm"
-    drawn = _call(user, "microplans_followup_draw_backchecks", args)["structuredContent"]
+    early = _call(user, "microplans_followup_draw_backchecks", args)["structuredContent"]
+    assert early["backchecks"] == 0 and early["waiting"][0]["batch"] == 1 and "still being" in early["note"]
+    over = {**args, "at": early["waiting"][0]["last_day"]}
+    drawn = _call(user, "microplans_followup_draw_backchecks", over)["structuredContent"]
+    assert all(r["do_not_send"] and r["do_by"] for r in drawn["organisation_list"])
     assert drawn["backchecks"] >= 1 and drawn["draw"] == 1
     _assert_blind(drawn["households_csv"], plan.data["followup"]["key"])
     sim = _call(user, "microplans_followup_simulate_visits", args)["structuredContent"]

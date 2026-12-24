@@ -552,7 +552,18 @@ def _recurring_plan(user, program_id, plan_id):
 def _download_urls(program_id, plan_id, kind, number):
     from django.urls import reverse
 
+    organisation = (
+        {
+            "organisation_csv": reverse(
+                "microplans:program_followup_batch_download",
+                args=[int(program_id), int(plan_id), kind, int(number), "organisation"],
+            )
+        }
+        if kind == "backcheck"
+        else {}
+    )
     return {
+        **organisation,
         "households_csv": reverse(
             "microplans:program_followup_batch_download",
             args=[int(program_id), int(plan_id), kind, int(number), "households"],
@@ -743,6 +754,8 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
     }
     for r in rows:
         out["by_batch"][str(r["batch"])] = out["by_batch"].get(str(r["batch"]), 0) + 1
+    if rows:
+        out["organisation_list"] = service.backcheck_org_rows(rows)
     if include_csv and rows:
         csv_text, missing = service.connect_csv(plan, service.backcheck_work_rows(block, rows))
         out["work_areas_csv"] = csv_text
@@ -757,11 +770,15 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
         "Draw back checks for a recurring follow-up study: a random backcheck_share (default 10%, at least "
         "one) of each issued batch's COMPLETED survey visits (reached = yes), read from the survey Connect "
         "opportunity when set, else the labs-recorded visits. A batch already checked is topped up to its "
-        "share, never re-drawn. Each back check gets a new neutral id (BC-0001) and its own grid-cell work "
-        "area for the back-check opportunity; the key (BC id -> household id, original enumerator, batch) "
-        "stays labs-side. Returns the draw's blinded list and Connect work-area CSV (include_csv). `at` "
-        "(labs-only synthetic programmes only) makes it a draw at that simulated moment: it sees only the "
-        "visits done by then and is dated then."
+        "share, never re-drawn, except that one done by the original enumerator is drawn again. A batch is "
+        "drawn only once its interviewing is over (every household visited, a later batch out, or its last "
+        "field day has come); `waiting` lists the others. Each back check gets a new neutral id (BC-0001) and "
+        "its own grid-cell work area for the back-check opportunity; the key (BC id -> household id, original "
+        "enumerator, batch) stays labs-side. Returns organisation_list (each back check with do_not_send, the "
+        "one enumerator the organisation must not send, and do_by; the organisation decides who else goes), "
+        "the draw's blinded list and Connect work-area CSV (include_csv). `at` (labs-only synthetic "
+        "programmes only) makes it a draw at that simulated moment: it sees only the visits done by then and "
+        "is dated then."
     ),
     input_schema={
         "type": "object",
@@ -805,8 +822,11 @@ def microplans_followup_draw_backchecks(
     )
     out["source"] = drawn["source"]
     out["errors"] = drawn["errors"]
+    out["waiting"], out["redrawn"] = drawn["waiting"], drawn["redrawn"]
     if not drawn["rows"]:
-        out["note"] = "No new back checks: every issued batch already has its share of completed visits."
+        out["note"] = "No new back checks: every batch whose interviewing is over already has its share. " + (
+            service.waiting_note(drawn["waiting"])
+        )
     return out
 
 
@@ -904,7 +924,11 @@ def microplans_followup_set_connect(
         "most 6, ending a day at a big gap between households where that saves a flagged day, and flag days "
         "whose straight-line route is over 8 km (review) or 10 km, has a hop over 1 km, or runs over 6 "
         "hours), draw_backchecks (a random share of completed interviews), "
-        "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator), "
+        "assign_backchecks (suggest who does the latest or given `draw` among `backcheckers`, by default the "
+        "study's own enumerators; the organisation decides, so nothing is assigned in Connect unless "
+        "assign_in_connect is true; refused when one could only go to its original enumerator), "
+        "check_backcheck_assignment (read from Connect who the organisation assigned each back check to; run "
+        "takes back the ones that went to the enumerator who did the interview), "
         "close_fieldwork (no more batches; the dataset is final; households nobody visited are "
         "unassigned in Connect, which takes them off the enumerators' phones). "
         "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
@@ -940,6 +964,7 @@ def microplans_followup_set_connect(
                     "assign",
                     "draw_backchecks",
                     "assign_backchecks",
+                    "check_backcheck_assignment",
                     "close_fieldwork",
                 ],
             },
@@ -952,6 +977,12 @@ def microplans_followup_set_connect(
             "draw": {"type": ["integer", "null"]},
             "enumerators": {"type": "array", "items": {"type": "string"}},
             "backcheckers": {"type": "array", "items": {"type": "string"}},
+            "assign_in_connect": {
+                "type": "boolean",
+                "default": False,
+                "description": "assign_backchecks: also assign the suggestion in Connect. Only when the "
+                "organisation asked for that; otherwise it assigns its own people.",
+            },
             "access_ids": {
                 "type": ["array", "object", "null"],
                 "description": (
@@ -983,6 +1014,7 @@ def microplans_followup_action(
     draw=None,
     enumerators=None,
     backcheckers=None,
+    assign_in_connect=False,
     access_ids=None,
     start=None,
     run=False,
@@ -996,6 +1028,7 @@ def microplans_followup_action(
         "draw": draw,
         "enumerators": enumerators,
         "backcheckers": backcheckers,
+        "assign_in_connect": bool(assign_in_connect),
         "access_ids": access_ids,
         "start": start,
     }
