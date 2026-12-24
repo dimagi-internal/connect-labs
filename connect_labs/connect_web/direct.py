@@ -51,7 +51,7 @@ from connect_labs.workspace_core.screen import Screen
 
 from . import cache as lcache
 from . import formplayer, http, media, service, work_areas
-from .errors import HQError, InvalidInput
+from .errors import SAVE_NOT_CONFIRMED, HQError, InvalidInput
 
 logger = logging.getLogger(__name__)
 
@@ -353,8 +353,10 @@ def post_to_receiver(
         )
     except Exception as exc:  # noqa: BLE001 — httpx errors; the form may or may not have landed
         raise HQError(
-            f"CommCare HQ could not be reached ({type(exc).__name__}); check before sending again."
+            f"CommCare HQ did not confirm a form ({type(exc).__name__})", error_code=SAVE_NOT_CONFIRMED
         ) from None
+    if response.status_code >= 500:  # a gateway's time-out says nothing about what HQ did
+        raise HQError(status=response.status_code, error_code=SAVE_NOT_CONFIRMED)
     message = _openrosa_message(response.content)
     return response.status_code in (200, 201, 202), message, response.status_code
 
