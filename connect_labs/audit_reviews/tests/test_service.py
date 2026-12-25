@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.audit_reviews import service
 from connect_labs.audit_reviews.models import AuditSource, Decision, Review, SourceRun, TeamEvent
@@ -261,7 +262,7 @@ def test_legacy_run_state_is_imported_once_with_the_pages_numbers():
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def live_source():
     """go_live_first_run with no decisions yet: the latest run proposes reviews for everything flagged."""
     case = CASES["go_live_first_run"]

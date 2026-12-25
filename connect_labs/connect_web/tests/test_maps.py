@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.commcare_screens import client
@@ -115,7 +116,7 @@ def test_a_work_area_prefers_the_wkt_and_falls_back_to_the_ring():
     assert two["status_label"] == "Visits complete"
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

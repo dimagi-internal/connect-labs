@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.labs.models import LabsOrg
@@ -50,7 +51,7 @@ def sent():
         yield outbox
 
 
-@pytest.fixture
+@built_once
 def world():
     a = LabsOrg.objects.create(slug="alert-a", name="Alert Partner A")
     b = LabsOrg.objects.create(slug="alert-b", name="Alert Partner B")

@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone as dj_timezone
 
 from connect_labs.hqdata import sync as sync_module
@@ -48,17 +49,17 @@ def case(case_id, *, closed=False, case_type="child", at=T0):
     return CaseRecord(case_id=case_id, case_type=case_type, closed=closed, indexed_on=at, properties={"k": "v"})
 
 
-@pytest.fixture
+@built_once
 def project(db):
     return HQProject.objects.create(domain="demo", storage_mode=HQProject.STORAGE_PERSISTENT)
 
 
-@pytest.fixture
+@built_once
 def forms_source(project):
     return HQSource.objects.create(project=project, kind=HQSource.KIND_FORMS)
 
 
-@pytest.fixture
+@built_once
 def cases_source(project):
     return HQSource.objects.create(project=project, kind=HQSource.KIND_CASES)
 

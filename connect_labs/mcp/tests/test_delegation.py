@@ -24,6 +24,7 @@ import pytest
 from canopy_sdk import conformance, contract
 from canopy_sdk.django.models import DelegatedToken
 from canopy_sdk.host import issue_id_jag
+from canopy_sdk.testing.built_once import built_once
 from django.core.cache import cache
 from starlette.testclient import TestClient
 
@@ -72,7 +73,7 @@ def enabled(settings, canopy_client, canopy_client_documents, canopy_agents):
     cache.clear()
 
 
-@pytest.fixture
+@built_once
 def visitor(db):
     return User.objects.create(username="gillian", email="g@example.invalid")
 

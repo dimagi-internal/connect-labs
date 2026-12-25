@@ -7,6 +7,7 @@ and the contact person's details stay out of a transcript unless asked for.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.mcp.tool_registry import MCPToolError
 from connect_labs.mcp.tools import marketplace as tools
@@ -27,7 +28,7 @@ QUESTIONS = [
 ]
 
 
-@pytest.fixture
+@built_once
 def round_():
     applicant = make_org("fenwick-trust", name="Fenwick Trust")
     call = Solicitation.objects.create(

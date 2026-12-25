@@ -1,6 +1,7 @@
 """Labs Admin -> Semantic Registries: list, view, and a delete that must name the id."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import override_settings
 from django.urls import reverse
 
@@ -9,7 +10,7 @@ from connect_labs.users.models import User
 from connect_labs.workflow.data_access import SemanticRegistryRecord
 
 
-@pytest.fixture
+@built_once
 def dimagi_user(db):
     return User.objects.create_user(username="staff", email="staff@dimagi.com", password="pw")
 

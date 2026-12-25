@@ -10,6 +10,7 @@ THIS REPOSITORY IS PUBLIC. Every name here is invented.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.context import _merge_labs_only_opps
 from connect_labs.labs.models import LabsOrg
@@ -31,12 +32,12 @@ def _user(db, name):
     return User.objects.create_user(username=name, email=f"{name}@dimagi.com", view_synthetic_opps=True)
 
 
-@pytest.fixture
+@built_once
 def ana(db):
     return _user(db, "ana")
 
 
-@pytest.fixture
+@built_once
 def ben(db):
     return _user(db, "ben")
 

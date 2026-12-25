@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every name, address and figure here is invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10773
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -26,7 +27,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(
         da,

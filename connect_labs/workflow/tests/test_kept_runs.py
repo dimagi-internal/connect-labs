@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 from django.utils import timezone
@@ -47,7 +48,7 @@ def _wda(run, runs=None):
     return wda
 
 
-@pytest.fixture
+@built_once
 def raw():
     user = get_user_model().objects.create(username="sam")
     _, token = mint_token(user, name="t")

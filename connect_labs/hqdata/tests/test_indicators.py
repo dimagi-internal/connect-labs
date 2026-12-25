@@ -11,6 +11,7 @@ project's own pipelines. Every form, child and name here is invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.hqdata.mcp_semantic_tools import (
     commcare_indicators,
@@ -27,14 +28,14 @@ from connect_labs.mcp.tool_registry import MCPToolError
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def alice(db):
     from connect_labs.users.tests.factories import UserFactory
 
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(alice):
     from connect_labs.hqdata.access import create_project
 
@@ -81,7 +82,7 @@ def dose_form(project, form_id, username, child, dose):
     return row
 
 
-@pytest.fixture
+@built_once
 def doses(project, alice):
     dose_form(project, "f1", "ann", "c1", "oui")
     dose_form(project, "f2", "ann", "c2", "non")
@@ -98,7 +99,7 @@ def doses(project, alice):
     )
 
 
-@pytest.fixture
+@built_once
 def registry(project, alice):
     return commcare_registry_create(
         alice, project_id=project.pk, name="SMC", properties_doc=PROPERTIES, indicators_doc=INDICATORS

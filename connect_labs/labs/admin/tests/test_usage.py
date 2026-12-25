@@ -4,6 +4,7 @@ programme / opportunity / user, and the admin pages that show them."""
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.urls import reverse
@@ -15,17 +16,17 @@ from connect_labs.labs.tests.test_settings import LABS_SETTINGS
 from connect_labs.pulse.models import PulseOpportunity, PulseOrganization, PulseProgram
 
 
-@pytest.fixture
+@built_once
 def partner(db):
     return get_user_model().objects.create_user(username="amina", email="amina@acme.org", password="pw")
 
 
-@pytest.fixture
+@built_once
 def staff(db):
     return get_user_model().objects.create_user(username="staff", email="staff@dimagi.com", password="pw")
 
 
-@pytest.fixture
+@built_once
 def directory(db):
     PulseOrganization.objects.create(slug="acme", name="Acme Health")
     PulseProgram.objects.create(program_id=25, name="Nutrition", org_slug="acme")

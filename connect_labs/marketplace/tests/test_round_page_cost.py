@@ -8,6 +8,7 @@ opens the round, and grows with it.
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -35,7 +36,7 @@ def _apply(call, org, row, day, answers):
     )
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),

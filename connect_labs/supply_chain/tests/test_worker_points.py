@@ -5,6 +5,7 @@ THIS REPOSITORY IS PUBLIC. Every username and id here is invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -25,7 +26,7 @@ def da():
     return SupplyDataAccess(program_id=PROGRAM, opportunity_id=OPP, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="partner-store", name="Partner store", kind="regional_store", source="we_recorded"

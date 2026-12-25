@@ -11,6 +11,7 @@ These pin the two properties that make the queued path safe to use in its place.
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 # Trigger @register side effect
@@ -20,7 +21,7 @@ from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="profiler", password="p")
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.connect_web import present, service
@@ -10,7 +11,7 @@ from connect_labs.connect_web import present, service
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def browser(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

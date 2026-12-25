@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.gis.geos import GEOSGeometry, MultiPolygon
 from django.core.cache import cache
 from django.urls import reverse
@@ -59,7 +60,7 @@ def sources(monkeypatch):
     place_index._MEMORY.clear()
 
 
-@pytest.fixture
+@built_once
 def nigeria():
     boundary("Borno", 1, square(0, 0, 10), "ng-bo")
     boundary("Kano", 1, square(20, 0, 10), "ng-kn")
@@ -243,7 +244,7 @@ def test_the_endpoints_answer_the_picker(client, nigeria, django_user_model):
 # -- a country two providers describe ------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def two_providers():
     """GeoPoDe and geoBoundaries over one country: other spellings, and only one says what a place is inside."""
     boundary("Borno", 1, square(0, 0, 10), "gp-bo", source="geopode", inside=["Nigeria"])

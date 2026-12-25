@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -64,7 +65,7 @@ def _flw(opp, username, score, *, config_hash="current", pipeline_id=77, expired
     )
 
 
-@pytest.fixture
+@built_once
 def stored():
     ComputedFLWCache.objects.bulk_create(
         [_flw(901, f"w{i}", i) for i in range(1, 5)]

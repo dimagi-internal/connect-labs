@@ -3,6 +3,7 @@
 import logging
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import override_settings
@@ -41,7 +42,7 @@ def verdict(monkeypatch):
     return said
 
 
-@pytest.fixture
+@built_once
 def staff(client):
     user = get_user_model().objects.create_user(username="s", email="s@dimagi.com", password="pw")
     client.force_login(user)

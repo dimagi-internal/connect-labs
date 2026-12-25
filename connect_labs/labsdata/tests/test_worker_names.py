@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -37,7 +38,7 @@ def _visit(opp, n, username):
     )
 
 
-@pytest.fixture
+@built_once
 def cache():
     RawVisitCache.objects.bulk_create(
         [_visit(OPP.id, 0, "u-alpha"), _visit(OPP.id, 1, "u-alpha"), _visit(OPP.id, 2, "u-beta")]

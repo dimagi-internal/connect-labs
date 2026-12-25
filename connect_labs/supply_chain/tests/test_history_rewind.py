@@ -13,6 +13,7 @@ import datetime
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 
@@ -48,7 +49,7 @@ BETWEEN_T0_T1 = _at(1, 15)
 BETWEEN_T1_T2 = _at(2, 15)
 
 
-@pytest.fixture
+@built_once
 def registered_synthetic():
     """Register `PROGRAM` as labs-only so `seed_overrides` accepts it (see test_history_capture.py)."""
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
@@ -63,7 +64,7 @@ def registered_synthetic():
     )
 
 
-@pytest.fixture
+@built_once
 def da(registered_synthetic):
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
 
@@ -98,7 +99,7 @@ def _quote(da, tender_id, supplier_id, when, amount="50.00"):
     )
 
 
-@pytest.fixture
+@built_once
 def world(da):
     """At T0: a commodity, a supplier, a tender and one quote on it."""
     op(
@@ -132,7 +133,7 @@ def rewound(as_of, check, program_id=PROGRAM):
     return undone
 
 
-@pytest.fixture
+@built_once
 def supplier_org():
     from connect_labs.labs.models import LabsOrg
     from connect_labs.supply_chain.models import SupplierProfile

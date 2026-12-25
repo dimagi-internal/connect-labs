@@ -6,18 +6,18 @@ indicator made a whole-registry indicator-definitions request burn ~80s of web C
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic import explain as explain_mod
 from connect_labs.semantic.explain import UnknownIndicator, explain, explainer
+from connect_labs.utils import fast_yaml
 
 KMC = Path(explain_mod.__file__).parent / "registry" / "kmc"
 
 
 @pytest.fixture(scope="module")
 def kmc():
-    props = yaml.safe_load((KMC / "properties.yml").read_text())
-    reg = yaml.safe_load((KMC / "indicators.yml").read_text())
+    props = fast_yaml.safe_load((KMC / "properties.yml").read_text())
+    reg = fast_yaml.safe_load((KMC / "indicators.yml").read_text())
     inds = [(m.get("meta") or {}).get("indicator") for m in reg["measures"] if (m.get("meta") or {}).get("indicator")]
     return props, reg, inds
 

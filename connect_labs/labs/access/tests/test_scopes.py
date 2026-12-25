@@ -10,6 +10,7 @@ the request.
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access import scopes
 from connect_labs.labs.access.scopes import SYSTEM, Caller, may_use
@@ -110,7 +111,7 @@ def test_an_unreachable_org_fetch_fails_closed(monkeypatch):
 # drive.
 
 
-@pytest.fixture
+@built_once
 def labs_only_programme(db):
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
 

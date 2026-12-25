@@ -4,6 +4,7 @@ All names invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -39,7 +40,7 @@ def stub_model(monkeypatch):
     return prompts
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("air-owner", name="AIR Owner")
     owner = make_user("air-owner-user")

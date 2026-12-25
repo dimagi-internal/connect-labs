@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.hqdata.identity import IdentityError, identity_username
@@ -25,7 +26,7 @@ def token_response(status=200):
     return resp
 
 
-@pytest.fixture
+@built_once
 def arrived(client):
     """A browser that has been sent to CommCare and is coming back with `code` and the saved state."""
     client.get("/commcare/login/initiate/?next=/commcare/projects/7/")

@@ -11,6 +11,7 @@ import datetime
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -373,7 +374,7 @@ def _market_op(name, **payload):
     return call_operation(name, SupplyDataAccess(program_id=MARKET_PROGRAM, caller=SYSTEM), payload)
 
 
-@pytest.fixture
+@built_once
 def listed_tender(db):
     _market_op("commodity_upsert", data={"slug": "rutf", "name": "RUTF", "category": "therapeutic_food"})
     made = _market_op(

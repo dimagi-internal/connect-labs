@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
@@ -14,7 +15,7 @@ from connect_labs.labs.indicators.models import IndicatorValue, License, Researc
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def nigeria(db):
     return AdminBoundary.objects.create(
         iso_code="NGA",
@@ -25,7 +26,7 @@ def nigeria(db):
     )
 
 
-@pytest.fixture
+@built_once
 def cases(nigeria):
     return IndicatorValue.objects.create(
         indicator="malaria_cases",

@@ -18,6 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
@@ -68,31 +69,31 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton")
 
 
-@pytest.fixture
+@built_once
 def plumpy(rutf):
     return Item.objects.create(scope_key=SCOPE, sku="NUT-92", name="A 92 g sachet", commodity=rutf)
 
 
-@pytest.fixture
+@built_once
 def store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="central-store", name="Central store", kind="central_store", source="we_recorded"
     )
 
 
-@pytest.fixture
+@built_once
 def other_store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="kano", name="Kano store", kind="regional_store", source="we_recorded"
     )
 
 
-@pytest.fixture
+@built_once
 def contract(rutf):
     return Contract.objects.create(
         program_id=PROGRAM,

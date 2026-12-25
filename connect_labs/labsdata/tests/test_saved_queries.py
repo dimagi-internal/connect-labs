@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import Client
 
@@ -32,7 +33,7 @@ BODY = {
 }
 
 
-@pytest.fixture
+@built_once
 def owner():
     return get_user_model().objects.create_user(username="saved-owner", password="x")
 

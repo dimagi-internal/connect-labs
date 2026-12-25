@@ -4,6 +4,7 @@ server's team key -- which reads every bot's sessions."""
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import override_settings
 from django.utils import timezone
 
@@ -21,7 +22,7 @@ def _config(schema):
     return access._schema_to_config(schema, definition_id=20001)
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return User.objects.create(username="ocs-caller", email="ocs-caller@dimagi.com")
 

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.apps import apps as django_apps
 
 from connect_labs.audit_reviews import service, tasks
@@ -37,7 +38,7 @@ class RebuiltDao(FakeDao):
         return out
 
 
-@pytest.fixture
+@built_once
 def live():
     last = CASE["D"]["runs"][-1]["run_id"]
     source, d = source_for({**CASE, "opts": {"goLiveRunId": last}})

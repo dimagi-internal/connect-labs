@@ -13,6 +13,7 @@ import time
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -45,13 +46,13 @@ def trees(monkeypatch):
     return found
 
 
-@pytest.fixture
+@built_once
 def prog(db):
     _org, opp, _ = ensure_workspace("Access Test Org", "Access Test Program")
     return opp.opportunity_id
 
 
-@pytest.fixture
+@built_once
 def ws(prog):
     return workspaces.workspace_for_program(prog)
 

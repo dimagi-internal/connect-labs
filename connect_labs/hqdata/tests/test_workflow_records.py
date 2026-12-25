@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.hqdata.access import ProjectAccessDenied, create_project
 from connect_labs.hqdata.models import HQProject
@@ -18,12 +19,12 @@ pytestmark = pytest.mark.django_db
 HOST = "www.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def alice():
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(alice):
     return create_project(alice, "demo", hq_host=HOST, can_read_domain=lambda: True)
 

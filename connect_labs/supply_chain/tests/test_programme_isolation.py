@@ -25,6 +25,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -59,7 +60,7 @@ def _org(da, slug="dimagi"):
     return da.upsert_org({"slug": slug, "name": slug.title()})
 
 
-@pytest.fixture
+@built_once
 def ours():
     return access(OURS)
 
@@ -69,7 +70,7 @@ def theirs():
     return access(THEIRS)
 
 
-@pytest.fixture
+@built_once
 def a_tender(ours):
     _commodity(ours)
     return ours.create_tender(

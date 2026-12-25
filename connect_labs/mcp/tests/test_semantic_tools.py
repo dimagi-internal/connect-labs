@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -33,7 +34,7 @@ from connect_labs.users.models import User
 _CLIENT_RESULT_LIMIT_CHARS = 25_000 * 3
 
 
-@pytest.fixture
+@built_once
 def auth_user(db):
     user = User.objects.create(username="semantictest")
     _, raw = mint_token(user, name="t")

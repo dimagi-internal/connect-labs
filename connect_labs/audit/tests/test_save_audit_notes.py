@@ -11,13 +11,13 @@ you completed the audit.
 import json
 import time
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import Client
 
 from connect_labs.audit.models import AuditSessionRecord
 
 
-@pytest.fixture
+@built_once
 def labs_client(db):
     from connect_labs.users.models import User
 

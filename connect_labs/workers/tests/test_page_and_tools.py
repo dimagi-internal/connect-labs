@@ -1,6 +1,7 @@
 """The Connect Worker page, the worker_* MCP tools and the public api: all within the reader's access."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -32,7 +33,7 @@ def _no_cache(settings):
     settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}}
 
 
-@pytest.fixture
+@built_once
 def world():
     worker = ConnectWorker.objects.create(username=USERNAME, name="Alice", phone="+254700000009")
     now = timezone.now()

@@ -19,6 +19,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
@@ -60,7 +61,7 @@ def boundaries(monkeypatch):
     )
 
 
-@pytest.fixture
+@built_once
 def org(db):
     from connect_labs.labs.models import LabsOrg
 

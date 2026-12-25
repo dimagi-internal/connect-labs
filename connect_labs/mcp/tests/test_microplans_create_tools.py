@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 import connect_labs.mcp.tools.microplans_create  # noqa: F401 — triggers @register
@@ -14,7 +15,7 @@ OPP = 10_091  # labs-only opp floor is 10_000
 PROG = OPP
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="mc", password="p")
 
@@ -27,7 +28,7 @@ def _allow_access(monkeypatch):
     monkeypatch.setattr(syn, "_require_opportunity_access", lambda user, opportunity_id: None)
 
 
-@pytest.fixture
+@built_once
 def synthetic_opp(db):
     """Register the backing opp so PROG resolves as labs-only (no Connect token needed)."""
     from connect_labs.labs.synthetic.models import SyntheticOpportunity

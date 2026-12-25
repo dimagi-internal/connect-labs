@@ -6,6 +6,7 @@ and other servers are refused; the browser can cache and revalidate without anot
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.connect_web import media, service
@@ -18,7 +19,7 @@ OPP = fakes.OPP_UUID
 NET = "jr://file/commcare/image/data/question1/net_hung_up.png"
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

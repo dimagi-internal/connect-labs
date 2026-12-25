@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 import connect_labs.mcp.tools.workflow_run as wa
 from connect_labs.audit_reviews import service as audit_service
@@ -101,7 +102,7 @@ def _world():
     }
 
 
-@pytest.fixture
+@built_once
 def staff(user):  # noqa: F811
     user.email = "someone@dimagi.com"
     user.save()

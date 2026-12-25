@@ -5,6 +5,7 @@ Overview's open issues. Placeholder names only (public repo).
 from datetime import date
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10984
 
 
-@pytest.fixture
+@built_once
 def two_partners():
     a = LabsOrg.objects.create(slug="scope-a", name="Scope Partner A")
     b = LabsOrg.objects.create(slug="scope-b", name="Scope Partner B")

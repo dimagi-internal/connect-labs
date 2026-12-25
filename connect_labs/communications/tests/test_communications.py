@@ -6,6 +6,7 @@ Every name and address here is invented.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import RequestFactory
@@ -48,7 +49,7 @@ def mail(settings, monkeypatch):
     return queued
 
 
-@pytest.fixture
+@built_once
 def world():
     org = make_org("partner-org", name="Partner Org")
     writer = make_user("writer")

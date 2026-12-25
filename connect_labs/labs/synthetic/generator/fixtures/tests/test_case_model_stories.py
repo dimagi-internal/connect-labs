@@ -28,7 +28,7 @@ from connect_labs.labs.synthetic.generator.fixtures.tests.rutf_like_pool import 
 )
 
 
-@pytest.fixture(params=[7, 21])
+@pytest.fixture(params=[7, 21], scope="module")
 def pools(request):
     real = rutf_like_pool(request.param)
     synthetic, _ = synthesize_case_pool(copy.deepcopy(real), seed=request.param + 100, frozen_paths=FROZEN)

@@ -7,6 +7,7 @@ what text, as whom) and what it does with each answer -- not OCS itself.
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.labs.integrations.ocs.api_client import OCSAPIError
@@ -60,7 +61,7 @@ def fake_ocs():
         yield FakeOCS
 
 
-@pytest.fixture
+@built_once
 def user():
     return UserFactory()
 
@@ -72,7 +73,7 @@ def da(user):
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, user=user, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world():
     # Seeded unattended: an unattended write needs no organisation to speak for.
     return _world(SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM))

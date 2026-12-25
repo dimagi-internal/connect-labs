@@ -1,6 +1,10 @@
+import contextlib
 import datetime
+import itertools
 
 import pytest
+from canopy_sdk.testing import built_once as built_once_plugin
+from canopy_sdk.testing.built_once import browser, built_once
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APIClient, APIRequestFactory
@@ -28,9 +32,37 @@ def _every_page_is_imported():
     get_resolver().url_patterns
 
 
+#: pytest-django's, as one a `@built_once` world may sign in.
+client = built_once(browser)
+
+
+@contextlib.contextmanager
+def _as_every_test_has_it():
+    """What this file's autouse fixtures give every test, for a `@built_once` world: it is built between tests."""
+    from connect_labs.effectiveness import sizing_hooks
+
+    cache.clear()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sizing_hooks, "national_figures", lambda: {})
+        _install_fake_canopy(patch)
+        yield
+    cache.clear()
+
+
+built_once_plugin.configure(whole_run=["connect_labs"], around_build=_as_every_test_has_it)
+
+
+@pytest.fixture(scope="session")
+def _media_folders(tmp_path_factory):
+    root = tmp_path_factory.mktemp("media")
+    return (str(root / str(n)) for n in itertools.count())
+
+
 @pytest.fixture(autouse=True)
-def media_storage(settings, tmpdir):
-    settings.MEDIA_ROOT = tmpdir.strpath
+def media_storage(settings, _media_folders):
+    """A media folder of its own for each test. Django makes it when a file is first saved: making one for all
+    24,000 tests cost the suite about 50 seconds."""
+    settings.MEDIA_ROOT = next(_media_folders)
 
 
 _COLLECTED_ON = datetime.date.today()
@@ -131,6 +163,10 @@ def _labs_national_off(request, monkeypatch):
 def fake_canopy(monkeypatch):
     """canopy's site agents API, faked: by default it agrees with labs' ticks
     (``connect_labs/testing/fake_canopy.py``); ``fake_canopy.set(...)`` to say otherwise."""
+    return _install_fake_canopy(monkeypatch)
+
+
+def _install_fake_canopy(monkeypatch):
     from connect_labs.labs import canopy_settings
     from connect_labs.testing.fake_canopy import FakeCanopy
 

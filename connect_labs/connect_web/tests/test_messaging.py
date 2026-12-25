@@ -12,6 +12,7 @@ import json
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.db import connection
 from django.test import Client
@@ -29,7 +30,7 @@ from . import fakes
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def session(staff, pool_worker):
     return service.check_out(staff, pool_worker)
 
@@ -548,7 +549,7 @@ def test_labs_own_key_endpoint_serves_its_key_to_labs_acting_with_the_workers_to
 # -- the pages and the JSON API ------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def browser(client, staff):
     client.force_login(staff)
     return client

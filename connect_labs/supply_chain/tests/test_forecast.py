@@ -30,6 +30,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.supply_chain.models import Movement, SupplyPoint
 from connect_labs.supply_chain.stock.services import belief, forecast
@@ -89,7 +90,7 @@ def _move(item, kind, quantity, on, frm=None, to=None):
     )
 
 
-@pytest.fixture
+@built_once
 def world(da, rutf, store):  # noqa: F811
     rule = _rule(rutf, store, RUTF_LINES, cases=validate_cases(CASES))
     _move(rutf, "receipt", 500, date(2026, 8, 10), to=store)

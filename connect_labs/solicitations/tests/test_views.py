@@ -8,6 +8,7 @@ member of the owning organisation) and staff.
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,7 +30,7 @@ def login(client, user):
     return client
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owner-org", name="Owner Org", aliases=["owner-old"])
     owner = make_user("owner")

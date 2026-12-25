@@ -15,6 +15,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,7 @@ def boundaries(monkeypatch):
     )
 
 
-@pytest.fixture
+@built_once
 def org(db):
     from connect_labs.labs.models import LabsOrg
 
@@ -62,7 +63,7 @@ def stranger(django_user_model):
     return django_user_model.objects.create_user(username="stranger", email="stranger@example.org")
 
 
-@pytest.fixture
+@built_once
 def call(org):
     from connect_labs.solicitations.local_models import Solicitation
 

@@ -22,6 +22,7 @@ from unittest.mock import patch
 
 import pytest
 from canopy_sdk.sign_offs import NO_APPROVER, Approval, SignOffError
+from canopy_sdk.testing.built_once import built_once
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.urls import reverse
@@ -88,14 +89,14 @@ def _classic_key():
     ).decode()
 
 
-@pytest.fixture
+@built_once
 def agent(db):
     user = User.objects.create(username="agent-ace", email="agent@example.org")
     _, raw = mint_token(user, name="agent")
     return user, raw
 
 
-@pytest.fixture
+@built_once
 def person(db, client):
     user = User.objects.create(username="jane", email="jane@example.org")
     client.force_login(user)

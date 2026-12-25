@@ -4,6 +4,7 @@ All data invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.marketplace import programs, queries
@@ -49,7 +50,7 @@ def user(db, django_user_model):
     return django_user_model.objects.create_user(username="staff", password="x", email="staff@dimagi.com")
 
 
-@pytest.fixture
+@built_once
 def one_org(db):
     org = make_partner("Lakeside Health Trust", "LHT", countries=["Kenya"], delivers=["kmc", "other"])
     round_ = Solicitation.objects.create(

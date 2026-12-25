@@ -9,14 +9,14 @@ rate. The seed helper is the SAME one the management command uses, so the
 numbers asserted here are exactly what a human sees when clicking through.
 """
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from connect_labs.audit.photo_verification_demo import demo_org_data, seed_demo
 
 
-@pytest.fixture
+@built_once
 def authed_client(client, db):
     user = get_user_model().objects.create_user(username="tester", password="pw")
     client.force_login(user)

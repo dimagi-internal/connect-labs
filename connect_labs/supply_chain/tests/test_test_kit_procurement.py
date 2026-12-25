@@ -25,6 +25,7 @@ things pinned below:
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10615
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -51,7 +52,7 @@ COMPONENTS = [
 ]
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "dpd1-reagent", "name": "DPD No. 1 tablet", "base_unit": "tablet"})
     op(da, "commodity_upsert", data={"slug": "colour-comparator", "name": "Comparator", "base_unit": "unit"})

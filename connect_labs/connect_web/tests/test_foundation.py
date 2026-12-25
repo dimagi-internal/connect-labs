@@ -13,6 +13,7 @@ import time
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.db import connection
@@ -40,7 +41,7 @@ SESSION_ID = fake_formplayer.fixture("form")["session_id"]
 OTHER_SESSION_ID = "9d1e7c3a-2b4f-4a6e-8c0d-1f2e3a4b5c6d"
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

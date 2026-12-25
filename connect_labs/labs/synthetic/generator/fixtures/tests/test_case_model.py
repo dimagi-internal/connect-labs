@@ -53,7 +53,7 @@ def _summary(pool):
     }
 
 
-@pytest.fixture(params=[7, 21])
+@pytest.fixture(params=[7, 21], scope="module")
 def pools(request):
     real = kmc_like_pool(request.param)
     synthetic, report = synthesize_case_pool(copy.deepcopy(real), seed=request.param + 100, frozen_paths=FROZEN)

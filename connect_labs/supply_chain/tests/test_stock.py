@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
@@ -32,7 +33,7 @@ TODAY = date(2026, 9, 12)
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(
         scope_key=scope_key(program_id=PROGRAM),
@@ -45,7 +46,7 @@ def rutf():
     )
 
 
-@pytest.fixture
+@built_once
 def specified_item(rutf):
     """A trade item that states its pack configuration."""
     return Item.objects.create(
@@ -89,12 +90,12 @@ def _point(slug, kind="central_store", **kwargs):
     )
 
 
-@pytest.fixture
+@built_once
 def store():
     return _point("central-store")
 
 
-@pytest.fixture
+@built_once
 def worker():
     return _point(
         "flw-amina",

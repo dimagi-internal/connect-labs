@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -16,7 +17,7 @@ from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
 JSX = "function WorkflowUI(props) { return null; }"
 
 
-@pytest.fixture
+@built_once
 def raw(db):
     user = User.objects.create(username="rchist")
     _, token = mint_token(user, name="t")

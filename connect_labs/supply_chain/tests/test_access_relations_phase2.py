@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.supply_chain import access_relations as ar
@@ -28,7 +29,7 @@ def pks(queryset):
     return set(queryset.values_list("pk", flat=True))
 
 
-@pytest.fixture
+@built_once
 def w():
     """The world, plus: N is the partner the order C-to-Z is FOR (Z buys, the store is Z's, but N is named),
     and a field worker's point below X's clinic store, one below Z's depot, and one managed by W below X's store."""

@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from cryptography.fernet import Fernet
 from django.utils import timezone
 
 from connect_labs.hqdata.identity import hq_host
@@ -57,11 +58,13 @@ def add_key(project, *, by=None):
 # -- a second, real PostgreSQL database standing in for a customer's -------------------------
 
 
+#: One for the run: rows a `@built_once` world encrypted must open in every test.
+ENCRYPTION_KEY = Fernet.generate_key().decode()
+
+
 @pytest.fixture
 def encryption_key(settings):
-    from cryptography.fernet import Fernet
-
-    settings.LABS_FIELD_ENCRYPTION_KEYS = [Fernet.generate_key().decode()]
+    settings.LABS_FIELD_ENCRYPTION_KEYS = [ENCRYPTION_KEY]
     settings.LABS_FIELD_ENCRYPTION_REQUIRED = True
 
 

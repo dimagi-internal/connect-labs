@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.context import _merge_labs_only_opps, get_org_data
 from connect_labs.labs.synthetic import registry
@@ -20,7 +21,7 @@ def clear_cache():
     registry.invalidate_cache()
 
 
-@pytest.fixture
+@built_once
 def dimagi_user(db):
     return User.objects.create_user(
         username="alice",
@@ -29,7 +30,7 @@ def dimagi_user(db):
     )
 
 
-@pytest.fixture
+@built_once
 def external_user(db):
     return User.objects.create_user(
         username="bob",

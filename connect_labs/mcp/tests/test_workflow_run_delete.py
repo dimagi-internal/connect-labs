@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.django_db
 WDA = "connect_labs.mcp.tools.workflows.WorkflowDataAccess"
 
 
-@pytest.fixture
+@built_once
 def raw():
     user = User.objects.create(username="run-deleter")
     _, token = mint_token(user, name="t")

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from connect_labs.solicitations.data_access import SolicitationsDataAccess
@@ -44,7 +45,7 @@ def request_for(user, org_data):
     return SimpleNamespace(user=user, session={"labs_oauth": {"organization_data": org_data}}, labs_context={})
 
 
-@pytest.fixture
+@built_once
 def river():
     return make_org("river-health", name="River Health", connect_organization_id=501)
 

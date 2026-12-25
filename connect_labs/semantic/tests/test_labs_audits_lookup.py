@@ -28,6 +28,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT, AnalysisPipelineConfig, DataSourceConfig
 from connect_labs.labs.analysis.config import FieldComputation as F
@@ -153,7 +154,7 @@ def _img(blob, username):
     return {"blob_id": blob, "username": username, "visit_date": "2026-09-01T09:00:00"}
 
 
-@pytest.fixture
+@built_once
 def cache(db):
     from connect_labs.audit.audited_visit_rows import build_audited_visit_rows
     from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager

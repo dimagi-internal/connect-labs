@@ -47,8 +47,7 @@ def people():
 
 
 @pytest.fixture(autouse=True)
-def connect(monkeypatch, settings, tmp_path):
-    settings.MEDIA_ROOT = str(tmp_path)
+def connect(monkeypatch, settings):
 
     def holdings(caller):
         return scopes.Holdings(org_slugs=frozenset(), opportunity_ids=frozenset({OPP}), program_ids=frozenset())

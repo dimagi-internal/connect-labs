@@ -8,13 +8,13 @@ number in place — and the chrome printed it next to the new data.
 
 from unittest.mock import patch
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.synthetic.models import SyntheticOpportunity
 from connect_labs.labs.synthetic.visit_count import refresh_visit_count, resync_visit_count
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return SyntheticOpportunity.objects.create(
         opportunity_id=10101,

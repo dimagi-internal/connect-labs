@@ -12,6 +12,7 @@ THIS REPOSITORY IS PUBLIC. Every name here is invented.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 
@@ -24,7 +25,7 @@ MINE_OPP, MINE_PROG = 10_601, 10_600
 THEIRS_OPP, THEIRS_PROG = 10_501, 10_500
 
 
-@pytest.fixture
+@built_once
 def tenants():
     user = get_user_model().objects.create(username="kofi", email="kofi@partner-one.example")
     SyntheticOpportunity.objects.create(

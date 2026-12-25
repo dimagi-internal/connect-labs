@@ -1,6 +1,7 @@
 """Importing rounds and their submissions. All data invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
@@ -51,7 +52,7 @@ RESPONSES = [
 ]
 
 
-@pytest.fixture
+@built_once
 def round_(db):
     rounds, _ = parse_rounds(ROUND_ROWS)
     upsert_rounds(rounds)

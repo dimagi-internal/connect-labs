@@ -11,6 +11,7 @@ Every supplier, person and price here is invented.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -27,12 +28,12 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def round_(da):
     op(
         da,

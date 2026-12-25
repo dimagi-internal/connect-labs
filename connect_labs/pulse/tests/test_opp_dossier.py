@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,7 +23,7 @@ def user(django_user_model):
     return django_user_model.objects.create_user(username="staff", password="pw")
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(
         opportunity_id=822,
@@ -35,7 +36,7 @@ def opp(db):
     )
 
 
-@pytest.fixture
+@built_once
 def populated(opp):
     now = timezone.now()
     for i in range(6):

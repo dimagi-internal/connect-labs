@@ -12,6 +12,7 @@ says it, and the item page, the kit comparison and the spec check read it.
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10616
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -33,7 +34,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def catalogue(da):
     op(da, "commodity_upsert", data={"slug": "dpd1", "name": "DPD No. 1 tablet", "base_unit": "tablet"})
     op(da, "commodity_upsert", data={"slug": "comparator", "name": "Colour comparator", "base_unit": "unit"})

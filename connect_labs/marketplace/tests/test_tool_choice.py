@@ -3,6 +3,7 @@
 import copy
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -69,7 +70,7 @@ def _line(day, slug, how, tools, why):
 PREFERRED = "We have one preferred system, but use others when a donor requires it"
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),

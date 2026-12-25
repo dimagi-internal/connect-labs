@@ -14,6 +14,7 @@ import base64
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -52,22 +53,22 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton")
 
 
-@pytest.fixture
+@built_once
 def supplier():
     return Supplier.objects.enrol(scope_key=SCOPE, name="Northwind Foods", type="manufacturer")
 
 
-@pytest.fixture
+@built_once
 def buyer():
     return LabsOrg.objects.create(slug="a-partner", name="A Partner Organisation")
 
 
-@pytest.fixture
+@built_once
 def contract(rutf, supplier, buyer):
     return Contract.objects.create(
         program_id=PROGRAM,
@@ -81,7 +82,7 @@ def contract(rutf, supplier, buyer):
     )
 
 
-@pytest.fixture
+@built_once
 def invoice(contract):
     return Invoice.objects.create(
         contract=contract, reference="INV-1", currency="USD", amount=Decimal("26210.00"), source="we_recorded"

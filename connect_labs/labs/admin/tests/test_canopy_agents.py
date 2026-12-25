@@ -8,6 +8,7 @@ Every name here is invented (this repository is public).
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.urls import reverse
@@ -43,7 +44,7 @@ def env(settings, fake_canopy, monkeypatch):
     return fake_canopy
 
 
-@pytest.fixture
+@built_once
 def staff():
     return get_user_model().objects.create_user(username="s", email="s@dimagi.com", password="pw", is_staff=True)
 

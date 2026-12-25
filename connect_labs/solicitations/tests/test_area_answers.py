@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
 
@@ -62,7 +63,7 @@ NEED = {
 }
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org, a, b = make_org("funder"), make_org("aa", name="Org A"), make_org("bb", name="Org B")
     manager, outsider = make_user("manager"), make_user("outsider")

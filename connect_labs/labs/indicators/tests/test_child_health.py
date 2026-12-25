@@ -8,6 +8,7 @@ the places already doing well.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.indicators import measures
@@ -20,7 +21,7 @@ from connect_labs.labs.indicators.tests.test_resolve import make_boundary, set_v
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def ors_country():
     make_boundary("NGA", 0, "Nigeria", "NGA-0")
     bad = make_boundary("NGA", 1, "Kaduna", "NGA-1", x=2)

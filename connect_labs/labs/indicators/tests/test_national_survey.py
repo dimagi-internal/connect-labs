@@ -9,6 +9,7 @@ publishes its own country figure (``breakdown=national``); it is stored apart, a
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.indicators import availability, methods, policy
 from connect_labs.labs.indicators.models import Source
@@ -65,7 +66,7 @@ class TestRegistration:
             assert Source.DHS_NATIONAL not in m.source_order, m.code
 
 
-@pytest.fixture
+@built_once
 def kenya():
     """Two regions, only one of which DHS reported, and the survey's own country figure."""
     country = make_boundary("KEN", 0, "Kenya", "KEN-0", x=0)

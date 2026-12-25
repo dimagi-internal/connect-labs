@@ -24,6 +24,7 @@ Three rules, and the second is the one that keeps this honest:
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.supply_chain.records import freight_and_duties_for_incoterm
 
@@ -100,7 +101,7 @@ from connect_labs.supply_chain.values import Unconfirmed  # noqa: E402
 PROGRAM = 10954
 
 
-@pytest.fixture
+@built_once
 def world():
     access = SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
     call_operation(

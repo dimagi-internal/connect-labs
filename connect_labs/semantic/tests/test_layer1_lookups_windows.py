@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT, AnalysisPipelineConfig, DataSourceConfig
 from connect_labs.labs.analysis.config import FieldComputation as F
@@ -140,7 +141,7 @@ def _visit(opp, visit_id, username, date, mother, lat=None, lon=None):
     _row(opp, USER_VISITS_RAW_SLOT, visit_id, username, date, form)
 
 
-@pytest.fixture
+@built_once
 def mbw_cache(db):
     # Mother m1: three visits, the middle one with no GPS reading, the last by a
     # DIFFERENT worker. Mother m2: one visit. Roughly 1.1 km between m1's two fixes.

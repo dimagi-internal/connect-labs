@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.audit_trail.models import AuditEvent
@@ -27,7 +28,7 @@ FORM_SQL = (
 )
 
 
-@pytest.fixture
+@built_once
 def cache():
     RawVisitCache.objects.bulk_create(
         RawVisitCache(

@@ -15,6 +15,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from fastmcp.server.auth import AccessToken
@@ -36,12 +37,12 @@ COLUMNS = ["worker", "visits"]
 ROWS = [[f"w{i:03d}", i % 9] for i in range(45)]
 
 
-@pytest.fixture
+@built_once
 def owner():
     return get_user_model().objects.create_user(username="kept-owner", password="x")
 
 
-@pytest.fixture
+@built_once
 def colleague():
     return get_user_model().objects.create_user(username="kept-colleague", password="x")
 

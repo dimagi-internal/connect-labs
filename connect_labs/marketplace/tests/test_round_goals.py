@@ -1,6 +1,7 @@
 """A round's goals: set on the round, graded red/amber/green on its page. All data invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -66,7 +67,7 @@ def _applicant(call, slug, country, row, answers, score=None, kind=REVIEW_AI):
     return response
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),
@@ -481,7 +482,7 @@ LABELS = {
 }
 
 
-@pytest.fixture
+@built_once
 def answered(call):
     """Every applicant answered the area question, one in French."""
     for r in call.responses.select_related("llo_entity"):

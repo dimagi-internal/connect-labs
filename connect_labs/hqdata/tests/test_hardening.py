@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone as dj_timezone
 
 from connect_labs.audit_trail.models import Action, AuditEvent, Outcome
@@ -18,12 +19,12 @@ pytestmark = pytest.mark.django_db
 HOST = "www.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def alice():
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(alice):
     return create_project(alice, "demo", hq_host=HOST, can_read_domain=lambda: True)
 
@@ -40,7 +41,7 @@ def add_form(project, form_id):
     )
 
 
-@pytest.fixture
+@built_once
 def pipeline(project, alice):
     return make_pipeline(
         project,

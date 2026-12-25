@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import IntegrityError, transaction
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -27,7 +28,7 @@ OPP = 10511
 TODAY = date(2026, 9, 28)
 
 
-@pytest.fixture
+@built_once
 def item():
     rutf = Commodity.objects.create(
         scope_key=f"prog:{PROGRAM}",
@@ -48,14 +49,14 @@ def item():
     )
 
 
-@pytest.fixture
+@built_once
 def store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="partner-store", name="Partner store", kind="regional_store", source="we_recorded"
     )
 
 
-@pytest.fixture
+@built_once
 def worker(store):
     return SupplyPoint.objects.create(
         program_id=PROGRAM,

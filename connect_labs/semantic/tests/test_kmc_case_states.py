@@ -4,13 +4,13 @@ synthetic demo cases of opportunities 10042 and 10016 (2026-10-09)."""
 from pathlib import Path
 
 import pytest
-import yaml
 from django.db import connection
 
 from connect_labs.semantic import case_states as cs
 from connect_labs.semantic.layer1 import visit_columns_sql
 from connect_labs.semantic.model import resolve_model
 from connect_labs.semantic.runtime import evaluate_with_cases
+from connect_labs.utils import fast_yaml
 
 REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 REG, FOLLOW = "Child Registration Form", "Record Visit Details"
@@ -183,8 +183,8 @@ VISITS = [
 
 @pytest.fixture
 def evaluated(db):
-    props = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    inds = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    inds = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     names = [c for c, _ in COLUMNS]
     with connection.cursor() as cur:
         cur.execute(f"CREATE TEMP TABLE kmc_cs_visits ({', '.join(f'{c} {t}' for c, t in COLUMNS)})")

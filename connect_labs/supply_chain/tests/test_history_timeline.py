@@ -12,6 +12,7 @@ docs/superpowers/specs/2026-09-26-supply-sophie-history-design.md §3.4, §4.3.
 import datetime
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -43,7 +44,7 @@ AUG_3, AUG_20, AUG_28 = _at(8, 3), _at(8, 20), _at(8, 28)
 EMAIL = "Hi Sophie, the RUTF consignment will now arrive on 5 September. Regards, Northwind dispatch"
 
 
-@pytest.fixture
+@built_once
 def registered_synthetic():
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
 
@@ -57,7 +58,7 @@ def registered_synthetic():
     )
 
 
-@pytest.fixture
+@built_once
 def da(registered_synthetic):
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
 
@@ -82,7 +83,7 @@ def op(da, name, when, *, channel="command", actor=None, source=None, **payload)
         return call_operation(name, da, payload, channel=channel)
 
 
-@pytest.fixture
+@built_once
 def base(da):
     op(
         da,

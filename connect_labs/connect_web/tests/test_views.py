@@ -1,6 +1,7 @@
 """Access control, the pages at 200 (service mocked), and POST actions redirecting with messages."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
@@ -48,7 +49,7 @@ def mocked(monkeypatch):
     return calls
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

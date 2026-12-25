@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.urls import reverse
@@ -23,7 +24,7 @@ def _connect(settings):
     cache.clear()
 
 
-@pytest.fixture
+@built_once
 def person(client):
     user = get_user_model().objects.create_user(username="pm", password="p")
     client.force_login(user)

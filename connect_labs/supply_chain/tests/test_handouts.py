@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every name and figure here is invented.
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain import handouts
@@ -97,7 +98,7 @@ account = walk.account
 client_in_programme = walk.client_in_programme
 
 
-@pytest.fixture
+@built_once
 def bag(db, da):
     """One worker handed two products by one store on one day."""
     partner = op(da, "org_upsert", data={"slug": "north", "name": "North Star"})

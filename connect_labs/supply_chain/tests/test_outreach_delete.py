@@ -14,6 +14,7 @@ was no way to take the phantom invitations back out.
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10509
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -33,7 +34,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def rutf(da):
     return op(
         da,
@@ -48,7 +49,7 @@ def rutf(da):
     )
 
 
-@pytest.fixture
+@built_once
 def invited(da, rutf):
     supplier = op(da, "supplier_create", data={"name": "Northwind"})
     tender = op(

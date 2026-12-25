@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.core.signing import TimestampSigner
 
@@ -48,7 +49,7 @@ PAYLOAD = {
 }
 
 
-@pytest.fixture
+@built_once
 def user():
     return get_user_model().objects.create_user(username="manager", password="p")
 

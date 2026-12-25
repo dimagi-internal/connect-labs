@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.integrations.connect.api_client import LabsAPIError, LabsRecordAPIClient
 from connect_labs.labs.synthetic import local_records_backend as backend
 from connect_labs.labs.synthetic.models import LabsLocalRecord, SyntheticOpportunity
 
 
-@pytest.fixture
+@built_once
 def labs_only_opp(db):
     return SyntheticOpportunity.objects.create(
         opportunity_id=10_000,

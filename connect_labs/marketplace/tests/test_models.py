@@ -6,13 +6,14 @@ a repointed foreign key rather than a redesign.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import IntegrityError
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 
 
-@pytest.fixture
+@built_once
 def org(db):
     return LabsOrg.objects.create(slug="harbourside-health", name="Harbourside Health Initiative")
 

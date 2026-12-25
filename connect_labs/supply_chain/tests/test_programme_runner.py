@@ -10,6 +10,7 @@ THIS REPOSITORY IS PUBLIC. Every organisation and person here is invented.
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 
@@ -46,21 +47,21 @@ def op(access, name, **payload):
     return call_operation(name, access, payload)
 
 
-@pytest.fixture
+@built_once
 def kilele():
     org = _labs_only_org("kilele", "Kilele Community Health")
     declare(KILELE_PROGRAM, org)
     return org
 
 
-@pytest.fixture
+@built_once
 def kilele_admin(kilele):
     user = _user("dev-kilele-admin", "admin@kilele.example")
     OrgMembership.objects.create(org=kilele, user=user, role="admin")
     return user
 
 
-@pytest.fixture
+@built_once
 def outsider():
     """A member of another organisation who can see Kilele's programme (labs-only visibility)."""
     other = _labs_only_org("baobab", "Baobab Trust")

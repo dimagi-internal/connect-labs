@@ -11,6 +11,7 @@ back.
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -29,12 +30,12 @@ def access(program_id=SYNTHETIC_PROGRAM, organization_id=None):
     )
 
 
-@pytest.fixture
+@built_once
 def da():
     return access()
 
 
-@pytest.fixture
+@built_once
 def rutf_row(da):
     return da.upsert_commodity(
         {
@@ -48,7 +49,7 @@ def rutf_row(da):
     )
 
 
-@pytest.fixture
+@built_once
 def open_tender(da, rutf_row):
     created = da.create_tender(
         {
@@ -313,7 +314,7 @@ class TestContracts:
         assert contract.duty_relief_evidenced is False
 
 
-@pytest.fixture
+@built_once
 def registered_synthetic():
     """Register the test programme as a labs-only scope.
 

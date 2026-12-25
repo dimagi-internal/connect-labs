@@ -10,6 +10,7 @@ order. If a later change to a relation path moves either, this is what says so.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db.models import Q
 
 from connect_labs.supply_chain.market.service import _own_quotes
@@ -38,7 +39,7 @@ def legacy_own_quotes(orgs):
     )
 
 
-@pytest.fixture
+@built_once
 def w():
     world = worlds.build()
     # A quote a programme team typed in from an email is the programme's record, not the supplier's bid.

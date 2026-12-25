@@ -19,6 +19,7 @@ approver records its own answer. What must hold (the page authenticates nobody):
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -38,7 +39,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -86,12 +87,12 @@ def _world(da, suffix=""):
     }
 
 
-@pytest.fixture
+@built_once
 def world(da):
     return _world(da)
 
 
-@pytest.fixture
+@built_once
 def issued(da, world):
     return op(
         da,

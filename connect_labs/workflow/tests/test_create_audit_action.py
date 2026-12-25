@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.audit import setups
 from connect_labs.workflow import actions
@@ -16,7 +17,7 @@ pytestmark = pytest.mark.django_db
 AUDIT = {"key": "image_audit", "type": "create_audit", "label": "AI image audit"}
 
 
-@pytest.fixture
+@built_once
 def setup():
     return setups.save(
         {

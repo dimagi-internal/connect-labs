@@ -6,6 +6,7 @@ Every supplier, person and address here is invented.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory
@@ -28,7 +29,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -69,7 +70,7 @@ def mail(settings, monkeypatch):
     return queued
 
 
-@pytest.fixture
+@built_once
 def tender(da):
     op(
         da,

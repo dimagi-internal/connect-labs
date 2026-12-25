@@ -6,6 +6,7 @@ All data invented; boundaries are unit squares, not real geometry.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.gis.geos import MultiPolygon, Polygon
 
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
@@ -28,7 +29,7 @@ def _boundary(iso3, level, name, x, y=0, source=AdminBoundary.Source.GEOBOUNDARI
     )
 
 
-@pytest.fixture
+@built_once
 def boundaries(db):
     _boundary("NGA", 0, "Nigeria", 0, 0)
     _boundary("NGA", 1, "Borno", 10)

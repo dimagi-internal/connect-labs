@@ -6,6 +6,7 @@ from unittest import mock
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import SESSION_KEY
 from django.utils import timezone
 
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.django_db
 POST = "connect_labs.labs.integrations.commcare.cchq_tokens.httpx.post"
 
 
-@pytest.fixture
+@built_once
 def person(client):
     """Someone with a Connect login who connected CommCare."""
     user = UserFactory()

@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic.compiler import (
     CUBE_MEASURE_TYPES,
@@ -19,18 +18,19 @@ from connect_labs.semantic.compiler import (
     compile_measures,
     validate,
 )
+from connect_labs.utils import fast_yaml
 
 REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 
 
 @pytest.fixture(scope="module")
 def props_doc():
-    return yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    return fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
 
 
 @pytest.fixture(scope="module")
 def registry():
-    return yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    return fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
 
 
 # ── The registry is well-formed ──────────────────────────────────────────────
@@ -211,7 +211,7 @@ def _filter_terms(measure):
 
 
 def _props():
-    return {p["name"]: p for p in yaml.safe_load((REGISTRY / "properties.yml").read_text())["properties"]}
+    return {p["name"]: p for p in fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())["properties"]}
 
 
 def test_the_growth_funnel_is_chained_each_base_the_previous_numerator(registry):
@@ -343,9 +343,8 @@ def test_the_banded_growth_table_is_neals_not_a_flat_guess(registry):
     workbook carried as PROVISIONAL is gone, because a flat band is wrong at both
     ends: it calls a healthy 2,500g baby fast (real ceiling 18) and a struggling
     sub-1,000g baby plausible (real floor 9)."""
-    import yaml as _yaml
 
-    props = _yaml.safe_load((REGISTRY / "properties.yml").read_text())["properties"]
+    props = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())["properties"]
     by_name = {p["name"]: p for p in props}
     lo, hi = by_name["growth_plausible_lo"]["sql"], by_name["growth_plausible_hi"]["sql"]
     for band, l, h in [
@@ -359,7 +358,7 @@ def test_the_banded_growth_table_is_neals_not_a_flat_guess(registry):
         assert f"'{band}' THEN {h}" in hi, f"{band} ceiling"
     assert "PLAUSIBLE_LO" not in by_name["growth_class"]["sql"]
     assert "growth_plausible_lo" in by_name["growth_class"]["sql"]
-    constants = _yaml.safe_load((REGISTRY / "properties.yml").read_text())["constants"]
+    constants = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())["constants"]
     assert "PLAUSIBLE_LO" not in constants and "PLAUSIBLE_HI" not in constants, "the flat band is back"
 
 
@@ -375,12 +374,11 @@ def test_no_compiled_sql_contains_a_bare_percent_operator():
 
     Use MOD(x, y). It is standard SQL and carries no placeholder ambiguity.
     """
-    import yaml as _yaml
 
     from connect_labs.semantic.compiler import compile_rollup_sql
 
-    props = _yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = _yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     sql = compile_rollup_sql(props, registry, "SELECT * FROM v", scopes=["programme"])
 
     offenders = [ln.strip() for ln in sql.split("\n") if "%" in ln]
@@ -601,9 +599,8 @@ def test_an_impossible_step_is_rated_per_kg_of_the_pair_mean():
     """Per kg of the PREVIOUS reading overstated every gain and ran 2-6 points high
     on every LLO; per kg of the pair mean matched Neal's v3 %impossible to one
     decimal on all seven rows of his section 5 (verified on real data 2026-09-11)."""
-    import yaml as _yaml
 
-    derived = _yaml.safe_load((REGISTRY / "properties.yml").read_text())["weight_series"]["derived"]
+    derived = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())["weight_series"]["derived"]
     [rule] = [d for d in derived if d["name"] == "any_impossible_step"]
     sql = " ".join(rule["sql"].split())
     assert "(((w + prev_w) / 2.0) / 1000.0)" in sql

@@ -23,6 +23,7 @@ import re
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -112,7 +113,7 @@ def _harvest(rows) -> tuple[set[str], set[str]]:
     return names, phones
 
 
-@pytest.fixture
+@built_once
 def ingested(db):
     opp = PulseOpportunity.objects.create(
         opportunity_id=765, name="Mother Baby Wellness (Nigeria)", usd_per_service="0.70"

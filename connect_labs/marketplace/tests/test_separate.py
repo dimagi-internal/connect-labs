@@ -1,6 +1,7 @@
 """One name that turned out to be two organisations: seeing it, separating it, and keeping it. All invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
@@ -33,7 +34,7 @@ SHEET = [
 ]
 
 
-@pytest.fixture
+@built_once
 def org():
     org = LabsOrg.objects.create(slug="larkspur-aid", name="Larkspur Aid")
     OrgProfile.objects.create(org=org)
@@ -42,7 +43,7 @@ def org():
     return org
 
 
-@pytest.fixture
+@built_once
 def call(org):
     call = Solicitation.objects.create(
         owner_org=dimagi_org(), slug="lantern-2026", title="Lantern", status="closed", response_spreadsheet_id="x"

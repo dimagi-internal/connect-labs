@@ -1,6 +1,7 @@
 """FSNAU's Somalia burden table: the vendored figures are the published ones, and they land on the right places."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.effectiveness.tests.helpers import boundary
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
@@ -41,7 +42,7 @@ def _hdx(level, name, code, x):
     return b
 
 
-@pytest.fixture
+@built_once
 def somalia(db):
     codes = {r["region"]: ".".join(r["place_code"].split(".")[:2]) for r in fsnau.read()}
     district = next(r for r in fsnau.read() if r["region"] == "Bay" and r["place_code"].count(".") == 2)

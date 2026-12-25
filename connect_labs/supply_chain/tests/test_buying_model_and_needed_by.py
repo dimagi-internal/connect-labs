@@ -11,6 +11,7 @@ THIS REPOSITORY IS PUBLIC. Every organisation, product and figure here is invent
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -24,7 +25,7 @@ PROGRAM = 10771
 TODAY = date.today()
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -33,7 +34,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet", "pack_unit": "carton"})
     supplier = op(da, "supplier_create", data={"name": "Quill Foods"})

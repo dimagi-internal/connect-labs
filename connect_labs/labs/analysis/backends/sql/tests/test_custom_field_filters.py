@@ -9,6 +9,7 @@ config: from the UNFILTERED config, then read back through the filtered one.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.analysis.backends.sql.backend import SQLBackend
@@ -40,7 +41,7 @@ def _config(opp_id, filters=None):
     return access._schema_to_config(schema, definition_id=opp_id)
 
 
-@pytest.fixture
+@built_once
 def built(db):
     """Raw visits seeded and the computed cache built unfiltered, as the pipeline does."""
     opp = 41001

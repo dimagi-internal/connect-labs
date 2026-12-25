@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
@@ -43,7 +44,7 @@ def ocs_settings(settings):
     settings.OCS_OAUTH_CLIENT_SECRET = "sec"
 
 
-@pytest.fixture
+@built_once
 def staff(db):
     user = get_user_model().objects.create_user(username="analyst", email="analyst@dimagi.com", password="p")
     UserOCSToken.objects.create(

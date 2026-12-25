@@ -10,6 +10,7 @@ import re
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -30,7 +31,7 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10731
 
 
-@pytest.fixture
+@built_once
 def world():
     return _world(SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM))
 
@@ -52,7 +53,7 @@ def _issue(world, **extra):
     )
 
 
-@pytest.fixture
+@built_once
 def issued(world):
     return _issue(world)
 

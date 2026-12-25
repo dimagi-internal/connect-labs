@@ -6,6 +6,7 @@ Every name and message here is invented.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access import scopes
 from connect_labs.messaging import playbooks, service
@@ -64,7 +65,7 @@ def _say(thread, text, *, direction=Direction.INBOUND, visibility=Visibility.NOR
     )
 
 
-@pytest.fixture
+@built_once
 def member(worker):
     worker.phone = PHONE
     worker.languages = ["ha"]

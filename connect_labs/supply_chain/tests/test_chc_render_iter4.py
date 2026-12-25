@@ -17,6 +17,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -34,17 +35,17 @@ pytestmark = pytest.mark.django_db
 PROGRAM = 10511
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     return _world(da)
 
 
-@pytest.fixture
+@built_once
 def link(da, world):
     issued = op(
         da,

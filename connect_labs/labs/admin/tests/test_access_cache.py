@@ -4,6 +4,7 @@ may access -- the cached tree MCP and agents read, and a signed-in session's cop
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.cache import cache
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
@@ -30,7 +31,7 @@ def admin(db):
     return User.objects.create_user(username="staff", email="staff@dimagi.com", password="pw")
 
 
-@pytest.fixture
+@built_once
 def person(db):
     return User.objects.create_user(username="ace", email="ace@dimagi-ai.com", password="pw")
 

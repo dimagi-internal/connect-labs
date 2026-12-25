@@ -7,6 +7,7 @@ import json
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.utils import timezone
 
@@ -38,7 +39,7 @@ def _visit(opp, n, place, *, visit_count=10, pipeline_id=USER_VISITS_RAW_SLOT, s
     )
 
 
-@pytest.fixture
+@built_once
 def cache():
     rows = [_visit(901, i, "hospital" if i % 3 else "home") for i in range(9)]
     rows += [_visit(902, i, "home") for i in range(4)]

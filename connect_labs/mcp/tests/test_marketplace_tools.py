@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.marketplace.models import OrgContact
 from connect_labs.marketplace.testing import make_partner
@@ -27,7 +28,7 @@ def user(django_user_model):
     return django_user_model.objects.create(username="agent", email="agent@dimagi.com")
 
 
-@pytest.fixture
+@built_once
 def directory():
     acme = make_partner(
         "Acme Health Partners",

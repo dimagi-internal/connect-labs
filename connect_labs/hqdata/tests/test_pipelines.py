@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.hqdata.access import ProjectAccessDenied, create_project
 from connect_labs.hqdata.models import HQCase, HQForm
@@ -37,17 +38,17 @@ def store_form(project, form_id, username, weight, *, xmlns="http://x/1", app_id
     )
 
 
-@pytest.fixture
+@built_once
 def alice(db):
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(alice):
     return create_project(alice, "demo", hq_host=HOST, can_read_domain=lambda: True)
 
 
-@pytest.fixture
+@built_once
 def per_worker(project, alice):
     store_form(project, "f1", "ann", "3.5")
     store_form(project, "f2", "ann", "4.5")

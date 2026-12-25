@@ -32,10 +32,10 @@ import math
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic.compiler import compile_indicator_sql
 from connect_labs.semantic.tests.pg import connect_or_skip
+from connect_labs.utils import fast_yaml
 
 psycopg2 = pytest.importorskip("psycopg2")
 
@@ -491,8 +491,8 @@ def _indicators(props):
 
 
 def _programme_row(conn):
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     _load(conn)
     sql = compile_indicator_sql(
         props_doc, registry, "SELECT * FROM fixture_visits", scope="programme", as_of=AS_OF_SQL
@@ -511,7 +511,7 @@ def test_the_reference_covers_every_indicator_and_every_growth_branch():
     baby's membership somewhere."""
     props = _properties()
     ind = _indicators(props)
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     assert set(ind) == {m["meta"]["indicator"] for m in registry["measures"] if m.get("meta")}
     assert all(v is not None for v in ind.values()), {k for k, v in ind.items() if v is None}
 
@@ -579,8 +579,8 @@ def test_sql_matches_the_reference_implementation(conn):
 
 def test_denominators_are_reported_alongside_values(conn):
     """No bare numbers: every indicator's denominator comes back with it."""
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     _load(conn)
     sql = compile_indicator_sql(
         props_doc,
@@ -606,8 +606,8 @@ def test_rollup_equals_per_scope_queries(conn):
     """
     from connect_labs.semantic.compiler import compile_rollup_sql
 
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     _load(conn)
     visit_sql = "SELECT * FROM fixture_visits"
     as_of = AS_OF_SQL
@@ -657,8 +657,8 @@ def test_every_declared_scope_actually_executes(conn):
     """
     from connect_labs.semantic.compiler import INTRINSIC_SCOPE_COLUMNS, SCOPES
 
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     _load(conn)
     cur = conn.cursor()
     as_of = AS_OF_SQL
@@ -711,8 +711,8 @@ def test_every_scope_executes_with_the_suppression_gates_on(conn):
     from connect_labs.semantic.compiler import SCOPES
     from connect_labs.semantic.runtime import load_deployment
 
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     llo_map, settings = load_deployment("kmc")
     _load(conn)
     cur = conn.cursor()
@@ -744,8 +744,8 @@ def test_suppression_marks_the_non_credible_llo(conn):
     not record deaths credibly -- the exact gap this project raised about the
     other implementation.
     """
-    props_doc = yaml.safe_load((REGISTRY / "properties.yml").read_text())
-    registry = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     _load(conn)
     cur = conn.cursor()
     cur.execute(

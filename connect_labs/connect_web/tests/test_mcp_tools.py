@@ -7,6 +7,7 @@ form-session scoping table, and no token, HQ username, domain or build id in any
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.connect_web import mcp_tools as tools
 from connect_labs.connect_web import service
@@ -21,7 +22,7 @@ OPP = fakes.OPP_UUID
 SESSION_ID = fake_formplayer.fixture("form")["session_id"]
 
 
-@pytest.fixture
+@built_once
 def acting(staff, pool_worker):
     service.check_out(staff, pool_worker)
     return staff

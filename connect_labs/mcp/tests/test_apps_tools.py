@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -13,7 +14,7 @@ from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def auth_user(db):
     user = User.objects.create(username="apps-test")
     _, raw = mint_token(user, name="t")

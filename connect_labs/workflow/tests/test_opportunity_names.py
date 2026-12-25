@@ -1,6 +1,7 @@
 """What a run's opportunities are called, for the agent on its page."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 from connect_labs.labs.synthetic.models import SyntheticOpportunity
@@ -10,7 +11,7 @@ from connect_labs.workflow.opportunity_names import run_opportunities
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def viewer():
     return get_user_model().objects.create_user(
         username="viewer", password="p", email="v@dimagi.com", view_synthetic_opps=True

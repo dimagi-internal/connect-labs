@@ -1,6 +1,7 @@
 """A round's follow-up forms: answers that add to applicants and never count as them. All data invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -53,7 +54,7 @@ def _applicant(call, slug, row, email, country="Niger"):
     )
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),
@@ -96,7 +97,7 @@ def _rows():
     }
 
 
-@pytest.fixture
+@built_once
 def imported(call):
     followup_responses.ingest(call, _rows())
     call.refresh_from_db()

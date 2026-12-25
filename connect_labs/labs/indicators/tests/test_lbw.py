@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.management import call_command
 
 from connect_labs.effectiveness import interventions
@@ -31,7 +32,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "unicef_lbw_nt_bw_lbw.json"
 RELEASE = "UNICEF-WHO Global Low Birthweight Estimates Databases, July 2023"
 
 
-@pytest.fixture
+@built_once
 def payload():
     return json.loads(FIXTURE.read_text())
 
@@ -139,7 +140,7 @@ class TestLoad:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def nigeria_and_kenya(payload):
     """Two countries, one region each: Nigeria on a regional rate, Kenya on its own."""
     nga = make_boundary("NGA", 0, "Nigeria", "NGA-0", x=0)

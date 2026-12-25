@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.hqdata import sync as sync_module
 from connect_labs.hqdata.access import create_project
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.django_db
 HOST = "www.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def owner(db):
     return UserFactory()
 

@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -37,7 +38,7 @@ def da(user=None, **kw):
     return _CommittingDataAccess(user=user, **kw)
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owner-org", name="Owner Org")
     owner = make_user("owner")
@@ -686,7 +687,7 @@ def test_staged_upgrade_keeps_budget_and_org_id_it_was_not_given(world):
 # --- demonstration awards ------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def demo(world):
     owner = world["owner"]
     winner_org = make_org("winner-org", name="Winner Org")

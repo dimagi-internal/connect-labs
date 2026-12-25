@@ -8,6 +8,7 @@ failures come back as plain-language JSON with the right status.
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
@@ -25,7 +26,7 @@ SESSION_ID = fake_formplayer.fixture("form")["session_id"]
 LEARN_USER = "pooluserone@nets-learn.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

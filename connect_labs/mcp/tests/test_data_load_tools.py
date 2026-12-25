@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import override_settings
 
 from connect_labs.audit_trail.models import AuditEvent
@@ -19,7 +20,7 @@ from connect_labs.users.models import User
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def admin():
     user = User.objects.create(username="loads-admin", email="loads-admin@dimagi.com")
     return user, mint_token(user, name="loads")[1]

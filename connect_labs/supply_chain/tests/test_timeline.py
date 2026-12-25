@@ -7,7 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.supply_chain.models import Commodity, Item, Movement, StockCount, SupplyPoint
 from connect_labs.supply_chain.stock.services import posting
@@ -16,7 +16,7 @@ from connect_labs.supply_chain.stock.services.timeline import timeline_svg, work
 PROGRAM = 10518
 
 
-@pytest.fixture
+@built_once
 def world(db):
     commodity = Commodity.objects.create(
         scope_key=f"prog:{PROGRAM}",

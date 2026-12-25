@@ -11,6 +11,7 @@ may manage, edit, award or respond to one. Every name and address is invented.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -52,7 +53,7 @@ def make_round(slug="chc-2025", **kw):
     return Solicitation.objects.create(**defaults)
 
 
-@pytest.fixture
+@built_once
 def world():
     dimagi = make_org("dimagi", name="Dimagi")
     applicant_org = make_org("applicant-org", name="Applicant Org")

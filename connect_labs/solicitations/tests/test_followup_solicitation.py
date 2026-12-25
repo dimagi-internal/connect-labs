@@ -14,6 +14,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -39,7 +40,7 @@ GROUP_WORDS = (
 )
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owner-org")
     owner = make_user("owner")

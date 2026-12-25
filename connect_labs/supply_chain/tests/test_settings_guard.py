@@ -11,6 +11,7 @@ import json
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
@@ -51,28 +52,28 @@ def everyone_can_see_the_programme(monkeypatch):
         yield
 
 
-@pytest.fixture
+@built_once
 def runner_org():
     org = _org("runner", "Runner Health")
     declare(PROGRAM, org)
     return org
 
 
-@pytest.fixture
+@built_once
 def runner_member(runner_org):
     user = _user("dev-runner")
     OrgMembership.objects.create(org=runner_org, user=user, role="admin")
     return user
 
 
-@pytest.fixture
+@built_once
 def partner(runner_org):
     user = _user("dev-partner")
     OrgMembership.objects.create(org=_org("partner", "Partner Trust"), user=user, role="admin")
     return user
 
 
-@pytest.fixture
+@built_once
 def support():
     return _user("dev-support", "support@dimagi.com", is_staff=True)
 
