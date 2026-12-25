@@ -1308,3 +1308,59 @@ def test_synthetic_campaign_steps_applies_and_takes_back(user, monkeypatch):
     row.save()
     with pytest.raises(MCPToolError, match="generated visits"):
         tool(user=user, opportunity_id=opp_id, steps={}, dry_run=False)
+
+
+@pytest.mark.django_db
+def test_steps_are_refused_where_two_opportunities_share_one_folder(user, monkeypatch):
+    from connect_labs.mcp.tools import synthetic as syn
+
+    monkeypatch.setattr(syn, "_require_labs_only_target", lambda user, opportunity_id: None)
+    monkeypatch.setattr(syn, "DriveClient", object)
+    monkeypatch.setattr(syn, "require_connect_token", lambda user: "tok")
+    ids = [LABS_ONLY_OPP_ID_FLOOR + 81, LABS_ONLY_OPP_ID_FLOOR + 82]
+    for opp_id in ids:
+        SyntheticOpportunity.objects.create(
+            opportunity_id=opp_id, gdrive_folder_id="f1", generated_folder_id="f1", enabled=True, labs_only=True
+        )
+    with pytest.raises(MCPToolError, match=f"shares its data with {ids[1]}"):
+        get_tool("synthetic_campaign_steps").handler(user=user, opportunity_id=ids[0], steps={}, dry_run=False)
+
+
+@pytest.mark.django_db
+def test_a_clone_with_its_own_data_leaves_the_source_folder_alone(user, monkeypatch, settings):
+    from connect_labs.labs.synthetic.provenance import is_generated
+    from connect_labs.mcp.tools import synthetic as syn
+
+    settings.LABS_SYNTHETIC_GDRIVE_PARENT_FOLDER_ID = "parent"
+    source_id = LABS_ONLY_OPP_ID_FLOOR + 83
+    source = SyntheticOpportunity.objects.create(
+        opportunity_id=source_id, gdrive_folder_id="f1", generated_folder_id="f1", enabled=True, labs_only=True
+    )
+    folders = {"f1": {"user_visits.json": b"[]", "plan_state.json": b"{}"}}
+
+    class FakeDrive:
+        def list_folder(self, folder_id):
+            return {name: (folder_id, name) for name in folders[folder_id]}
+
+        def create_folder(self, name, parent_id):
+            assert parent_id == "parent"
+            folders["f2"] = {}
+            return "f2"
+
+        def download_file(self, file_id):
+            return folders[file_id[0]][file_id[1]]
+
+        def upload_file(self, folder_id, filename, content):
+            folders[folder_id][filename] = content
+
+    monkeypatch.setattr(syn, "DriveClient", FakeDrive)
+    clone = get_tool("synthetic_clone_to_labs_only").handler
+    copied = clone(user=user, source_opportunity_id=source_id, own_data=True)
+    assert copied["gdrive_folder_id"] == "f2" and folders["f2"] == folders["f1"]
+    # The copy can be changed like anything generated, and only it is.
+    assert is_generated(SyntheticOpportunity.objects.get(opportunity_id=copied["opportunity_id"]))
+
+    source.generated_folder_id = None
+    source.save()
+    with pytest.raises(MCPToolError, match="generated data only"):
+        clone(user=user, source_opportunity_id=source_id, own_data=True)

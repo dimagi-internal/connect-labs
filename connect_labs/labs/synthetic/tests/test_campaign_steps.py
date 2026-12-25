@@ -5,6 +5,7 @@ THIS REPOSITORY IS PUBLIC. Every worker, place and figure here is invented.
 
 import copy
 import datetime as dt
+import json
 from decimal import Decimal
 
 import pytest
@@ -222,3 +223,136 @@ def test_a_step_says_where_its_figures_come_from_and_nothing_unknown(steps):
     }
     with pytest.raises(ValueError, match="Partner A"):
         parse_spec(spec)
+
+
+# --- ordinary trouble ---------------------------------------------------------------
+
+
+def _events(**events):
+    return parse_steps({"field_events": {"note": NOTE, **events}})
+
+
+def _days(fixtures, worker="w1"):
+    return [v["visit_date"][-2:] for v in fixtures["user_visits"] if v["username"] == worker]
+
+
+def test_a_rained_off_day_is_made_up_later_and_nobody_works_on_a_day_off():
+    # 4 December 2026 is a Friday: nobody works on it, or on the 11th.
+    visits = [_visit(n, day=d) for n, d in enumerate(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"], 1)]
+    fixtures = _fixtures(
+        visits + [_visit(9, worker="w2", day="2026-12-07"), _visit(10, worker="w2", day="2026-12-12")]
+    )
+    report = apply_steps(fixtures, _events(rain=["2026-12-09"]), seed=1).report["field_events"]
+    assert _days(fixtures) == ["07", "08", "10", "12"]
+    assert _days(fixtures, "w2") == ["07", "12"]  # a gap in their own round takes nothing with it
+    assert (report["visits_moved_later"], report["visits_not_made"], report["last_day"]) == (2, 0, "2026-12-12")
+    moved = next(v for v in fixtures["user_visits"] if v["id"] == 3)
+    assert moved["form_json"]["form"]["on"] == "2026-12-10" and moved["date_created"].startswith("2026-12-10")
+
+
+def test_a_round_that_must_stop_loses_the_visits_pushed_past_its_last_day():
+    fixtures = _fixtures([_visit(n, day=f"2026-12-{6 + n:02d}") for n in range(1, 4)])
+    report = apply_steps(fixtures, _events(rain=["2026-12-08"], last_day="2026-12-09"), seed=1).report["field_events"]
+    assert _days(fixtures) == ["07", "09"] and report["visits_not_made"] == 1
+
+
+def test_a_colleague_covers_some_of_a_sick_worker_and_the_rest_waits():
+    fixtures = _fixtures([_visit(n) for n in (1, 2, 3)] + [_visit(4, day="2026-12-06"), _visit(5, worker="w2")])
+    sick = {"worker": "w1", "from": "2026-12-05", "to": "2026-12-05", "covered_by": "w2", "cover_visits_per_day": 2}
+    report = apply_steps(fixtures, _events(sick=[sick]), seed=1).report["field_events"]
+    assert (report["sick"][0]["visits_covered"], report["sick"][0]["visits_waiting"]) == (2, 1)
+    assert _days(fixtures, "w2") == ["05"] * 3 and "05" not in _days(fixtures)
+
+
+def test_a_late_phone_changes_when_visits_arrive_not_when_they_were_made():
+    review = {"review_created_on": "2026-12-05T10:30:00+00:00"}
+    fixtures = _fixtures([_visit(1, **review), _visit(2, day="2026-12-06")])
+    late = {"worker": "w1", "from": "2026-12-05", "to": "2026-12-05", "synced": "2026-12-08"}
+    apply_steps(fixtures, _events(late_sync=[late]), seed=1)
+    visit = next(v for v in fixtures["user_visits"] if v["id"] == 1)
+    assert visit["visit_date"] == "2026-12-05"
+    assert (visit["date_created"], visit["review_created_on"]) == (
+        "2026-12-08T09:00:00+00:00",
+        "2026-12-08T10:30:00+00:00",
+    )
+
+
+CUT = {"worker": "w1", "from": "2026-12-06", "share": 1.0, "found_on": "2026-12-07"}
+
+
+def test_made_up_visits_share_a_spot_are_rejected_unpaid_and_gone_back_for():
+    visits = [_visit(1), _visit(2, day="2026-12-06"), _visit(3, day="2026-12-06", area=1), _visit(4, day="2026-12-07")]
+    fixtures = _fixtures(visits + [_visit(5, worker="w2"), _visit(6, worker="w2")])
+    steps = parse_steps(
+        {"field_events": {"note": NOTE, "corner_cutter": [CUT]}, "second_pass": SECOND, "payments": PAY}
+    )
+    report = apply_steps(fixtures, steps, seed=1, areas=_areas([4, 1])).report
+    cutter = report["field_events"]["corner_cutter"][0]
+    assert (cutter["made_up_and_rejected"], cutter["visits_not_made"]) == (2, 1)
+    invented = [v for v in fixtures["user_visits"] if v["id"] in (2, 3)]
+    assert len({v["location"] for v in invented}) == 1
+    assert {v["status"] for v in invented} == {"rejected"}
+    assert all(v["flag_reason"]["flags"][0][0] == "location" and v["flagged"] for v in invented)
+    # Three honest visits stand, all in the first area; the two invented children were never seen.
+    assert report["second_pass"]["before"]["planned_visits_met"] == 3
+    assert report["second_pass"]["children_missing_before"] == 2
+    assert {v["username"] for v in fixtures["user_visits"] if v["visit_date"] >= "2026-12-10"} == {"w2"}
+    assert sum(float(p["amount"]) for p in fixtures["payment"] if p["username"] == "w1") == 1.5
+
+
+def test_a_worker_who_comes_back_makes_the_rest_of_their_visits_late():
+    fixtures = _fixtures([_visit(1), _visit(2, day="2026-12-06"), _visit(3, day="2026-12-07")])
+    apply_steps(fixtures, _events(corner_cutter=[{**CUT, "back_on": "2026-12-12"}]), seed=1)
+    assert _days(fixtures) == ["05", "06", "12"]
+
+
+def test_trouble_is_taken_back_exactly_even_with_the_other_steps():
+    visits = [_visit(n, day=f"2026-12-{4 + n:02d}", worker=w) for w in ("w1", "w2") for n in range(1, 6)]
+    for i, v in enumerate(visits):
+        v["id"] = i + 1
+    fixtures = _fixtures(visits)
+    as_generated = copy.deepcopy(fixtures["user_visits"])
+    events = {
+        "note": NOTE,
+        "rain": ["2026-12-06"],
+        "sick": [
+            {"worker": "w2", "from": "2026-12-07", "to": "2026-12-08", "covered_by": "w1", "cover_visits_per_day": 1}
+        ],
+        "late_sync": [{"worker": "w2", "from": "2026-12-05", "to": "2026-12-05", "synced": "2026-12-07"}],
+        "corner_cutter": [{**CUT, "found_on": "2026-12-08"}],
+        "last_day": "2026-12-09",
+    }
+    steps = {"field_events": events, "second_pass": {**SECOND, "start_date": "2026-12-15"}, "payments": PAY}
+    supply = _supply({"w1": [("2026-12-04", "2")]})
+    steps["stock_outs"] = {}
+    first = apply_steps(fixtures, parse_steps(steps), seed=1, areas=_areas([9]), supplies=[supply])
+    once = copy.deepcopy(fixtures)
+    # The state is stored as JSON between calls.
+    state = json.loads(json.dumps(first.state))
+    again = apply_steps(fixtures, parse_steps(steps), seed=1, areas=_areas([9]), supplies=[supply], state=state)
+    assert all(fixtures[k] == once[k] for k in ("user_visits", "payment", "user_data", "completed_works"))
+    assert again.report == first.report and again.state == first.state
+    undo(fixtures, json.loads(json.dumps(again.state)))
+    key = lambda v: v["id"]  # noqa: E731
+    assert sorted(fixtures["user_visits"], key=key) == sorted(as_generated, key=key)
+
+
+@pytest.mark.parametrize(
+    "events, why",
+    [
+        ({}, "no event"),
+        ({"sick": [{"worker": "w1", "from": "2026-12-06", "to": "2026-12-05"}]}, "before"),
+        ({"sick": [{"worker": "w1", "from": "2026-12-05", "to": "2026-12-05", "covered_by": "w2"}]}, "go together"),
+        ({"corner_cutter": [{**CUT, "found_on": "2026-12-06"}]}, "after"),
+    ],
+)
+def test_trouble_that_cannot_happen_is_refused(events, why):
+    with pytest.raises(ValueError, match=why):
+        _events(**events)
+
+
+def test_trouble_names_workers_who_are_there_and_nobody_cuts_corners_on_day_one():
+    with pytest.raises(ValueError, match="w9"):
+        apply_steps(_fixtures([_visit(1)]), _events(corner_cutter=[{**CUT, "worker": "w9"}]), seed=1)
+    with pytest.raises(ValueError, match="first day"):
+        apply_steps(_fixtures([_visit(1, day="2026-12-06")]), _events(corner_cutter=[CUT]), seed=1)

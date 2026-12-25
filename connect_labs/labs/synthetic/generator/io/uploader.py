@@ -58,6 +58,18 @@ def generated_folder_name(opportunity_id: int) -> str:
     return f"opp-{opportunity_id}-{timezone.now():%Y%m%d-%H%M%S}-generated"
 
 
+def copy_generated_folder(drive, source_folder_id: str, opportunity_id: int) -> str:
+    """A new folder for ``opportunity_id`` holding every file of a generated one; the source is only read."""
+    parent_id = getattr(settings, "LABS_SYNTHETIC_GDRIVE_PARENT_FOLDER_ID", "")
+    if not parent_id:
+        raise RuntimeError("LABS_SYNTHETIC_GDRIVE_PARENT_FOLDER_ID is not set.")
+    files = drive.list_folder(source_folder_id)
+    folder_id = drive.create_folder(generated_folder_name(opportunity_id), parent_id=parent_id)
+    for name, file_id in sorted(files.items()):
+        drive.upload_file(folder_id, name, drive.download_file(file_id))
+    return folder_id
+
+
 def upload_fixtures(*, drive: _Drive, opportunity_id: int, fixtures: dict[str, Any]) -> UploadResult:
     parent_id = getattr(settings, "LABS_SYNTHETIC_GDRIVE_PARENT_FOLDER_ID", "")
     if not parent_id:

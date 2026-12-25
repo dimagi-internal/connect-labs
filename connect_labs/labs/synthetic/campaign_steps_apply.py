@@ -103,6 +103,13 @@ def apply_to_opportunity(
     """Apply ``steps`` to one generated opportunity; a dry run says what would change and writes nothing."""
     from . import definitions
 
+    # A copy made without its own folder serves the very same files (synthetic_clone_to_labs_only).
+    same = SyntheticOpportunity.objects.filter(gdrive_folder_id=row.gdrive_folder_id).exclude(pk=row.pk)
+    if not dry_run and (others := sorted(same.values_list("opportunity_id", flat=True))):
+        raise ValueError(
+            f"opportunity {row.opportunity_id} shares its data with {', '.join(map(str, others))}, which would change "
+            "too. Make a copy with its own data: synthetic_clone_to_labs_only(..., own_data=true)"
+        )
     program_id = int(row.program_id or row.opportunity_id)
     stored = definitions.stored(program_id)
     clone_at, spec, clone = _clone_of(stored.get("definition") or {}, row.label)
@@ -130,6 +137,7 @@ def apply_to_opportunity(
     }
     state = json.loads(drive.download_file(folder[STATE_FILE])) if STATE_FILE in folder else None
     before = {str(v["id"]) for v in fixtures["user_visits"]}
+    dated = {str(v["id"]): (v["visit_date"], v["username"]) for v in fixtures["user_visits"]}
     result = apply_steps(
         fixtures,
         steps,
@@ -154,6 +162,17 @@ def apply_to_opportunity(
     if clone is not None:
         _remember(program_id, stored, clone_at, row.opportunity_id, steps, result.report, caller, via)
     outcome["stock_taken_back"] = _take_back_stock(program_id, row.opportunity_id, before - after, caller)
+    changed = {
+        str(v["id"])
+        for v in fixtures["user_visits"]
+        if dated.get(str(v["id"])) not in (None, (v["visit_date"], v["username"]))
+    }
+    if booked := _stock_booked(program_id, row.opportunity_id, changed):
+        outcome["stock_to_read_again"] = {
+            "movements": booked,
+            "why": "These visits now have another day or worker, and the stock ledger still has the old one. "
+            "Run supply_chain_visit_consumption_reread for this opportunity.",
+        }
     for endpoint, name in {**FILES, None: STATE_FILE}.items():
         if endpoint is not None and endpoint not in fixtures:
             continue  # never written and not part of these steps
@@ -196,6 +215,16 @@ def _take_back_stock(program_id: int, opportunity_id: int, gone: set[str], calle
             {"movement_id": pk, "reason": "The simulated visit that used this was removed by a campaign step."},
         )
     return len(ids)
+
+
+def _stock_booked(program_id: int, opportunity_id: int, visit_ids: set[str]) -> int:
+    """How many stock movements were read from these visits."""
+    if not visit_ids:
+        return 0
+    from connect_labs.supply_chain.models import Movement
+
+    rows = Movement.objects.filter(program_id=program_id, opportunity_id=opportunity_id, visit_id__in=visit_ids)
+    return rows.standing_consumption().count()
 
 
 def _remember(program_id, stored, clone_at, opportunity_id, steps, report, caller, via) -> None:
