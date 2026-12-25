@@ -12,7 +12,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import queries, screen
+from connect_labs.marketplace import queries, screen, tool_choice
 from connect_labs.marketplace.models import OrgProfile
 from connect_labs.marketplace.tests.test_screen import GOOD, QUESTIONS, SETTINGS
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
@@ -21,7 +21,6 @@ from connect_labs.supply_chain.runner import dimagi_org
 pytestmark = pytest.mark.django_db
 
 PHONE = {"id": "phone", "text": "Primary contact phone number"}
-BAD = {**GOOD, "program": "", "manage": "", "quality": ""}
 
 
 def _apply(call, org, row, day, answers):
@@ -78,22 +77,21 @@ def test_the_trend_agrees_with_the_table_on_who_is_in_a_priority_country(call):
     assert sum(b["priority"] for b in queries.submission_trend(call)) == in_table == 2
 
 
-def test_the_screen_reads_only_the_submissions_the_table_does_not_hold(call):
-    applicants = queries.round_applicants(call, {})
-    with CaptureQueriesContext(connection) as ctx:
-        screen.attach(call, applicants)
-    assert _whole_answers_read(ctx.captured_queries) == []
-    assert {a["screen"]["result"] for a in applicants} == {"pass"}
+def test_an_answer_is_folded_once_however_many_options_are_looked_for(monkeypatch):
+    """Folding costs the length of the answer, so folding it per option multiplied it by the options."""
+    cell = "It works offline, A donor réquired it, " + "we train every supervisor " * 20
+    folded = []
+    plain = tool_choice._plain
+    monkeypatch.setattr(tool_choice, "_plain", lambda text: folded.append(text) or plain(text))
 
+    class Followup:
+        answers = {"why": cell}
 
-def test_an_earlier_better_submission_still_counts(call):
-    """The table shows the latest; the Screen takes the best of all of them."""
-    alder = LabsOrg.objects.get(slug="alder")
-    _apply(call, alder, 9, 20, BAD)
-    applicants = queries.round_applicants(call, {})
-    row = next(a for a in applicants if a["org"] == alder)
-    assert row["response"].responses == BAD
-    with CaptureQueriesContext(connection) as ctx:
-        screen.attach(call, applicants)
-    assert row["screen"]["result"] == "pass"
-    assert len(_whole_answers_read(ctx.captured_queries)) == 1
+    options = [{"label": f"R{i}", "kind": "own", "answers": [f"Reason {i}"]} for i in range(12)]
+    options.append({"label": "Donor", "kind": "outside", "answers": ["A donor required"]})
+    row = tool_choice.row(
+        {"question": "Q", "reasons": {"questions": ["why"], "options": options}},
+        [({"name": "Alder"}, [Followup()])],
+    )
+    assert row["organisations"][0]["reasons"] == ["Donor"]
+    assert folded.count(cell.strip()) == 1

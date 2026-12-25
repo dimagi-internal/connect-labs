@@ -752,7 +752,7 @@ def _where_row(goals: dict, applicants: list[dict], priority: list[str], labels:
 
 
 def _plain(text: str) -> str:
-    return strip_accents(text).casefold().strip()
+    return strip_accents(text, "NFD").casefold().strip()
 
 
 def _profile_figure(item: dict, applicants: list[dict]) -> dict:

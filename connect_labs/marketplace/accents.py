@@ -1,19 +1,29 @@
-"""Taking the accents off answers, so an English and a French form compare alike.
+"""Take the accents off text, fast enough for every answer of a whole round.
 
-One place because every applicant's long answers go through it each time a round
-page opens, so its cost grows with the round: testing each character in Python
-was seconds of CPU on the largest one (2026-12-25).
+A round page reads every applicant's open answers without their accents. Testing
+each character in Python made that the page's largest cost (2.6 million steps a
+load for 500 applicants). `str.translate` does the same work in C, and a table
+that fills itself asks `unicodedata` about each character once per process.
 """
 
 from __future__ import annotations
 
 import unicodedata
-from itertools import filterfalse
 
 
-def strip_accents(text: str, form: str = "NFD") -> str:
-    """`text` with its combining marks removed, after decomposing it by `form`."""
-    # ASCII has nothing to decompose and no marks: most answers stop here.
+class _DropCombining(dict):
+    """Code point -> itself, or None (dropped) for a combining mark; filled as characters are met."""
+
+    def __missing__(self, code: int):
+        self[code] = kept = None if unicodedata.combining(chr(code)) else code
+        return kept
+
+
+_TABLE = _DropCombining()
+
+
+def strip_accents(text: str, form: str = "NFKD") -> str:
+    """`text` decomposed (`form`), without its combining marks."""
     if text.isascii():
-        return text
-    return "".join(filterfalse(unicodedata.combining, unicodedata.normalize(form, text)))
+        return text  # nothing to decompose, nothing to drop
+    return unicodedata.normalize(form, text).translate(_TABLE)

@@ -151,7 +151,7 @@ def _choices(raw, name: str, asked: set[str], kinds: bool = False) -> dict:
 
 
 def _plain(text: str) -> str:
-    return strip_accents(text.replace("’", "'")).casefold().strip()
+    return strip_accents(text.replace("’", "'"), "NFD").casefold().strip()
 
 
 @functools.lru_cache(maxsize=512)
