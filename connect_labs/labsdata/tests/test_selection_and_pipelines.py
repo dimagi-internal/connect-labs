@@ -184,6 +184,18 @@ def test_a_program_is_the_opportunities_of_it_the_person_holds():
     assert programs == [{"id": 40, "name": "Program 40", "opportunity_ids": [901]}]
 
 
+def test_a_program_goes_by_its_own_name():
+    seen = [
+        scope.Opportunity(id=901, name="One", llo="", program_id=40, program_name=""),
+        scope.Opportunity(id=903, name="Three", llo="", program_id=41, program_name="Another"),
+        scope.Opportunity(id=904, name="Four", llo="", program_id=40, program_name="Its own"),
+    ]
+    a, b, _ = _holding({901, 903, 904}, {40, 41})
+    with a, b, mock.patch.object(scope, "directory", return_value={o.id: o for o in seen}):
+        _, programs = scope.expand(scopes.Caller(access_token="t"), [], [40])
+    assert [p["name"] for p in programs] == ["Its own"]
+
+
 def test_a_program_the_person_does_not_hold_is_refused():
     a, b, c = _holding({901}, {40})
     with a, b, c, pytest.raises(ScopeError) as e:

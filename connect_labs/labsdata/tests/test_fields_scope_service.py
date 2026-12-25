@@ -134,10 +134,12 @@ def test_resolve_unknowable_is_not_empty():
 
 
 def test_resolve_bounds():
-    with pytest.raises(ScopeError):
+    with pytest.raises(ScopeError) as nothing:
         scope.resolve(_caller(), [])
-    with pytest.raises(ScopeError):
+    assert nothing.value.code == "no_opportunities"
+    with pytest.raises(ScopeError) as too_many:
         scope.resolve(_caller(), list(range(scope.MAX_OPPORTUNITIES + 1)))
+    assert too_many.value.code == "too_many_opportunities"
 
 
 def test_directory_names_and_llo():
