@@ -19,6 +19,7 @@ import re
 import time
 
 from django.db.models import Count, Max, Prefetch, Q
+from django.db.models.fields.json import KeyTransform
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace import home_country, programs
@@ -1029,11 +1030,14 @@ def round_mix(round_: Solicitation, applicants: list[dict]) -> dict:
     }
 
 
-def _home(profile, response, phone_qids: list[str]) -> dict:
-    """The country an applicant is based in, and how that was decided (`home_country`)."""
+def _home(profile, response, phone_qids: list[str], answers: dict | None = None) -> dict:
+    """The country an applicant is based in, and how that was decided (`home_country`).
+
+    `answers` holds the phone answers when the caller read only those, not the whole submission.
+    """
     from connect_labs.solicitations.answers import answer_text
 
-    answers = response.responses or {}
+    answers = (response.responses or {}) if answers is None else answers
     named = _countries_named(profile, response)
     # The first number that dials a country it works in: a head-office number
     # abroad must not hide a local one given in the next question.
@@ -1073,15 +1077,26 @@ def submission_trend(round_: Solicitation, buckets: int = 26) -> list[dict]:
     # chart stays the single series it always was.
     phone_qids = home_country.phone_question_ids(round_.questions)
 
-    def based_in_priority(r) -> bool:
+    def based_in_priority(r, phones: dict) -> bool:
         profile = getattr(r.llo_entity, "marketplace_profile", None) if r.llo_entity else None
-        return _home(profile, r, phone_qids)["home_country"] in priority
+        return _home(profile, r, phone_qids, phones)["home_country"] in priority
 
-    arrivals = sorted(
-        (_as_date(r.submission_date), bool(priority) and based_in_priority(r))
-        for r in round_.responses.select_related("llo_entity", "llo_entity__marketplace_profile")  # noqa: SIM118
-        if r.submission_date is not None
-    )
+    # The dates need no answers, and where an applicant is based needs only its phone numbers:
+    # the answers whole are the largest column on the page, and `round_applicants` has read them already.
+    responses = round_.responses.exclude(submission_date=None)
+    if priority:
+        phones = {f"_phone_{i}": KeyTransform(qid, "responses") for i, qid in enumerate(phone_qids)}
+        arrivals = sorted(
+            (
+                _as_date(r.submission_date),
+                based_in_priority(r, {qid: getattr(r, name) for name, qid in zip(phones, phone_qids)}),
+            )
+            for r in responses.select_related("llo_entity", "llo_entity__marketplace_profile")
+            .defer("responses")
+            .annotate(**phones)
+        )
+    else:
+        arrivals = sorted((_as_date(d), False) for d in responses.values_list("submission_date", flat=True))
     dates = [d for d, _ in arrivals]
     if len(dates) < 2:
         return []

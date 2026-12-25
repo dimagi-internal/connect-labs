@@ -30,6 +30,7 @@ asks for a person's contact details is refused: the row prints answers.
 
 from __future__ import annotations
 
+import functools
 import re
 
 from django.core.exceptions import ValidationError
@@ -153,6 +154,12 @@ def _plain(text: str) -> str:
     return strip_accents(text.replace("’", "'"), "NFD").casefold().strip()
 
 
+@functools.lru_cache(maxsize=512)
+def _option_pattern(answer: str) -> re.Pattern:
+    """Where an option starts in a folded cell. The same few options are looked for in every answer."""
+    return re.compile(r"(?:^|, )" + re.escape(_plain(answer)))
+
+
 def ticked(text: str, answers: list[str]) -> bool:
     """Whether any of `answers` starts an option of this answer.
 
@@ -160,8 +167,12 @@ def ticked(text: str, answers: list[str]) -> bool:
     with ", ". An option can hold a comma of its own, so the cell is not split:
     an option starts where the cell does, or after a ", ".
     """
-    cell = _plain(text)
-    return any(re.search(r"(?:^|, )" + re.escape(_plain(a)), cell) for a in answers)
+    return _starts_an_option(_plain(text), answers)
+
+
+def _starts_an_option(cell: str, answers: list[str]) -> bool:
+    """`ticked`, for a cell already folded: fold it once, then ask about each option."""
+    return any(_option_pattern(a).search(cell) for a in answers)
 
 
 def _latest(followups: list, questions: list[str]) -> str:
@@ -184,8 +195,10 @@ def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
         if not rows:
             continue
         text = _latest(rows, reasons["questions"])
-        given = [o for o in reasons["options"] if ticked(text, o["answers"])]
+        reasons_cell = _plain(text)
+        given = [o for o in reasons["options"] if _starts_an_option(reasons_cell, o["answers"])]
         used = _latest(rows, tools["questions"]) if tools else ""
+        tools_cell = _plain(used)
         kinds = {o["kind"] for o in given}
         everyone.append(
             {
@@ -195,7 +208,11 @@ def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
                 "reasons": [o["label"] for o in given],
                 # Their own words when no listed reason was ticked.
                 "text": "" if given else text,
-                "tools": [o["label"] for o in tools["options"] if ticked(used, o["answers"])] if tools else [],
+                "tools": (
+                    [o["label"] for o in tools["options"] if _starts_an_option(tools_cell, o["answers"])]
+                    if tools
+                    else []
+                ),
                 # No answer is not the same as using none of them.
                 "tools_answered": bool(used),
                 "figures": {
