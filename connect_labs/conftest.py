@@ -65,6 +65,54 @@ def media_storage(settings, _media_folders):
     settings.MEDIA_ROOT = next(_media_folders)
 
 
+# What Django's flush puts back after emptying it, so it is not emptied.
+_KEPT_ON_FLUSH = {"django_migrations", "django_content_type", "auth_permission"}
+
+
+def _empty_the_tables_with_rows(connection) -> None:
+    """Django's flush for a test that commits, without its cost: that TRUNCATEs every table and rebuilds every
+    permission, about a second a test. A test writes to a few tables, so delete from those that hold a row. The
+    deletes skip foreign key triggers, since everything that could refer to a deleted row goes with it."""
+    quote = connection.ops.quote_name
+    tables = [
+        t
+        for t in connection.introspection.django_table_names(only_existing=True, include_views=False)
+        if t not in _KEPT_ON_FLUSH
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            " UNION ALL ".join(
+                f"SELECT {i} WHERE EXISTS (SELECT 1 FROM {quote(t)})" for i, t in enumerate(tables)  # nosec B608
+            )
+        )
+        with_rows = [tables[i] for (i,) in cursor.fetchall()]
+        if with_rows:
+            cursor.execute("SET session_replication_role = replica")
+            cursor.execute("; ".join(f"DELETE FROM {quote(t)}" for t in with_rows))  # nosec B608
+            cursor.execute("SET session_replication_role = DEFAULT")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _tests_that_commit_clean_up_cheaply():
+    from django.db import connections
+    from django.test import TransactionTestCase
+
+    original = TransactionTestCase._fixture_teardown
+
+    def teardown(self):
+        # TestCase has its own teardown (a rollback), so only a test that commits comes here.
+        names = list(self._databases_names(include_mirrors=False))
+        if self.available_apps is None and all(connections[n].vendor == "postgresql" for n in names):
+            for name in names:
+                _empty_the_tables_with_rows(connections[name])
+        else:
+            original(self)
+
+    TransactionTestCase._fixture_teardown = teardown
+    yield
+    TransactionTestCase._fixture_teardown = original
+
+
 _COLLECTED_ON = datetime.date.today()
 # Both clocks a module might read its TODAY from at import: the OS day and
 # Django's (TIME_ZONE). They differ for a few hours a day on a machine that is
