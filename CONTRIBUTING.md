@@ -53,7 +53,14 @@ What is specific here:
   `workflow/templates/__tests__/mount_render.js`, not by searching its source text from Python.
 - **Dates and order:** freeze the clock (`time_machine`) when a test depends on it. CI runs the suite nightly on
   another day (`--clock-shift`) and in random order (`--random-order-seed`).
-- **Slow setup:** seed a world once per module, as `supply_chain/tests/test_phones_seed.py` does.
+- **Setup that makes rows:** write the fixture `@built_once` (`from canopy_sdk.testing.built_once import built_once`),
+  not `@pytest.fixture`. Its rows are made once per file; each test still starts from them fresh, in its own savepoint and
+  with its own copy of the objects. Rebuilding them for every test was a fifth of the suite's time. It returns its rows and
+  changes nothing else; keep `@pytest.fixture` for one that hands out a fake or yields.
+- **Writing one:** take the expected answer from what was asked, not from today's output. Check the value, not that
+  something exists or answered 200. Test the refusal and the exact limit. Add your case to the test that is already there.
+  For access, money or data loss, prove it: `canopy test-audit mutate` plants small bugs and names those no test noticed.
+- **A slow suite:** `canopy test-audit profile` says which set-up, clean-up or file the time goes to.
 - **Framework:** pytest with `@pytest.mark.django_db` for tests needing database access
 - **Config:** `pyproject.toml` — settings: `--ds=config.settings.test --reuse-db`
 - **Factories:** factory-boy for Django model fixtures (see `connect_labs/conftest.py` for shared fixtures)
