@@ -9,6 +9,7 @@ is sent to the labs login with `next` pointing back.
 from urllib.parse import unquote, urlsplit
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.solicitations.tests.factories import make_call, make_org
@@ -24,7 +25,7 @@ def _assert_login_redirect(resp, url):
     assert unquote(next_param) == url
 
 
-@pytest.fixture
+@built_once
 def call():
     return make_call(make_org("owner-org", name="Owner Org"))
 

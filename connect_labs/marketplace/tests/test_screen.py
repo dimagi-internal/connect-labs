@@ -1,6 +1,7 @@
 """The Screen: pass, fail, or a person decides, on three checks. All data invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -208,7 +209,7 @@ def _applicant(call, slug, country, row, answers, *, match=SolicitationResponse.
     )
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),

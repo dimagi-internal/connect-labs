@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
@@ -31,12 +32,12 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet", "pack_unit": "carton"})
     sender = op(da, "org_upsert", data={"slug": "a-lead", "name": "A Lead"})

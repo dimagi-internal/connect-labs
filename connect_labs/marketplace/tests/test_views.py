@@ -1,6 +1,7 @@
 """The directory screens. All data invented."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
@@ -9,7 +10,7 @@ from connect_labs.solicitations.local_models import Solicitation, SolicitationRe
 from connect_labs.supply_chain.runner import dimagi_org
 
 
-@pytest.fixture
+@built_once
 def registry(db):
     delivering = LabsOrg.objects.create(slug="fenwick", name="Fenwick Trust", short_name="FT")
     OrgProfile.objects.create(org=delivering, countries=["Kenya"])

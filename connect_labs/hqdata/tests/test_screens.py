@@ -7,6 +7,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test import Client
 from django.utils import timezone
@@ -52,12 +53,12 @@ def hq(monkeypatch):
     return stub
 
 
-@pytest.fixture
+@built_once
 def ana():
     return member("ana")
 
 
-@pytest.fixture
+@built_once
 def project(ana):
     return add_project(ana.user)
 

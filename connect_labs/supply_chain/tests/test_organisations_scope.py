@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every name here is invented.
 from datetime import date
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
@@ -22,7 +23,7 @@ da = chlorine_world.da
 world = chlorine_world.world
 
 
-@pytest.fixture
+@built_once
 def orgs(da):
     made = {
         slug: LabsOrg.objects.create(slug=slug, name=name)

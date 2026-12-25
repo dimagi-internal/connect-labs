@@ -32,6 +32,7 @@ import copy
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT, AnalysisPipelineConfig, DataSourceConfig
 from connect_labs.labs.analysis.config import FieldComputation as F
@@ -183,7 +184,7 @@ def _audited(visit_id, username, n_pass, n_decided):
     )
 
 
-@pytest.fixture
+@built_once
 def photo_cache(db):
     _visit("1", "ada", "2026-09-01", "m1", 10)
     _visit("2", "ada", "2026-09-02", "m2", 30)

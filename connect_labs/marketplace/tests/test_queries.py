@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace import queries
@@ -12,7 +13,7 @@ from connect_labs.pulse.models import PulseEvent, PulseOpportunity
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
 
 
-@pytest.fixture
+@built_once
 def network(db):
     """Two organisations: one delivering with a contact, one on the bench."""
     live = make_partner(

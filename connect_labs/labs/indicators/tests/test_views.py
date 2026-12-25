@@ -14,6 +14,7 @@ import zipfile
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import override_settings
 from django.urls import reverse
 
@@ -36,7 +37,7 @@ def client_in(client, user):
     return client
 
 
-@pytest.fixture
+@built_once
 def africa():
     """Two countries: one wholly above a threshold of 80, one split.
 

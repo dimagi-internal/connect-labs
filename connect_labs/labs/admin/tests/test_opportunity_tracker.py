@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -24,7 +25,7 @@ from connect_labs.pulse.models import PulseEvent, PulseOpportunity, PulseOrganiz
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def dimagi_user(db):
     return User.objects.create_user(username="staff", email="staff@dimagi.com", password="pw")
 

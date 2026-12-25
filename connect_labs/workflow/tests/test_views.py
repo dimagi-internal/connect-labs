@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import RequestFactory
 
 from connect_labs.users.tests.factories import UserFactory
@@ -21,7 +22,7 @@ def rf() -> RequestFactory:
     return RequestFactory()
 
 
-@pytest.fixture
+@built_once
 def dimagi_user(db):
     user = UserFactory()
     user.email = "test@dimagi.com"

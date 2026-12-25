@@ -20,6 +20,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.db.models import Q
 from django.test.utils import CaptureQueriesContext
@@ -79,7 +80,7 @@ def access():
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world():
     scope = f"prog:{PROGRAM}"
     rutf_product = Commodity.objects.create(

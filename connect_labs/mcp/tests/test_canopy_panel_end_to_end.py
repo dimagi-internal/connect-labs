@@ -28,6 +28,7 @@ from unittest import mock
 import pytest
 from canopy_sdk import contract
 from canopy_sdk.jose import unverified_claims
+from canopy_sdk.testing.built_once import built_once
 from django.test import Client, RequestFactory, override_settings
 from django.urls import resolve
 
@@ -61,7 +62,7 @@ def enabled(settings, canopy_client, canopy_client_documents, canopy_agents):
     cache.clear()
 
 
-@pytest.fixture
+@built_once
 def visitor(db):
     from connect_labs.users.models import User
 

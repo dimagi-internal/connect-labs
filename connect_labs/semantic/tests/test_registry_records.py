@@ -16,12 +16,12 @@ from __future__ import annotations
 import copy
 
 import pytest
-import yaml
 
 from connect_labs.semantic.compiler import SCOPES, compile_indicator_sql
 from connect_labs.semantic.runtime import REGISTRY_ROOT, SemanticRuntimeError, resolve_registry
 from connect_labs.semantic.seed import registry_payload
 from connect_labs.semantic.validation import RegistryInvalid, validate_registry
+from connect_labs.utils import fast_yaml
 from connect_labs.workflow.data_access import SemanticRegistryDataAccess, SemanticRegistryRecord
 
 VISIT_SQL = "SELECT * FROM fixture_visits"
@@ -101,10 +101,10 @@ def test_a_seeded_record_compiles_to_the_same_sql_as_the_files(seeded):
     """
     store, record = seeded
     disk_props, disk_inds = (
-        yaml.safe_load((REGISTRY_ROOT / "kmc" / "properties.yml").read_text()),
-        yaml.safe_load((REGISTRY_ROOT / "kmc" / "indicators.yml").read_text()),
+        fast_yaml.safe_load((REGISTRY_ROOT / "kmc" / "properties.yml").read_text()),
+        fast_yaml.safe_load((REGISTRY_ROOT / "kmc" / "indicators.yml").read_text()),
     )
-    disk_dep = yaml.safe_load((REGISTRY_ROOT / "kmc" / "deployment.yml").read_text())
+    disk_dep = fast_yaml.safe_load((REGISTRY_ROOT / "kmc" / "deployment.yml").read_text())
     disk_map = {int(k): str(v) for k, v in disk_dep["llo_map"].items()}
     disk_settings = disk_dep["settings"]
 

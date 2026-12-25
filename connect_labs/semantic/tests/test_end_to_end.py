@@ -43,6 +43,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.semantic.runtime import evaluate
 
@@ -137,7 +138,7 @@ def _config(schema, pipeline_id):
     return PipelineDataAccess(access_token="test-token")._schema_to_config(schema, pipeline_id)
 
 
-@pytest.fixture
+@built_once
 def visit_cache(db):
     """Two babies across the growth window, written as real cache rows."""
     from connect_labs.labs.analysis.backends.sql.models import RawVisitCache

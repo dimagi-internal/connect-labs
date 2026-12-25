@@ -20,6 +20,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -118,12 +119,12 @@ def _world(da, suffix=""):
     }
 
 
-@pytest.fixture
+@built_once
 def world(da):
     return _world(da)
 
 
-@pytest.fixture
+@built_once
 def issued(da, world):
     """A link for EHA covering ONE of its two contracts and the two stores."""
     return op(

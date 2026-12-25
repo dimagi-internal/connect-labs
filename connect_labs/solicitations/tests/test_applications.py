@@ -12,6 +12,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
 from django.utils import timezone
@@ -50,7 +51,7 @@ def boundaries(monkeypatch):
     monkeypatch.setattr(service_areas, "_resolve_geometry", lambda desc: SHAPES.get(desc["name"]))
 
 
-@pytest.fixture
+@built_once
 def world():
     firm = make_org("firm-org", name="Firm Org")
     applicant = make_user("applicant")  # filled in the form; a member of the firm

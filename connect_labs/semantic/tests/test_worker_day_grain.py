@@ -22,6 +22,7 @@ import copy
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT, AnalysisPipelineConfig
 from connect_labs.labs.analysis.config import FieldComputation as F
@@ -98,7 +99,7 @@ def _visit(visit_id, username, date, mother, hop=None):
     )
 
 
-@pytest.fixture
+@built_once
 def day_cache(db):
     _visit("a1", "ada", "2026-09-01", "m1", 10)
     _visit("a2", "ada", "2026-09-01", "m2", 30)

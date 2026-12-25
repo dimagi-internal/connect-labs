@@ -13,6 +13,7 @@ import json
 import time
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.management import call_command
 from django.urls import reverse
 
@@ -65,7 +66,7 @@ def trees(monkeypatch):
     return found
 
 
-@pytest.fixture
+@built_once
 def ws(db):
     org, opp, _ = ensure_workspace("Test Workspace Org", "Test Stage Program")
     workspace = org.workspace
@@ -115,7 +116,7 @@ def _login(client, user):
     session.save()
 
 
-@pytest.fixture
+@built_once
 def plans(ws):
     """One plan per team, one with no team (made before roles), and a Riverbend study."""
     prog = ws["program"]

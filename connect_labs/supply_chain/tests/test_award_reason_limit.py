@@ -4,6 +4,7 @@ Invented names and figures only (public repo).
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.scope_config.models import ScopeConfig
 from connect_labs.supply_chain import award_policy
@@ -29,7 +30,7 @@ def set_limit(value):
     )
 
 
-@pytest.fixture
+@built_once
 def second_quote(da, world):
     other = op(da, "supplier_create", data={"name": "Kano Traders"})
     return op(

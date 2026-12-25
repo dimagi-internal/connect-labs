@@ -8,6 +8,7 @@ two lists: which applicants to a past round went on to deliver.
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -24,7 +25,7 @@ def user(db, django_user_model):
     return django_user_model.objects.create_user(username="staff", password="x", email="staff@dimagi.com")
 
 
-@pytest.fixture
+@built_once
 def marketplace(db):
     live = make_partner(
         "Northlake Maternal Health Network",

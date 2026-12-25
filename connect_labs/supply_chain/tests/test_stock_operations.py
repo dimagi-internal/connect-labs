@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -24,7 +25,7 @@ OPP = 10501
 TODAY = date(2026, 9, 12)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -33,7 +34,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def rutf(da):
     return op(
         da,
@@ -48,7 +49,7 @@ def rutf(da):
     )
 
 
-@pytest.fixture
+@built_once
 def item_144(da, rutf):
     return op(
         da,
@@ -80,7 +81,7 @@ def item_unspecified(da, rutf):
     )
 
 
-@pytest.fixture
+@built_once
 def store(da):
     return op(
         da,
@@ -96,7 +97,7 @@ def store(da):
     )
 
 
-@pytest.fixture
+@built_once
 def worker(da):
     return op(
         da,
@@ -506,7 +507,7 @@ class TestNetworkView:
 
 class TestStockReportIngest:
     @pytest.fixture(autouse=True)
-    def labs_only(self):
+    def labs_only(self, da):
         """Stock reports are read only from a labs-only opportunity of a labs-only programme."""
         from connect_labs.labs.synthetic import registry
         from connect_labs.labs.synthetic.models import SyntheticOpportunity

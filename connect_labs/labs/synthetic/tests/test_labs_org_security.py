@@ -14,6 +14,7 @@ from io import StringIO
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.db import connection
@@ -62,22 +63,22 @@ def _as(user):
     return SupplyDataAccess(user=user, caller=Caller(user=user))
 
 
-@pytest.fixture
+@built_once
 def victim():
     return _user("victim")
 
 
-@pytest.fixture
+@built_once
 def attacker():
     return _user("attacker")
 
 
-@pytest.fixture
+@built_once
 def victims_org(victim):
     return _opp(10_001, created_by=victim, org_name="Victim Trust").labs_org
 
 
-@pytest.fixture
+@built_once
 def attackers_org(attacker):
     return _opp(10_002, created_by=attacker, org_name="Attacker Trust").labs_org
 

@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every organisation, place and figure here is invented
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -24,12 +25,12 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet", "pack_unit": "carton"})
     partner = op(da, "org_upsert", data={"slug": "cbi", "name": "CBI"})

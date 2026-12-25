@@ -4,6 +4,7 @@ THIS REPOSITORY IS PUBLIC. Every name and id is invented; see access_relations_w
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.supply_chain import access_relations as ar
 from connect_labs.supply_chain import identity, models
@@ -13,7 +14,7 @@ from connect_labs.supply_chain.tests import access_relations_world as worlds
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def w():
     return worlds.build()
 

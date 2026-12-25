@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.effectiveness import people, place_set, saved
@@ -93,7 +94,7 @@ def test_the_summary_parts_name_every_country():
 # ---- sizing from the baseline ---------------------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def nigeria(db):
     """Nigeria with three states (Kano 1.0M children under five, Kaduna 0.6M, Lagos 0.5M) and Kenya with two."""
     from django.core.cache import cache

@@ -4,6 +4,7 @@ import json
 import socket
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import RequestFactory, override_settings
@@ -23,7 +24,7 @@ def _fake_snapshot_reads(monkeypatch):
     monkeypatch.setattr(service, "read_run_state", lambda run: kc_state(run.kc, CASE["D"]["metrics"]))
 
 
-@pytest.fixture
+@built_once
 def review():
     """(source, review key) for one open review."""
     last = CASE["D"]["runs"][-1]["run_id"]
@@ -75,7 +76,7 @@ def test_only_this_reviews_comments_and_actions_can_be_pinned(review):
 # --- Owners ------------------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def people():
     User = get_user_model()
     return {

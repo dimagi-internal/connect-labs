@@ -12,6 +12,7 @@ with the rest of the applied-migration tests on 2026-10-14.)
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.apps import apps as django_apps
 from django.contrib.contenttypes.models import ContentType
 
@@ -31,7 +32,7 @@ def _tender_payload(label="Backfilled tender"):
     return {"data": {"label": label, "delivery_point": {"name": "Central store"}}}
 
 
-@pytest.fixture
+@built_once
 def registered_synthetic():
     """Register `SYNTHETIC_PROGRAM` as a labs-only scope. `purge()` refuses a
     program `scopes.is_synthetic` does not recognise -- see

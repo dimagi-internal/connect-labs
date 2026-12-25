@@ -13,6 +13,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.checks import KIND_CATEGORIES
@@ -25,7 +26,7 @@ PROGRAM = 10613
 TODAY = date.today()
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -38,7 +39,7 @@ def _found(da, kind):
     return [c for c in op(da, "checks_list")["checks"] if c["kind"] == kind]
 
 
-@pytest.fixture
+@built_once
 def contract(da):
     op(da, "commodity_upsert", data={"slug": "chlorine", "name": "Chlorine", "base_unit": "L"})
     donor = op(da, "supplier_create", data={"name": "A donor"})

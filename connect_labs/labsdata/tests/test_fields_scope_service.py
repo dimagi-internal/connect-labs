@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -33,7 +34,7 @@ def _visit(n, form):
     )
 
 
-@pytest.fixture
+@built_once
 def forms():
     rows = []
     for n in range(40):

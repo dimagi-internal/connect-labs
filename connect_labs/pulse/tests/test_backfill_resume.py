@@ -12,17 +12,18 @@ from datetime import datetime
 from datetime import timezone as dt_timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.pulse import ingest, tasks
 from connect_labs.pulse.models import PulseCursor, PulseEvent, PulseOpportunity
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(opportunity_id=765, name="Program", org_slug="pride", country="NG")
 
 
-@pytest.fixture
+@built_once
 def cursor(db, opp):
     return PulseCursor.objects.create(
         opportunity_id=opp.opportunity_id, endpoint=ingest.VISITS_ENDPOINT, backfill_complete=False

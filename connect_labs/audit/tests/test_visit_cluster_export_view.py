@@ -2,11 +2,11 @@ import csv
 import io
 import time
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import Client
 
 
-@pytest.fixture
+@built_once
 def labs_client(db):
     from connect_labs.users.models import User
 

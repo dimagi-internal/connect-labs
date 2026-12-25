@@ -7,6 +7,7 @@ date on the tender". THIS REPOSITORY IS PUBLIC. Every organisation, product and 
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.procurement import split_screens  # noqa: F401  (patched by the client fixture)
@@ -20,7 +21,7 @@ account = chlorine_world.account
 client_in_programme = chlorine_world.client_in_programme
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(
         da,

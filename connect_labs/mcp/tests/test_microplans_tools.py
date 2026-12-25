@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 import connect_labs.mcp.tools.microplans  # noqa: F401 — trigger @register
 from connect_labs.labs.synthetic.models import SyntheticOpportunity
@@ -48,7 +49,7 @@ def _pins():
 _EMPTY = {"type": "FeatureCollection", "features": []}
 
 
-@pytest.fixture
+@built_once
 def study(db):
     SyntheticOpportunity.objects.create(
         opportunity_id=OPP, label="VM", program_name="VM Synthetic", gdrive_folder_id="f", labs_only=True
@@ -171,7 +172,7 @@ def _coverage_hulls():
     return {"type": "FeatureCollection", "features": feats}
 
 
-@pytest.fixture
+@built_once
 def coverage_plan(db):
     SyntheticOpportunity.objects.create(
         opportunity_id=OPP, label="CHC", program_name="CHC", gdrive_folder_id="f", labs_only=True

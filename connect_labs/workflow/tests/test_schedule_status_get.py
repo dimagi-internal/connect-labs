@@ -16,6 +16,7 @@ import json
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -23,7 +24,7 @@ from connect_labs.labs.models import WorkflowSchedule
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def logged_in(client):
     user = User.objects.create(username="alice")
     client.force_login(user)

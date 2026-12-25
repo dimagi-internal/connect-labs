@@ -10,6 +10,7 @@ import its fixtures from here.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -21,7 +22,7 @@ PROGRAM = 10616
 TODAY = date.today()
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -30,7 +31,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "iptsc", "name": "IPTSc packet", "base_unit": "packet"})
     main = op(da, "supplier_create", data={"name": "Main supplier"})
@@ -95,7 +96,7 @@ def _paid(da, contract, days_ago):
     )
 
 
-@pytest.fixture
+@built_once
 def dispensers(da, world):
     op(da, "commodity_upsert", data={"slug": "dispenser", "name": "Dispenser", "category": "equipment"})
     item = op(

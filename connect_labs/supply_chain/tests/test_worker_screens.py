@@ -18,6 +18,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -56,7 +57,7 @@ class _ProgramContextMiddleware:
         return self.get_response(request)
 
 
-@pytest.fixture
+@built_once
 def da():
     SyntheticOpportunity.objects.create(
         opportunity_id=PROGRAM,
@@ -168,7 +169,7 @@ def _visit(world, worker, name, *, dispensed, status, estimated, days_ago):
     )
 
 
-@pytest.fixture
+@built_once
 def world(da):
     with recorded(70):
         commodity = Commodity.objects.create(

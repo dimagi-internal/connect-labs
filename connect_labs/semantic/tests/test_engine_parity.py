@@ -47,13 +47,13 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic.compiler import compile_rollup_sql
 from connect_labs.semantic.model import resolve_model
 from connect_labs.semantic.runtime import load_deployment_facts, load_registry, normalise_deployment_facts
 from connect_labs.semantic.tests import parity_fixture as pf
 from connect_labs.semantic.tests.pg import DSN, connect_or_skip
+from connect_labs.utils import fast_yaml
 
 psycopg2 = pytest.importorskip("psycopg2")
 
@@ -66,7 +66,7 @@ def _kmc():
     """The frozen v3 KMC registry and its deployment facts -- not registry/kmc."""
 
     def doc(name):
-        return yaml.safe_load((FROZEN_V3 / f"{name}.yml").read_text())
+        return fast_yaml.safe_load((FROZEN_V3 / f"{name}.yml").read_text())
 
     return doc("properties"), doc("indicators"), normalise_deployment_facts(doc("deployment"))
 

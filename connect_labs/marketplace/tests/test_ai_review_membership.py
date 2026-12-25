@@ -8,6 +8,7 @@ NOT_FOUND; NOT_FOUND stays for a real "not a manager". All names invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -30,7 +31,7 @@ def stub_model(monkeypatch):
     monkeypatch.setattr(ai_review, "score_text", score_text)
 
 
-@pytest.fixture
+@built_once
 def world():
     # Managed through Connect: the owner's membership is Connect's org list, not a labs grant.
     owner_org = make_org("um-owner", name="UM Owner", connect_organization_id=CONNECT_ORG_ID)

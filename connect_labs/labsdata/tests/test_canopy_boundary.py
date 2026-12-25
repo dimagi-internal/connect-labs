@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.django_db
 REAL = Opportunity(id=921, name="Real opp", llo="LLO R")
 
 
-@pytest.fixture
+@built_once
 def real_visits():
     RawVisitCache.objects.bulk_create(
         [

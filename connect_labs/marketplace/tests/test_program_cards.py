@@ -7,6 +7,7 @@ import datetime as dt
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.marketplace import programs, queries
@@ -66,7 +67,7 @@ def user(db, django_user_model):
     return django_user_model.objects.create_user(username="staff", password="x")
 
 
-@pytest.fixture
+@built_once
 def market(db):
     """A realistic mix: an established program, one with a queue, one with
     demand and no supply, and a test program and ACE that must not leak."""

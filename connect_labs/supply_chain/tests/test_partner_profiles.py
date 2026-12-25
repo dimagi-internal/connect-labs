@@ -4,6 +4,7 @@ Placeholder names only (public repo).
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -24,7 +25,7 @@ def _op(name, **payload):
     )
 
 
-@pytest.fixture
+@built_once
 def partner():
     return LabsOrg.objects.create(slug="partner-b", name="Partner B")
 

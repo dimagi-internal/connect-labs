@@ -6,6 +6,7 @@ outsider sees nothing.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.mcp.testing import call_tool, mint_token
 from connect_labs.mcp.tool_registry import get_tool
@@ -59,7 +60,7 @@ def err(envelope):
     return envelope["result"]["structuredContent"]["error"]["code"]
 
 
-@pytest.fixture
+@built_once
 def world(db):
     org = make_org("bay-partners", name="Bay Partners")
     member = make_user("member")

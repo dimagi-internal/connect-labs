@@ -6,6 +6,7 @@ Through `call_operation`, the surface a screen, an MCP client and an agent share
 from datetime import date
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -19,7 +20,7 @@ OPP = 10611
 DAY = date(2026, 9, 22)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -28,7 +29,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def item(da):
     op(
         da,
@@ -55,7 +56,7 @@ def item(da):
     )
 
 
-@pytest.fixture
+@built_once
 def store(da):
     return op(
         da,

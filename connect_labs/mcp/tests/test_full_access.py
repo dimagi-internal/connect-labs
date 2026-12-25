@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from canopy_sdk.sign_offs import Approval, SignOffError, SignOffRequest, SignOffStatus
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,7 +30,7 @@ CALLBACK = "http://127.0.0.1:8765/cb"
 STATE = "s" * 16
 
 
-@pytest.fixture
+@built_once
 def alice(client, db):
     user = User.objects.create(username="alice", email="alice@dimagi.com")
     client.force_login(user)

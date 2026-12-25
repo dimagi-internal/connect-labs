@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import RequestFactory
 
 from connect_labs.audit_reviews import api_views, calls, service
@@ -21,7 +22,7 @@ def _fake_snapshot_reads(monkeypatch):
     monkeypatch.setattr(service, "read_run_state", lambda run: kc_state(run.kc, CASE["D"]["metrics"]))
 
 
-@pytest.fixture
+@built_once
 def opened():
     """A source with every proposed review open."""
     last = CASE["D"]["runs"][-1]["run_id"]

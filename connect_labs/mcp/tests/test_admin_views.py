@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
@@ -24,7 +25,7 @@ VALID_CALLBACK = "http://127.0.0.1:8765/cb"
 VALID_STATE = "x" * 16
 
 
-@pytest.fixture
+@built_once
 def logged_in_user(client, db):
     user = User.objects.create(username="tokenflow")
     client.force_login(user)

@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
@@ -42,7 +43,7 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def world():
     rutf = Commodity.objects.create(scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton")
     partner = LabsOrg.objects.create(slug="a-partner", name="A Partner")

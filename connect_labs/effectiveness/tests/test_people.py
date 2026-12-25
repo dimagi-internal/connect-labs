@@ -1,6 +1,7 @@
 """The seam from a scenario's places to the baseline's question."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.effectiveness import people
 from connect_labs.effectiveness.scenario import Scenario
@@ -37,7 +38,7 @@ def test_the_indicator_choices_lead_with_everywhere():
 # --- a country no survey can place is still sized "everywhere"; every country left out is named with why ---
 
 
-@pytest.fixture
+@built_once
 def places(db):
     """Nigeria, surveyed (diarrhoea in both states); Somalia, never surveyed but counted (IGME's national under-five
     mortality, and population and births in its regions); Liberia, outlined but never counted."""
@@ -152,7 +153,7 @@ def test_the_market_sizes_it_says_so_on_its_row_and_names_what_it_left_out(place
 # --- regions a country's survey has no figure for ---
 
 
-@pytest.fixture
+@built_once
 def patchy(places):
     """Nigeria with two regions its survey missed: Yobe, counted, and Borno, never counted."""
     from connect_labs.effectiveness.tests.helpers import boundary, value

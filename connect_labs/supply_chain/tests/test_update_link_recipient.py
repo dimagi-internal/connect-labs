@@ -7,6 +7,7 @@ recorded, and that it never changes who may use the link.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,12 +30,12 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     return _world(da)
 

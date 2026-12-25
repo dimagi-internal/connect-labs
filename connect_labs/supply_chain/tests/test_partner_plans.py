@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.labs.models import LabsOrg
@@ -29,7 +30,7 @@ def _day(days_ago):
     return (date.today() - timedelta(days=days_ago)).isoformat()
 
 
-@pytest.fixture
+@built_once
 def partner():
     return LabsOrg.objects.create(slug="partner-a", name="Partner A")
 

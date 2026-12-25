@@ -16,7 +16,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
+
+from connect_labs.utils import fast_yaml
 
 REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -24,7 +25,7 @@ IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 @pytest.fixture(scope="module")
 def measures():
-    return yaml.safe_load((REGISTRY / "indicators.yml").read_text())["measures"]
+    return fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())["measures"]
 
 
 def test_every_meta_key_is_an_identifier(measures):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.messaging.tests.fake_connectid import CLIENT_ID, SECRET, FakeConnectID
 
@@ -82,7 +83,7 @@ def handle_now(run_now):
     return run
 
 
-@pytest.fixture
+@built_once
 def worker(db):
     from connect_labs.workers.models import ConnectWorker
 

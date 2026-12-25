@@ -9,6 +9,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.analysis.config import VALID_AGGREGATIONS
@@ -17,7 +18,7 @@ from connect_labs.mcp.testing import call_tool, mint_token
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def auth_user(db):
     """User with a PAT AND a UserConnectToken (fully set up)."""
     user = User.objects.create(username="pltest")

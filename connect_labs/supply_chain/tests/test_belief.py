@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -38,7 +39,7 @@ def ago(days):
     return TODAY - timedelta(days=days)
 
 
-@pytest.fixture
+@built_once
 def item():
     commodity = Commodity.objects.create(
         scope_key=f"prog:{PROGRAM}",
@@ -120,7 +121,7 @@ def count(item, pt, kind, on, sachets):
     )
 
 
-@pytest.fixture
+@built_once
 def world(item):
     central = point("central", "central_store", min_months_of_stock=Decimal("2"), max_months_of_stock=Decimal("6"))
     partner = point(

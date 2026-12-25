@@ -11,6 +11,7 @@ likely to be wrong: a ModelForm that validates happily and then hands
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.models import Commodity, Item, Supplier
@@ -56,7 +57,7 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(
         scope_key=SCOPE, slug="rutf", name="Ready-to-use therapeutic food", base_unit="sachet", pack_unit="carton"

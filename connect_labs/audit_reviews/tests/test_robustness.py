@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.audit_reviews import engine, service
 from connect_labs.audit_reviews.models import SourceRun
@@ -205,7 +206,7 @@ def test_odd_figures_are_counted_in_a_warning():
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def source(db):
     d = SimpleNamespace(
         id=950,

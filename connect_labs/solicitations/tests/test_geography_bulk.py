@@ -18,6 +18,7 @@ import csv
 import io
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
@@ -32,7 +33,7 @@ pytestmark = pytest.mark.django_db
 KIND = "solicitations.geography_links"
 
 
-@pytest.fixture
+@built_once
 def directory():
     bay = make_org("bay-health", name="Bay Health")
     OrgProfile.objects.create(org=bay, countries=["Somalia"], country_iso3="SOM")
@@ -47,7 +48,7 @@ def directory():
     return {"bay": bay, "kano": kano, "quiet": quiet}
 
 
-@pytest.fixture
+@built_once
 def support():
     return make_user("support", staff=True, email="support@dimagi.com")
 

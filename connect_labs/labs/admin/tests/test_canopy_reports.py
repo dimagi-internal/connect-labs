@@ -9,6 +9,7 @@ import pytest
 import time_machine
 from canopy_sdk import fetch, products
 from canopy_sdk.keys import generate_private_key, private_pem
+from canopy_sdk.testing.built_once import built_once
 from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -168,7 +169,7 @@ def worker():
         yield it
 
 
-@pytest.fixture
+@built_once
 def staff(client):
     user = get_user_model().objects.create_user(username="staff-name", email="s@dimagi.com", password="pw")
     client.force_login(user)

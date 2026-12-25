@@ -6,6 +6,7 @@ import datetime as dt
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.pulse import ingest
@@ -35,7 +36,7 @@ WORK = {
 }
 
 
-@pytest.fixture
+@built_once
 def opp():
     return PulseOpportunity.objects.create(
         opportunity_id=765,
@@ -106,7 +107,7 @@ def _pages(rows):
     return fake
 
 
-@pytest.fixture
+@built_once
 def works_cursor(opp):
     return PulseCursor.objects.create(opportunity_id=765, endpoint=ingest.WORKS_ENDPOINT, last_id=1)
 

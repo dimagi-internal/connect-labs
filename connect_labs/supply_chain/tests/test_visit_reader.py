@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -47,7 +48,7 @@ AMOX_LINES = [
 ]
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(program_id=PROGRAM, opportunity_id=OPP, caller=SYSTEM)
 
@@ -67,7 +68,7 @@ def _item(sku, slug, base, pack, per):
     )
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return _item("rutf-150", "rutf", "sachet", "carton", 150)
 
@@ -82,7 +83,7 @@ def amox():
     return _item("amox-100", "amoxicillin", "tablet", "box", 100)
 
 
-@pytest.fixture
+@built_once
 def store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="partner-store", name="Partner store", kind="regional_store", source="we_recorded"
@@ -101,7 +102,7 @@ def _rule(item, store, lines, **extra):
     )
 
 
-@pytest.fixture
+@built_once
 def rutf_rule(rutf, store):
     return _rule(rutf, store, RUTF_LINES)
 

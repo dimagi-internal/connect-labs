@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.hqdata import purge
@@ -54,7 +55,7 @@ def test_a_connect_person_without_commcare_is_asked_not_sent_to_commcare(client,
     assert client.session["commcare_oauth_next"] == "/commcare/projects/7/"
 
 
-@pytest.fixture
+@built_once
 def disconnected_admin(client):
     """A Connect person who added a project long ago and has since disconnected CommCare."""
     user = UserFactory()

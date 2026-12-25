@@ -19,6 +19,7 @@ from unittest import mock
 
 import pytest
 from canopy_sdk import consumer, contract
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -57,7 +58,7 @@ def labsdata(enabled, canopy_agents):
     return enabled
 
 
-@pytest.fixture
+@built_once
 def real_visits(db):
     RawVisitCache.objects.bulk_create(
         [

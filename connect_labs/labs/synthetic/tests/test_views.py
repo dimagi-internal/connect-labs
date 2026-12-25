@@ -1,4 +1,5 @@
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.urls import reverse
@@ -15,14 +16,14 @@ def _clear_cache():
     registry.invalidate_cache()
 
 
-@pytest.fixture
+@built_once
 def user(db):
     # This page wraps REAL Connect opps, which is for Dimagi staff; the non-staff
     # refusals are tested at the end with their own user.
     return get_user_model().objects.create_user(username="tester", password="pw", is_staff=True)
 
 
-@pytest.fixture
+@built_once
 def authed_client(client, user):
     client.force_login(user)
     session = client.session
@@ -52,7 +53,7 @@ def authed_client_no_context(client, user):
     return client
 
 
-@pytest.fixture
+@built_once
 def authed_client_with_context(client, user):
     client.force_login(user)
     session = client.session
@@ -257,7 +258,7 @@ def test_create_context_panel_shows_opp_name_and_org(authed_client_with_context)
 # ---- a member who is not Dimagi staff may not wrap or change a REAL opportunity ----
 
 
-@pytest.fixture
+@built_once
 def member_client(client, db):
     member = get_user_model().objects.create_user(username="member", password="pw", email="m@partner.org")
     client.force_login(member)

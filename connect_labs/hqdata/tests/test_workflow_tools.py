@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 import connect_labs.hqdata.mcp_workflow_tools  # noqa: F401 -- registers the tools
 from connect_labs.hqdata.access import create_project
@@ -30,12 +31,12 @@ def call(tool, user, **args):
     return get_tool(tool).handler(user=user, **args)
 
 
-@pytest.fixture
+@built_once
 def me():
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(me):
     project = create_project(me, "demo", hq_host=HOST, can_read_domain=lambda: True)
     for i, name in enumerate(["ann", "ann", "bob"]):
@@ -51,7 +52,7 @@ def project(me):
     return project
 
 
-@pytest.fixture
+@built_once
 def pipeline(me, project):
     return call(
         "commcare_pipeline_save", me, project_id=project.pk, name="per worker", store_kind="forms", schema=SCHEMA

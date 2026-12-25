@@ -1,6 +1,10 @@
+import contextlib
 import datetime
+import itertools
 
 import pytest
+from canopy_sdk.testing import built_once as built_once_plugin
+from canopy_sdk.testing.built_once import browser, built_once
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APIClient, APIRequestFactory
@@ -28,9 +32,85 @@ def _every_page_is_imported():
     get_resolver().url_patterns
 
 
+#: pytest-django's, as one a `@built_once` world may sign in.
+client = built_once(browser)
+
+
+@contextlib.contextmanager
+def _as_every_test_has_it():
+    """What this file's autouse fixtures give every test, for a `@built_once` world: it is built between tests."""
+    from connect_labs.effectiveness import sizing_hooks
+
+    cache.clear()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sizing_hooks, "national_figures", lambda: {})
+        _install_fake_canopy(patch)
+        yield
+    cache.clear()
+
+
+built_once_plugin.configure(whole_run=["connect_labs"], around_build=_as_every_test_has_it)
+
+
+@pytest.fixture(scope="session")
+def _media_folders(tmp_path_factory):
+    root = tmp_path_factory.mktemp("media")
+    return (str(root / str(n)) for n in itertools.count())
+
+
 @pytest.fixture(autouse=True)
-def media_storage(settings, tmpdir):
-    settings.MEDIA_ROOT = tmpdir.strpath
+def media_storage(settings, _media_folders):
+    """A media folder of its own for each test. Django makes it when a file is first saved: making one for all
+    24,000 tests cost the suite about 50 seconds."""
+    settings.MEDIA_ROOT = next(_media_folders)
+
+
+# What Django's flush puts back after emptying it, so it is not emptied.
+_KEPT_ON_FLUSH = {"django_migrations", "django_content_type", "auth_permission"}
+
+
+def _empty_the_tables_with_rows(connection) -> None:
+    """Django's flush for a test that commits, without its cost: that TRUNCATEs every table and rebuilds every
+    permission, about a second a test. A test writes to a few tables, so delete from those that hold a row. The
+    deletes skip foreign key triggers, since everything that could refer to a deleted row goes with it."""
+    quote = connection.ops.quote_name
+    tables = [
+        t
+        for t in connection.introspection.django_table_names(only_existing=True, include_views=False)
+        if t not in _KEPT_ON_FLUSH
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            " UNION ALL ".join(
+                f"SELECT {i} WHERE EXISTS (SELECT 1 FROM {quote(t)})" for i, t in enumerate(tables)  # nosec B608
+            )
+        )
+        with_rows = [tables[i] for (i,) in cursor.fetchall()]
+        if with_rows:
+            cursor.execute("SET session_replication_role = replica")
+            cursor.execute("; ".join(f"DELETE FROM {quote(t)}" for t in with_rows))  # nosec B608
+            cursor.execute("SET session_replication_role = DEFAULT")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _tests_that_commit_clean_up_cheaply():
+    from django.db import connections
+    from django.test import TransactionTestCase
+
+    original = TransactionTestCase._fixture_teardown
+
+    def teardown(self):
+        # TestCase has its own teardown (a rollback), so only a test that commits comes here.
+        names = list(self._databases_names(include_mirrors=False))
+        if self.available_apps is None and all(connections[n].vendor == "postgresql" for n in names):
+            for name in names:
+                _empty_the_tables_with_rows(connections[name])
+        else:
+            original(self)
+
+    TransactionTestCase._fixture_teardown = teardown
+    yield
+    TransactionTestCase._fixture_teardown = original
 
 
 _COLLECTED_ON = datetime.date.today()
@@ -131,6 +211,10 @@ def _labs_national_off(request, monkeypatch):
 def fake_canopy(monkeypatch):
     """canopy's site agents API, faked: by default it agrees with labs' ticks
     (``connect_labs/testing/fake_canopy.py``); ``fake_canopy.set(...)`` to say otherwise."""
+    return _install_fake_canopy(monkeypatch)
+
+
+def _install_fake_canopy(monkeypatch):
     from connect_labs.labs import canopy_settings
     from connect_labs.testing.fake_canopy import FakeCanopy
 

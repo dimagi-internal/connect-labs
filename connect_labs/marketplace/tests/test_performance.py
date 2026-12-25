@@ -12,6 +12,7 @@ All data invented.
 import datetime as dt
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.marketplace import queries
@@ -46,7 +47,7 @@ def _org(i, round_):
     return org
 
 
-@pytest.fixture
+@built_once
 def many(db):
     """Enough organisations that a per-row query is visible in the count."""
     round_ = Solicitation.objects.create(

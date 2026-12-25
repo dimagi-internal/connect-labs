@@ -13,6 +13,7 @@ from decimal import Decimal
 from io import StringIO
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.pulse import ingest
@@ -77,14 +78,14 @@ class FakeClient:
         return False
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(
         opportunity_id=765, name="Mother Baby Wellness (Nigeria)", usd_per_service="0.70", is_active=True
     )
 
 
-@pytest.fixture
+@built_once
 def cursor(db):
     """An already-positioned cursor — the steady state.
 
@@ -100,7 +101,7 @@ def cursor(db):
     )
 
 
-@pytest.fixture
+@built_once
 def fresh_cursor(db):
     """Never polled — the first-run case."""
     return PulseCursor.objects.create(opportunity_id=765, endpoint=ingest.VISITS_ENDPOINT)

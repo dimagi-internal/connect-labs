@@ -13,6 +13,7 @@ import re
 from html import unescape
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -29,7 +30,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -53,7 +54,7 @@ def scoped(client, django_user_model, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def world(da):
     def org(slug, name):
         return op(da, "org_upsert", data={"slug": slug, "name": name})["id"]

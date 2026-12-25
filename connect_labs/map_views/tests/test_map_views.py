@@ -13,6 +13,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
 
@@ -72,7 +73,7 @@ NEED = {
 }
 
 
-@pytest.fixture
+@built_once
 def owner():
     return make_user("owner")
 
@@ -175,7 +176,7 @@ def test_a_private_view_and_a_signed_out_reader(client, owner):
 # -- internal: who answered a call, by area -------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def call_with_respondents():
     owner_org = make_org("call-owner")
     call = make_call(owner_org)

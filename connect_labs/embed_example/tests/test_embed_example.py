@@ -10,6 +10,7 @@ import jwt
 import pytest
 from canopy_sdk.contract import jwk_thumbprint
 from canopy_sdk.keys import generate_private_key, private_pem
+from canopy_sdk.testing.built_once import built_once
 from django.core.management import CommandError, call_command
 from django.test import Client
 from django.utils import timezone
@@ -43,14 +44,14 @@ def example(settings, pem):
     settings.EMBED_EXAMPLE_RESOURCES = RESOURCES
 
 
-@pytest.fixture
+@built_once
 def generated_opp():
     return SyntheticOpportunity.objects.create(
         opportunity_id=10001, labs_only=True, enabled=True, gdrive_folder_id="f1", generated_folder_id="f1"
     )
 
 
-@pytest.fixture
+@built_once
 def person():
     user = UserFactory(username="pat")
     UserConnectToken.objects.create(
@@ -198,7 +199,7 @@ def test_registration_needs_a_key(settings):
 # --- the example's own pages ------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def signed_in(client, person):
     client.force_login(person)
     return client

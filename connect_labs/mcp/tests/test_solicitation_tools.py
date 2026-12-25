@@ -8,6 +8,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -52,7 +53,7 @@ def err(envelope):
     return envelope["result"]["structuredContent"]["error"]["code"]
 
 
-@pytest.fixture
+@built_once
 def world(db):
     owner_org = make_org("owner-org", name="Owner Org")
     owner = make_user("owner")

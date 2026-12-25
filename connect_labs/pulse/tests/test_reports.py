@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.pulse import reports
@@ -25,7 +26,7 @@ def _ts(y, m, d, h=12):
     return datetime(y, m, d, h, tzinfo=dt_timezone.utc)
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(
         opportunity_id=901, name="Cholera response", org_slug="pride", program_id=77, country="NG"

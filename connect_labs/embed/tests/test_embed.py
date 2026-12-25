@@ -11,6 +11,7 @@ import jwt
 import pytest
 from canopy_sdk.contract import JWT_BEARER_GRANT
 from canopy_sdk.keys import generate_private_key, public_jwk
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth.models import AnonymousUser
 from django.http import HttpResponse
 from django.test import RequestFactory
@@ -55,12 +56,12 @@ def _org_data(monkeypatch):
     )
 
 
-@pytest.fixture
+@built_once
 def key():
     return generate_private_key("EdDSA")
 
 
-@pytest.fixture
+@built_once
 def client_row(key):
     return EmbedClient.objects.create(
         client_id="connect",
@@ -72,7 +73,7 @@ def client_row(key):
     )
 
 
-@pytest.fixture
+@built_once
 def person():
     user = UserFactory(username="pat")
     UserConnectToken.objects.create(
@@ -457,7 +458,7 @@ def test_the_sandbox_shell_may_sit_under_an_embedder(client, client_row):
 # --- what a session may reach ----------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def live_session(key, client_row, person):
     raw = "raw-session-token"
     from canopy_sdk.contract import token_checksum

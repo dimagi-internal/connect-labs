@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.cache import cache
 
 from connect_labs.hqdata import catchup
@@ -14,21 +15,21 @@ from connect_labs.hqdata.tests.test_pipelines import by_username, store_form
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def alice(db):
     from connect_labs.users.tests.factories import UserFactory
 
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(alice):
     from connect_labs.hqdata.access import create_project
 
     return create_project(alice, "demo", hq_host="www.commcarehq.org", can_read_domain=lambda: True)
 
 
-@pytest.fixture
+@built_once
 def per_worker(project, alice):
     for i, who in enumerate(("ann", "ann", "bob", "cy")):
         store_form(project, f"f{i}", who, "1")

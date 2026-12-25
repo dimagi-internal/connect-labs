@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 from django.utils import timezone
@@ -15,7 +16,7 @@ from connect_labs.labs.models import UserOCSToken
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def user():
     return get_user_model().objects.create_user(username="manager", password="p")
 

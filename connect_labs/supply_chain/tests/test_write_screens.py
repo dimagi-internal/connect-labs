@@ -15,6 +15,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.models import Commodity, Outreach, Quote, Supplier, Tender
@@ -62,19 +63,19 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(
         scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton", base_per_pack=150
     )
 
 
-@pytest.fixture
+@built_once
 def supplier():
     return Supplier.objects.enrol(scope_key=SCOPE, name="Northwind Foods", type="manufacturer", country="NG")
 
 
-@pytest.fixture
+@built_once
 def a_tender(rutf):
     return Tender.objects.create(
         program_id=PROGRAM,

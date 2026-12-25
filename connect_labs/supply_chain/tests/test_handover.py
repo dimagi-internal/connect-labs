@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every place, person and figure here is invented.
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -52,7 +53,7 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton")
 
@@ -63,12 +64,12 @@ def point(slug, name, kind="regional_store", **extra):
     )
 
 
-@pytest.fixture
+@built_once
 def warehouse():
     return point("warehouse", "Central warehouse", "central_store")
 
 
-@pytest.fixture
+@built_once
 def places():
     return [point(slug, name, "facility") for slug, name in (("wuse", "Wuse PHC"), ("garki", "Garki PHC"))]
 

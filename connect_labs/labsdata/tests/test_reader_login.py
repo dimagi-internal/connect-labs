@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 import psycopg2
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.utils import timezone
 
@@ -45,7 +46,7 @@ def no_grants_left_behind():
     clear()
 
 
-@pytest.fixture
+@built_once
 def cache():
     RawVisitCache.objects.bulk_create(
         [

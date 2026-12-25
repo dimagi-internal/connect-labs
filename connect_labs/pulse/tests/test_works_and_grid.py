@@ -12,6 +12,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.pulse import ingest
@@ -53,7 +54,7 @@ class FakeWorksClient:
         return self.rows[offset : offset + self.page_size]
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(
         opportunity_id=765, name="Mother Baby Wellness (Nigeria)", org_slug="connect-nigeria", program_id=42

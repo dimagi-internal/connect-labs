@@ -9,6 +9,7 @@ THIS REPOSITORY IS PUBLIC. Every name and id is invented; see access_relations_w
 import logging
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -24,7 +25,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.real_standing]
 CONNECT = {"X": 501, "Y": 502, "Z": 503, "W": 504, "N": 505}
 
 
-@pytest.fixture
+@built_once
 def w():
     world = worlds.build()
     tender_b = world.rows["tender_b"]

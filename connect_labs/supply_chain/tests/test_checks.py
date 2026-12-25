@@ -10,6 +10,7 @@ it, and if it re-reported states there would be two paths to the same fact.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.checks import CATEGORIES, KIND_CATEGORIES, KINDS
@@ -23,7 +24,7 @@ OPP = 10501
 TODAY = date.today()
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -32,7 +33,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def rutf_without_course(da):
     return op(
         da,

@@ -1,6 +1,7 @@
 """The surface Dimagi staff configure per opportunity or per person (surfaces.py, labs Settings ``connect_web``)."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.connect_web import mcp_tools, service, surfaces
@@ -29,7 +30,7 @@ def mocked(monkeypatch):
     monkeypatch.setattr(service, "get_opportunity", lambda s, oid: fakes.opportunity())
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

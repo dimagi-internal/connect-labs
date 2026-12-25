@@ -6,6 +6,7 @@ with "deadlock detected". One order for all three rules that out. All data inven
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -27,12 +28,12 @@ SHEET = [
 ]
 
 
-@pytest.fixture
+@built_once
 def org():
     return LabsOrg.objects.create(slug="larkspur-aid", name="Larkspur Aid")
 
 
-@pytest.fixture
+@built_once
 def call(org):
     call = Solicitation.objects.create(
         owner_org=dimagi_org(), slug="lantern-2026", title="Lantern", status="closed", response_spreadsheet_id="x"

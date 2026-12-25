@@ -10,6 +10,7 @@ visitor may and may not reach.
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -29,7 +30,7 @@ def op(name, **payload):
     return call_operation(name, SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM), payload)
 
 
-@pytest.fixture
+@built_once
 def open_tender():
     op(
         "commodity_upsert",

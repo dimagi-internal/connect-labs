@@ -13,6 +13,7 @@ import datetime
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -46,7 +47,7 @@ def _synthetic(program_id):
     )
 
 
-@pytest.fixture
+@built_once
 def da(db):
     _synthetic(PROGRAM)
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
@@ -69,7 +70,7 @@ def op(da, name, when, *, channel="command", actor=None, program=PROGRAM, **payl
         return call_operation(name, da, payload, channel=channel)
 
 
-@pytest.fixture
+@built_once
 def base(da):
     op(
         da,

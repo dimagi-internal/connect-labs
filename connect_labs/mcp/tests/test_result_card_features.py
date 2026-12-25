@@ -12,6 +12,7 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 from connect_labs.labs import canopy_panel
@@ -33,7 +34,7 @@ ROWS = [
 CACHED_AT = "2026-10-23T09:00:00+00:00"
 
 
-@pytest.fixture
+@built_once
 def owner():
     return get_user_model().objects.create_user(username="card-owner", password="x")
 

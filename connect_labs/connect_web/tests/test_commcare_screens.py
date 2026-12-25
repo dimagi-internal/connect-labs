@@ -4,6 +4,7 @@ hands the player for CommCare's home screen, and nothing it shouldn't."""
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -15,7 +16,7 @@ from . import fakes
 OPP = fakes.OPP_UUID
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

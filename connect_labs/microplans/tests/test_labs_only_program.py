@@ -13,6 +13,7 @@ membership check. Real programs (PKs below the floor) are untouched.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.synthetic.models import LabsLocalRecord, SyntheticOpportunity
 from connect_labs.microplans.core.data_access import TYPE_PLAN, ProgramPlanDataAccess
@@ -37,7 +38,7 @@ _HULLS = {
 _EMPTY = {"type": "FeatureCollection", "features": []}
 
 
-@pytest.fixture
+@built_once
 def synthetic_program(db):
     opp = SyntheticOpportunity.objects.create(
         opportunity_id=10_007,

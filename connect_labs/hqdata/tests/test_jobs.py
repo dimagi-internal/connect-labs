@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.hqdata import sync as sync_module
@@ -23,12 +24,12 @@ pytestmark = pytest.mark.django_db
 HOST = "www.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def owner(db):
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(owner):
     project = create_project(owner, "demo", hq_host=HOST, can_read_domain=lambda: True)
     HQSource.objects.create(project=project, kind="forms")

@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -33,7 +34,7 @@ def _op(name, **payload):
     return call_operation(name, _access(), payload)
 
 
-@pytest.fixture
+@built_once
 def network():
     Commodity.objects.create(
         scope_key=scope_key(program_id=PROGRAM), slug="a-product", name="A Product", base_unit="unit"

@@ -11,6 +11,7 @@ THIS REPOSITORY IS PUBLIC. Every supplier and person here is invented.
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.tests import test_history_timeline as timeline
@@ -33,7 +34,7 @@ def _rows(body):
     return {re.search(r'data-supplier-id="(\d+)"', r).group(1): r for r in rows}
 
 
-@pytest.fixture
+@built_once
 def asked(da, base):
     tender_id = base["tender"]["id"]
     op(da, "tender_open", AUG_3, tender_id=tender_id)

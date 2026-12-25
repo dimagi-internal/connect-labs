@@ -11,6 +11,7 @@ import json
 import random
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.microplans.followup import service, survey
@@ -112,7 +113,7 @@ def test_the_firms_progress_carries_no_key():
 # --- labs-side: the awarded firm, recorded visits, the tools and the page ----------------------
 
 
-@pytest.fixture
+@built_once
 def awarded(db):
     owner_org = make_org("owner-org")
     owner = make_user("owner-u")

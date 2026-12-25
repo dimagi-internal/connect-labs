@@ -19,7 +19,6 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic import snapshot as snap
 from connect_labs.semantic.compiler import (
@@ -31,6 +30,7 @@ from connect_labs.semantic.compiler import (
     validate_properties_doc,
 )
 from connect_labs.semantic.tests.pg import connect_or_skip
+from connect_labs.utils import fast_yaml
 
 VISIT_SQL = "SELECT * FROM ma_fixture_visits"
 AS_OF = "DATE '2026-06-30'"
@@ -87,8 +87,8 @@ def test_a_registry_without_anchors_compiles_exactly_as_before(compile_fn):
     when anchors are declared. Stripping that CTE back to its one-line form gives
     the unanchored statement byte for byte, and the unanchored form is the
     one-line `props AS (SELECT * FROM props_N)` it has always been."""
-    props_doc = yaml.safe_load((KMC / "properties.yml").read_text())
-    registry = yaml.safe_load((KMC / "indicators.yml").read_text())
+    props_doc = fast_yaml.safe_load((KMC / "properties.yml").read_text())
+    registry = fast_yaml.safe_load((KMC / "indicators.yml").read_text())
     anchored = copy.deepcopy(props_doc)
     anchored["entity"]["month_anchors"] = {"d60": "first_visit::date + 60"}
 

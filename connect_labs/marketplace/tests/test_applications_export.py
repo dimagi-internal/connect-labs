@@ -5,6 +5,7 @@ import io
 
 import openpyxl
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,7 +30,7 @@ def _day(n):
     return timezone.make_aware(dt.datetime(2026, 11, n, 9, 30))
 
 
-@pytest.fixture
+@built_once
 def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),

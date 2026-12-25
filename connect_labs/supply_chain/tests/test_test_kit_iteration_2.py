@@ -13,6 +13,7 @@ THIS REPOSITORY IS PUBLIC. Every organisation, product and number is invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -36,7 +37,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -64,7 +65,7 @@ def scoped(client, django_user_model, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(
         da,
@@ -225,7 +226,7 @@ class TestTheRequirementPicker:
 # ---- the approver's signed confirmation, uploaded ---------------------------
 
 
-@pytest.fixture
+@built_once
 def aqualytic_link(da, world):
     return op(
         da,

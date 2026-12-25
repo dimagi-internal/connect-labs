@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 # Trigger @register side effect
@@ -9,7 +10,7 @@ from connect_labs.labs.synthetic.models import SyntheticOpportunity
 from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="t", password="p")
 

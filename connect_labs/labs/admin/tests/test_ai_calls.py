@@ -1,6 +1,7 @@
 """Labs Admin › AI calls: staff see who answers each call, change it, go back to the default, and try them."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
@@ -20,7 +21,7 @@ def labs(settings, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
-@pytest.fixture
+@built_once
 def staff(client):
     user = get_user_model().objects.create_user(username="s", email="s@dimagi.com", password="pw")
     client.force_login(user)

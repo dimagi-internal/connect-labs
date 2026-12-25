@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.hqdata import purge
@@ -31,7 +32,7 @@ from connect_labs.users.tests.factories import UserFactory
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def project(db):
     project = add_project(UserFactory(), storage_mode="persistent", last_synced_at=timezone.now())
     HQForm.objects.bulk_create([HQForm(project_id=project.pk, form_id=f"f{i}") for i in range(7)])

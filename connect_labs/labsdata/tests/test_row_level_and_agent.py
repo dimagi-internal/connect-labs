@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.audit_trail.models import AuditEvent
@@ -43,7 +44,7 @@ def _visit(opp, n, **extra):
     )
 
 
-@pytest.fixture
+@built_once
 def cache():
     RawVisitCache.objects.bulk_create([_visit(OPP.id, n) for n in range(6)] + [_visit(OTHER.id, n) for n in range(3)])
 

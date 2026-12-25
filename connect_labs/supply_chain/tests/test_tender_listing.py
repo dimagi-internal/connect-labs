@@ -4,6 +4,7 @@ THIS REPOSITORY IS PUBLIC. Every company and figure here is invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -24,12 +25,12 @@ def op(name, **payload):
     return call_operation(name, SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM), payload)
 
 
-@pytest.fixture
+@built_once
 def publisher():
     return LabsOrg.objects.create(slug="sahel-health", name="Sahel Health Initiative")
 
 
-@pytest.fixture
+@built_once
 def listing(publisher):
     op("commodity_upsert", data={"slug": "rutf", "name": "RUTF", "category": "therapeutic_food"})
     made = op(

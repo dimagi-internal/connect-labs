@@ -8,6 +8,7 @@ any logged-in user so those cross-app flows don't break.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.urls import reverse
@@ -20,7 +21,7 @@ def dimagi_user(db):
     return get_user_model().objects.create_user(username="staff", email="staff@dimagi.com", password="pw")
 
 
-@pytest.fixture
+@built_once
 def external_user(db):
     return get_user_model().objects.create_user(username="ext", email="partner@external.com", password="pw")
 

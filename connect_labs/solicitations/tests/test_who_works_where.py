@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.marketplace.models import OrgProfile
@@ -67,7 +68,7 @@ def ask(*places):
     )
 
 
-@pytest.fixture
+@built_once
 def orgs():
     works_in("all-of-west", WEST)
     works_in("both-districts", MBARARA, KABALE)
@@ -172,7 +173,7 @@ def test_a_place_that_cannot_be_found_is_an_error_on_the_page(client, orgs):
 # -- an answer on a call is the organisation's answer ------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def firm():
     org, user = make_org("firm-org"), make_user("applicant")
     grant(user, org)

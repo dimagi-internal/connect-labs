@@ -9,6 +9,7 @@ with None, so workflows that never read HQ are unaffected.
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 import connect_labs.mcp.tools.workflow_history  # noqa: F401  -- triggers @register
@@ -16,7 +17,7 @@ from connect_labs.labs.integrations.commcare import cchq_tokens
 from connect_labs.mcp.tool_registry import get_tool
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="t", password="p")
 

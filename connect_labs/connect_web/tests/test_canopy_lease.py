@@ -14,6 +14,7 @@ import httpx
 import pytest
 from canopy_sdk.jose import decode, unverified_header
 from canopy_sdk.keys import generate_private_key, private_pem, public_jwk
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -49,7 +50,7 @@ def canopy(settings, monkeypatch):
     return fake
 
 
-@pytest.fixture
+@built_once
 def worker2(db):
     return PoolWorker.objects.create(phone_number="+74260000002", display_name="Test Worker 2", backup_code="1")
 

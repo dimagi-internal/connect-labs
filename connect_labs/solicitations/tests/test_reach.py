@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -63,7 +64,7 @@ def boundaries(monkeypatch):
     monkeypatch.setattr(reach, "_regions", lambda iso: [KANO, LAGOS] if iso == "NGA" else [])
 
 
-@pytest.fixture
+@built_once
 def world():
     org = make_org("firm-org")
     member = make_user("member")
@@ -194,7 +195,7 @@ def test_a_call_link_asks_no_ratings(client, world):
 # -- a response -----------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def call(world):
     return SolicitationsDataAccess(user=world["owner"]).create_solicitation(
         {"title": "Survey", "description": "d", "solicitation_type": "rfp", "status": "active", "is_public": True},

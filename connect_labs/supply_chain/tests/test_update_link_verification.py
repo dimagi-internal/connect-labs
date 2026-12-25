@@ -9,6 +9,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -40,12 +41,12 @@ def fake_ocs():
         yield FakeOCS
 
 
-@pytest.fixture
+@built_once
 def world():
     return _world(SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM))
 
 
-@pytest.fixture
+@built_once
 def issued(world):
     issuer = UserFactory()
     da = SupplyDataAccess(access_token="unused", program_id=PROGRAM, user=issuer, caller=SYSTEM)

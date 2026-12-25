@@ -4,6 +4,7 @@
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs import canopy
 from connect_labs.labs.models import LabsOrg
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.django_db
 ANSWER = "Through the customer lists of solar vendors in Tamale and Kumasi."
 
 
-@pytest.fixture
+@built_once
 def round_():
     applicant = LabsOrg.objects.create(slug="fenwick", name="Fenwick Trust")
     call = Solicitation.objects.create(

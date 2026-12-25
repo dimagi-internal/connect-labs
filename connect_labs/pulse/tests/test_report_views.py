@@ -10,26 +10,26 @@ from __future__ import annotations
 from datetime import datetime
 from datetime import timezone as dt_timezone
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from connect_labs.pulse.models import PulseOpportunity, PulseReport, PulseRollup, PulseWork
 
 
-@pytest.fixture
+@built_once
 def author(db):
     return get_user_model().objects.create_user(username="author", password="x")
 
 
-@pytest.fixture
+@built_once
 def opp(db):
     return PulseOpportunity.objects.create(
         opportunity_id=901, name="Cholera response", org_slug="pride", program_id=77, country="NG"
     )
 
 
-@pytest.fixture
+@built_once
 def report(db, opp):
     return PulseReport.objects.create(
         slug="tok123",

@@ -10,6 +10,7 @@ import json
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
@@ -46,7 +47,7 @@ def boundaries(monkeypatch):
     monkeypatch.setattr(service_areas, "_resolve_geometry", lambda desc: SHAPES.get(desc["name"]))
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owner-org")
     owner = make_user("owner")

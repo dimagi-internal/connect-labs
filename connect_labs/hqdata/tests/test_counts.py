@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.hqdata.counts import refresh_counts
@@ -12,7 +13,7 @@ from connect_labs.hqdata.tests.test_sync import FakeBackend, form
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def project(db):
     project = HQProject.objects.create(domain="demo")
     HQSource.objects.create(project=project, kind="forms")

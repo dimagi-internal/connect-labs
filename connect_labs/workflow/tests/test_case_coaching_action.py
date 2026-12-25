@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-import yaml
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 from connect_labs.semantic import case_states as cs
+from connect_labs.utils import fast_yaml
 from connect_labs.workflow import actions
 from connect_labs.workflow import case_briefing as cb
 from connect_labs.workflow.actions import ActionError, commit, preview
@@ -18,7 +19,7 @@ from connect_labs.workflow.coach_charts import case_chart, case_types, render, s
 from connect_labs.workflow.coach_charts import types as chart_types
 from connect_labs.workflow.tests.test_coach_image import RUN, _definition
 
-PROPS = yaml.safe_load(
+PROPS = fast_yaml.safe_load(
     (Path(__file__).resolve().parents[2] / "semantic" / "registry" / "kmc" / "properties.yml").read_text()
 )
 CATALOG = cs.catalog(PROPS)
@@ -115,7 +116,7 @@ class FakeCases:
         return cs.case_series(PROPS)
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="manager", password="p")
 

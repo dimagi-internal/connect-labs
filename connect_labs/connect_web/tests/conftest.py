@@ -1,4 +1,5 @@
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from cryptography.fernet import Fernet
 from django.core.cache import cache
 
@@ -9,6 +10,9 @@ from connect_labs.connect_web.models import PoolWorker
 from connect_labs.users.models import User
 
 from . import fakes
+
+#: One for the run: rows a `@built_once` world encrypted must open in every test.
+ENCRYPTION_KEY = Fernet.generate_key().decode()
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +25,7 @@ def _connect_web_settings(settings):
     settings.CONNECT_WEB_HQ_HOSTS = ["www.commcarehq.org"]
     settings.CONNECT_WEB_ALLOWED_EMAILS = []
     settings.CONNECT_WEB_IDLE_TAKEOVER_MINUTES = 60
-    settings.LABS_FIELD_ENCRYPTION_KEYS = [Fernet.generate_key().decode()]
+    settings.LABS_FIELD_ENCRYPTION_KEYS = [ENCRYPTION_KEY]
     settings.CONNECT_WEB_FORMPLAYER_URL = fakes.FORMPLAYER
     settings.CONNECT_WEB_FORMPLAYER_KEY = fakes.fake_formplayer.KEY
     settings.CONNECT_WEB_MEDIA_MAX_BYTES = 4 * 1048576 - 1024
@@ -83,21 +87,21 @@ def player_warms(monkeypatch):
     return calls
 
 
-@pytest.fixture
+@built_once
 def pool_worker(db):
     return PoolWorker.objects.create(phone_number="+74260000001", display_name="Test Worker 1", backup_code="123456")
 
 
-@pytest.fixture
+@built_once
 def staff(db):
     return User.objects.create(username="staffer", email="staffer@dimagi.com")
 
 
-@pytest.fixture
+@built_once
 def other_staff(db):
     return User.objects.create(username="colleague", email="colleague@dimagi.com", name="Col League")
 
 
-@pytest.fixture
+@built_once
 def outsider(db):
     return User.objects.create(username="outsider", email="outsider@example.com")

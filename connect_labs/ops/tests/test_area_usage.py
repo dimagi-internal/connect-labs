@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 from canopy_sdk.products import manifest_version
+from canopy_sdk.testing.built_once import built_once
 from django.conf import settings
 from django.core.cache import cache
 
@@ -60,12 +61,12 @@ def _fresh_cache():
     cache.clear()
 
 
-@pytest.fixture
+@built_once
 def alice(db):
     return User.objects.create(username="area-usage-alice", email="alice@partner.org")
 
 
-@pytest.fixture
+@built_once
 def bob(db):
     return User.objects.create(username="area-usage-bob", email="bob@dimagi.com")
 
@@ -128,7 +129,7 @@ def _umami(rows=(), before=({"x": "/", "y": 1},), error=None):
         yield asked
 
 
-@pytest.fixture
+@built_once
 def week_of_use(alice, bob):
     # Workflows: two people, three requests, one change, one failure with a class name.
     shared = uuid.uuid4().hex

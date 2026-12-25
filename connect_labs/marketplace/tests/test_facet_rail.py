@@ -6,6 +6,7 @@ answer rather than replacing it.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.http import QueryDict
 from django.urls import reverse
 
@@ -20,7 +21,7 @@ def user(db, django_user_model):
     return django_user_model.objects.create_user(username="staff", password="x", email="staff@dimagi.com")
 
 
-@pytest.fixture
+@built_once
 def network(db):
     ug = make_partner("Northlake Maternal Health Network", "NMHN", countries=["Uganda"], delivers=["kmc"])
     mw = make_partner("Serrano Child Nutrition Foundation", "SCNF", countries=["Malawi"])

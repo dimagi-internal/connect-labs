@@ -15,6 +15,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.models import Award
@@ -55,7 +56,7 @@ def _quote(da, world, name, price, **extra):
     )
 
 
-@pytest.fixture
+@built_once
 def three(da, world):
     """Three quotes: two with a landed price, the cheaper one alphabetically last, and one whose
     freight is not stated, so its landed price cannot be computed."""

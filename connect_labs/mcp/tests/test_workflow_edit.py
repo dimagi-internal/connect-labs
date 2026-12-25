@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs import canopy
@@ -34,7 +35,7 @@ def _person(username):
     return user, raw
 
 
-@pytest.fixture
+@built_once
 def person(db):
     return _person("editor")
 

@@ -14,7 +14,7 @@ Nothing else generates moves: a quote missing a fact is not one.
 
 import datetime
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -29,7 +29,7 @@ PROGRAM = 20871
 TODAY = datetime.date(2026, 10, 3)
 
 
-@pytest.fixture
+@built_once
 def da(db):
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
 
@@ -48,7 +48,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload, channel="command")
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet", "pack_unit": "carton"})
     names = ("Quill Foods", "Marsh Nutrition", "Ember Pastes")

@@ -4,6 +4,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 import connect_labs.mcp.tools.synthetic as synthetic
 from connect_labs.labs.synthetic import tasks
@@ -12,7 +13,7 @@ from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return User.objects.create(username="jobs", email="jobs@dimagi.com")
 

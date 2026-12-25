@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.cache import cache
 from django.utils import timezone
 
@@ -21,7 +22,7 @@ from . import fakes
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def session(staff, pool_worker):
     return service.check_out(staff, pool_worker)
 

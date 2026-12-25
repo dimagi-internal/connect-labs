@@ -9,6 +9,7 @@ reference added later is covered without anyone remembering.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.labs.org_merge import merge_orgs, references_to_org
@@ -16,7 +17,7 @@ from connect_labs.labs.org_merge import merge_orgs, references_to_org
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def two_orgs():
     keep = LabsOrg.objects.create(slug="dimagi", name="Dimagi")
     merge = LabsOrg.objects.create(slug="programme", name="Programme team")

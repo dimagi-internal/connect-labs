@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.management import call_command
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -82,7 +83,7 @@ def test_a_row_with_no_xform_id_still_has_a_stable_submission_id():
     )
 
 
-@pytest.fixture
+@built_once
 def labs_only():
     from connect_labs.labs.synthetic import registry
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
@@ -217,7 +218,7 @@ def test_the_stock_report_operation_records_a_labs_only_programmes_reports(world
 # ---- reported receipts are not counts --------------------------------------
 
 
-@pytest.fixture
+@built_once
 def world():
     commodity = Commodity.objects.create(
         scope_key=f"prog:{PROGRAM}",
@@ -304,7 +305,7 @@ REPORTS = {
 }
 
 
-@pytest.fixture
+@built_once
 def rule(world):
     item = world["item"]
     return DispensingRule.objects.create(

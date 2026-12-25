@@ -11,6 +11,7 @@ import html
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -48,7 +49,7 @@ def _synthetic(program_id):
     )
 
 
-@pytest.fixture
+@built_once
 def da(db):
     _synthetic(PROGRAM)
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
@@ -59,7 +60,7 @@ def op(da, name, *, channel="mcp", **payload):
         return call_operation(name, da, payload, channel=channel)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet", "pack_unit": "carton"})
     us = op(da, "org_upsert", data={"slug": "tracking-buyer", "name": "Rehearsal buyer"})

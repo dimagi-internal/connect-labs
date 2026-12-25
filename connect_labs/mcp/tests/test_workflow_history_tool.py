@@ -9,6 +9,7 @@ success with zero runs, and that the eligibility probe writes nothing.
 from unittest.mock import MagicMock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 import connect_labs.mcp.tools.workflow_history  # noqa: F401  -- triggers @register
@@ -16,7 +17,7 @@ from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 from connect_labs.workflow.history_rebuild import GENERATED_BY, HistoryRebuildError
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="t", password="p")
 

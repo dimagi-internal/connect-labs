@@ -13,6 +13,7 @@ from datetime import date
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -25,7 +26,7 @@ PROGRAM = 10501
 TODAY = date(2026, 9, 12)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -34,7 +35,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def setup(da):
     op(
         da,
@@ -87,7 +88,7 @@ def _contract(da, setup, **overrides):
     return op(da, "contract_create", data=data)
 
 
-@pytest.fixture
+@built_once
 def chain(da, setup):
     """One row of every kind a document can be evidence for.
 

@@ -16,6 +16,7 @@ import re
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.models import Commodity, Distribution, Movement, Quote, Supplier, SupplyPoint, Tender
@@ -53,19 +54,19 @@ def scoped(client, user, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return Commodity.objects.create(scope_key=SCOPE, slug="rutf", name="RUTF", base_unit="sachet", pack_unit="carton")
 
 
-@pytest.fixture
+@built_once
 def store():
     return SupplyPoint.objects.create(
         program_id=PROGRAM, slug="central-store", name="Central store", kind="central_store", source="we_recorded"
     )
 
 
-@pytest.fixture
+@built_once
 def worker():
     return SupplyPoint.objects.create(
         program_id=PROGRAM,
@@ -78,7 +79,7 @@ def worker():
     )
 
 
-@pytest.fixture
+@built_once
 def a_tender():
     return Tender.objects.create(
         program_id=PROGRAM,
@@ -89,7 +90,7 @@ def a_tender():
     )
 
 
-@pytest.fixture
+@built_once
 def quote(a_tender, rutf):
     return Quote.objects.create(
         tender=a_tender,

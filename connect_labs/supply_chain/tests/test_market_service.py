@@ -10,6 +10,7 @@ closed one, or another supplier's bid.
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -30,7 +31,7 @@ def op(name, **payload):
     return call_operation(name, SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM), payload)
 
 
-@pytest.fixture
+@built_once
 def rutf():
     return op(
         "commodity_upsert",

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone as dj_timezone
 
@@ -58,7 +59,7 @@ def smc_form(form_id, household, cycle, *, csi="F1", point=None, child=None, ser
     )
 
 
-@pytest.fixture
+@built_once
 def person(client):
     """A Connect person (an email) who has ALSO connected CommCare, and belongs to a project."""
     user = UserFactory()
@@ -76,7 +77,7 @@ def person(client):
     return user
 
 
-@pytest.fixture
+@built_once
 def project(person):
     project = create_project(person, "niger-smc", hq_host=HOST, can_read_domain=lambda: True)
     forms = [

@@ -7,6 +7,7 @@ from datetime import datetime
 from datetime import timezone as dt_timezone
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.pulse import ingest
 from connect_labs.pulse.models import PulseCursor, PulseEvent, PulseOpportunity, PulseScalar
@@ -17,12 +18,12 @@ pytestmark = pytest.mark.django_db
 OPP = 765
 
 
-@pytest.fixture
+@built_once
 def opp():
     return PulseOpportunity.objects.create(opportunity_id=OPP, name="Program", org_slug="pride", country="NG")
 
 
-@pytest.fixture
+@built_once
 def cursor(opp):
     return PulseCursor.objects.create(opportunity_id=OPP, endpoint=ingest.VISITS_ENDPOINT, last_id=1)
 

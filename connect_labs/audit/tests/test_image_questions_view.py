@@ -2,7 +2,7 @@
 
 import time
 
-import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.test import Client, override_settings
 
 from connect_labs.labs.tests.test_settings import LABS_SETTINGS
@@ -46,7 +46,7 @@ def _page(records: list, next_url: str | None = None) -> dict:
     return {"next": next_url, "results": records}
 
 
-@pytest.fixture
+@built_once
 def labs_client(db):
     """Django test client with a valid labs session and authenticated user."""
     from connect_labs.users.models import User

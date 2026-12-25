@@ -9,6 +9,7 @@ import re
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
 from django.urls import reverse
@@ -19,7 +20,7 @@ from connect_labs.supply_chain.history.models import Revision
 from connect_labs.supply_chain.models import DispensingRule
 from connect_labs.supply_chain.operations import call_operation
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("synthetic_opportunity")]
 
 PROGRAM = 10512
 OPP = 10512
@@ -41,7 +42,7 @@ RUTF_LINES = [
 ]
 
 
-@pytest.fixture(autouse=True)
+@built_once
 def synthetic_opportunity():
     """The rule's opportunity is a registered labs-only one of this programme."""
     from connect_labs.labs.synthetic.models import SyntheticOpportunity
@@ -51,7 +52,7 @@ def synthetic_opportunity():
     )
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(program_id=PROGRAM, caller=SYSTEM)
 
@@ -60,7 +61,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def world(da):
     op(
         da,

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import Client
 
@@ -48,7 +49,7 @@ HOLDS = {
 TIMEOUTS: list = []
 
 
-@pytest.fixture
+@built_once
 def people():
     User = get_user_model()
     return {name: User.objects.create_user(username=f"space-{name}", password="x") for name in HOLDS}

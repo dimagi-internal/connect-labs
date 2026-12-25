@@ -4,6 +4,7 @@ Every name and secret here is invented (this repository is public).
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.urls import reverse
@@ -25,7 +26,7 @@ def no_env(settings):
     settings.LABS_PUBLIC_URL = "https://labs.example"
 
 
-@pytest.fixture
+@built_once
 def staff():
     return get_user_model().objects.create_user(username="s", email="s@dimagi.com", password="pw")
 

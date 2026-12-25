@@ -7,6 +7,7 @@ import datetime
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.supply_chain.standing import add_open_check_moves, standing_rows
@@ -20,7 +21,7 @@ client_in_program = ts.client_in_program
 PROGRAM = ts.PROGRAM
 
 
-@pytest.fixture
+@built_once
 def split(da, base):
     """A split tender across three partners: two have ordered (one delivered), one has not."""
     partners = [

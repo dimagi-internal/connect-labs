@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every organisation and person here is invented.
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
@@ -38,7 +39,7 @@ def no_connect():
         yield
 
 
-@pytest.fixture
+@built_once
 def oes():
     org = LabsOrg.objects.create(slug="labs-synthetic-oes-test", name="OES test", labs_only=True)
     register_labs_only_opp(

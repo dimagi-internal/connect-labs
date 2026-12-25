@@ -10,6 +10,7 @@ All names invented.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -34,7 +35,7 @@ def _login(client, user):
     return client
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owned-org", name="Owned Org")
     owner = make_user("call-owner")

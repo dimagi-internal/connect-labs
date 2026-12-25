@@ -20,6 +20,7 @@ from connect_labs.mcp.testing import mint_token
 from connect_labs.mcp.tests.test_no_user_visit import SAFE_URL, _call
 from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 from connect_labs.users.models import User
+from connect_labs.utils import fast_yaml
 
 
 def _user(username):
@@ -252,7 +253,7 @@ def test_a_retired_mirror_manifest_is_refused_and_a_modelled_one_is_not():
         _source,
     )
 
-    modelled = yaml.safe_load(
+    modelled = fast_yaml.safe_load(
         profile(
             opportunity_id=10900,
             user_visits=_source(),
@@ -263,7 +264,7 @@ def test_a_retired_mirror_manifest_is_refused_and_a_modelled_one_is_not():
             noise_seed=3,
         )
     )
-    retired = yaml.safe_load(yaml.safe_dump(modelled))
+    retired = fast_yaml.safe_load(yaml.safe_dump(modelled))
     retired["beneficiary_cohorts"][0]["longitudinal"]["mode"] = "mirror"
 
     def reason(manifest):
@@ -273,7 +274,7 @@ def test_a_retired_mirror_manifest_is_refused_and_a_modelled_one_is_not():
 
     assert reason(retired)
     assert reason(modelled) is None
-    authored = yaml.safe_load(yaml.safe_dump(retired))
+    authored = fast_yaml.safe_load(yaml.safe_dump(retired))
     authored["beneficiary_cohorts"][0]["longitudinal"]["numbers"] = "authored"
     assert reason(authored) is None
 

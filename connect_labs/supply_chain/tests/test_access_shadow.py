@@ -6,6 +6,7 @@ THIS REPOSITORY IS PUBLIC. Every name and id is invented.
 import logging
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -20,7 +21,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.real_standing]
 LOGGER = "connect_labs.supply_chain.access_shadow"
 
 
-@pytest.fixture
+@built_once
 def w():
     return worlds.build()
 

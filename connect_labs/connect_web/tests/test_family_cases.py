@@ -3,6 +3,7 @@
 restore with their own HQ token, only for a claimed opportunity's deliver app."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.connect_web import family_cases, service, work_areas
@@ -80,7 +81,7 @@ def test_the_restore_parser_reads_every_case_type_when_asked():
 # -- the API ---------------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def acting(client, staff, pool_worker):
     client.force_login(staff)
     service.check_out(staff, pool_worker)

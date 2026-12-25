@@ -1,6 +1,7 @@
 """Standing on a call: owner, operator, respondent, everyone else."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import PermissionDenied
 
 from connect_labs.solicitations import access
@@ -9,7 +10,7 @@ from connect_labs.solicitations.tests.factories import grant, make_call, make_or
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
+@built_once
 def world():
     owner_org = make_org("owner-org")
     firm_org = make_org("firm-org")
@@ -239,7 +240,7 @@ def test_round_responses_rule_never_covers_an_owned_call():
 # --- demonstration awards: an owner's own synthetic response -----------------------
 
 
-@pytest.fixture
+@built_once
 def demo(world):
     """ACE's labs_e2e shape: one person manages the call AND belongs to the
     organisation its seeded winner answers as, and entered that answer itself."""

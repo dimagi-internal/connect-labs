@@ -1,6 +1,7 @@
 """'Not this week': a reason is required for a proposed new review, and it can be undone."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.audit_reviews import service
 from connect_labs.audit_reviews.models import Decision
@@ -16,7 +17,7 @@ def _fake_snapshot_reads(monkeypatch):
     monkeypatch.setattr(service, "read_run_state", lambda run: kc_state(run.kc, CASE["D"]["metrics"]))
 
 
-@pytest.fixture
+@built_once
 def live():
     last = CASE["D"]["runs"][-1]["run_id"]
     source, d = source_for({**CASE, "opts": {"goLiveRunId": last}})

@@ -12,6 +12,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 from django.utils import timezone
@@ -26,7 +27,7 @@ OPP_A, OPP_B, OPP_ELSEWHERE = 20912, 20913, 20999
 TODAY = timezone.localdate()
 
 
-@pytest.fixture
+@built_once
 def world():
     commodity = Commodity.objects.create(
         scope_key=f"prog:{PROGRAM}",

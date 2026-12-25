@@ -8,6 +8,7 @@ import io
 
 import openpyxl
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -54,7 +55,7 @@ def _stub(scores, quote=FOLLOWUP_ANSWER, props=None):
     return read_text
 
 
-@pytest.fixture
+@built_once
 def scored_round(round_):
     """The shared round, scoring credible on follow-ups; Fenwick Trust answered one."""
     round_.followup_forms = followup_responses.normalise_forms(

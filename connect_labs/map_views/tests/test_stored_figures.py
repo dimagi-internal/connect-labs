@@ -1,6 +1,7 @@
 """A choropleth whose figures come from the indicator store: read when drawn, everywhere they are shown."""
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 
 from connect_labs.effectiveness.tests.helpers import boundary, value
@@ -34,7 +35,7 @@ def outlines(monkeypatch):
     monkeypatch.setattr("connect_labs.solicitations.service_areas._resolve_geometry", lambda desc: _square(43, 2))
 
 
-@pytest.fixture
+@built_once
 def places():
     out = {}
     for x, (name, bid) in enumerate([("Bay", "r-bay"), ("Hiraan", "r-hiraan")]):
@@ -43,7 +44,7 @@ def places():
     return out
 
 
-@pytest.fixture
+@built_once
 def bay(places):
     value(places["Bay"], RATE, 60.4, year=2026)
     value(places["Bay"], CASES, 226_000, year=2026)

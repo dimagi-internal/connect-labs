@@ -32,6 +32,7 @@ here does.
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -46,7 +47,7 @@ def days_ago(n):
     return (date.today() - timedelta(days=n)).isoformat()
 
 
-@pytest.fixture
+@built_once
 def world():
     access = SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
     call_operation(

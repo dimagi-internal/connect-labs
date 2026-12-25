@@ -9,6 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -100,7 +101,7 @@ def test_appetite_tests_are_counted_where_the_app_records_them(world):
     assert baobab["value"] == "not counted" or "sachets" in baobab["value"]
 
 
-@pytest.fixture
+@built_once
 def dosed(world):
     world["item"].commodity.course_definition = {"base_units_per_day": "2", "base_units_per_course": 150}
     world["item"].commodity.save()

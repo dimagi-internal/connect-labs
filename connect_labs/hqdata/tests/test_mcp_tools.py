@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 import connect_labs.hqdata.mcp_tools  # noqa: F401 -- registers the tools
 from connect_labs.hqdata.access import create_project
@@ -25,12 +26,12 @@ def call(tool, user, **args):
     return get_tool(tool).handler(user=user, **args)
 
 
-@pytest.fixture
+@built_once
 def me(db):
     return UserFactory()
 
 
-@pytest.fixture
+@built_once
 def project(me):
     project = create_project(me, "demo", hq_host=HOST, can_read_domain=lambda: True)
     HQSource.objects.create(project=project, kind="forms")

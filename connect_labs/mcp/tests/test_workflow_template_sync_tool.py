@@ -9,6 +9,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.models import UserConnectToken
@@ -16,7 +17,7 @@ from connect_labs.mcp.testing import call_tool, mint_token
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def auth_user(db):
     user = User.objects.create(username="synctest")
     _, raw = mint_token(user, name="t")

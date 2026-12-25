@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import jsonschema
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.utils import timezone
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -28,7 +29,7 @@ PROGRAM = 10501
 OTHER_PROGRAM = 10502
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -58,7 +59,7 @@ def sent():
         yield outbox
 
 
-@pytest.fixture
+@built_once
 def rutf(da):
     """A commodity with no ration table: `commodity_course_undefined` is true of it."""
     return op(da, "commodity_upsert", data={"slug": "rutf", "name": "RUTF", "base_unit": "sachet"})

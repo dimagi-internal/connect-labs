@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,14 +13,14 @@ from connect_labs.mcp.testing import allow_self_mint, mint_token
 from connect_labs.users.models import User
 
 
-@pytest.fixture
+@built_once
 def alice(client, db):
     user = User.objects.create(username="alice")
     client.force_login(user)
     return user
 
 
-@pytest.fixture
+@built_once
 def bob(db):
     return User.objects.create(username="bob")
 

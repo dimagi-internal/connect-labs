@@ -16,6 +16,7 @@ these tests prove the THIN MCP wiring:
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 
 # Trigger @register side effect for the synthetic_* family.
@@ -26,7 +27,7 @@ from connect_labs.mcp.tool_registry import MCPToolError, get_tool
 PAR = "program-admin-report"
 
 
-@pytest.fixture
+@built_once
 def user(db):
     return get_user_model().objects.create_user(username="t", password="p", email="t@dimagi.com")
 

@@ -5,6 +5,7 @@ fixtures it needs as arguments without importing them.
 """
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace.models import OrgProfile
@@ -29,7 +30,7 @@ CRITERIA = [
 ]
 
 
-@pytest.fixture
+@built_once
 def round_():
     applicant = LabsOrg.objects.create(slug="fenwick", name="Fenwick Trust")
     OrgProfile.objects.create(org=applicant, countries=["Ghana"])

@@ -16,6 +16,7 @@ import jwt
 import pytest
 from canopy_sdk.contract import JWT_BEARER_GRANT
 from canopy_sdk.keys import generate_private_key, public_jwk
+from canopy_sdk.testing.built_once import built_once
 from django.core.exceptions import ValidationError
 from django.utils import timezone as dj_timezone
 
@@ -41,7 +42,7 @@ def _labs_url(settings):
     settings.COMMCARE_HQ_URL = f"https://{HOST}"
 
 
-@pytest.fixture
+@built_once
 def key():
     return generate_private_key("EdDSA")
 
@@ -53,17 +54,17 @@ def cchq_user(name="ann@example.org") -> User:
     return user
 
 
-@pytest.fixture
+@built_once
 def member():
     return cchq_user()
 
 
-@pytest.fixture
+@built_once
 def project(member):
     return create_project(member, "demo", hq_host=HOST, can_read_domain=lambda: True)
 
 
-@pytest.fixture
+@built_once
 def page(member, project):
     for i, name in enumerate(["ann", "ann", "bob"]):
         HQForm.objects.create(
@@ -91,7 +92,7 @@ def make_client(key, project, page, **overrides):
     return EmbedClient.objects.create(**fields)
 
 
-@pytest.fixture
+@built_once
 def hq(key, project, page):
     return make_client(key, project, page)
 
@@ -230,7 +231,7 @@ def test_a_forced_mismatch_in_the_database_is_still_refused_at_the_grant(client,
 # --- vouching ---------------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def vouching(key, project, page):
     return make_client(key, project, page, vouches_for_membership=True)
 

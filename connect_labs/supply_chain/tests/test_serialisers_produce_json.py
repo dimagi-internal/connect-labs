@@ -24,6 +24,7 @@ import json
 from datetime import date
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -38,12 +39,12 @@ def days(n):
     return date.today().isoformat() if n == 0 else date(2026, 1, max(1, n)).isoformat()
 
 
-@pytest.fixture
+@built_once
 def access():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
 
-@pytest.fixture
+@built_once
 def world(access):
     """One of as much of the domain as a single chain can reach."""
 

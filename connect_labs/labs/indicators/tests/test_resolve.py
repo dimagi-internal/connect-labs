@@ -8,6 +8,7 @@ those two.
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.utils import timezone
 
@@ -192,7 +193,7 @@ class TestInheritance:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def two_countries():
     """One country entirely above threshold, one only partly."""
     all_above = make_boundary("XXE", 0, "Allabove", "XXE-0")

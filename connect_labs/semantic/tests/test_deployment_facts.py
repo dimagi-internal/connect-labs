@@ -19,10 +19,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic.compiler import RegistryError, compile_rollup_sql
 from connect_labs.semantic.runtime import load_deployment
+from connect_labs.utils import fast_yaml
 
 REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 
@@ -31,12 +31,12 @@ ALL_SCOPES = ["programme", "opportunity", "llo", "flw", "month"]
 
 @pytest.fixture(scope="module")
 def props_doc():
-    return yaml.safe_load((REGISTRY / "properties.yml").read_text())
+    return fast_yaml.safe_load((REGISTRY / "properties.yml").read_text())
 
 
 @pytest.fixture(scope="module")
 def registry():
-    return yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    return fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
 
 
 @pytest.fixture(scope="module")
@@ -176,7 +176,7 @@ def test_bands_are_in_the_same_units_as_the_sql_that_produces_the_value(registry
 
 def test_mortality_is_graded_on_the_percent_scale():
     """There were two mortality measures and they disagreed by exactly 100x."""
-    reg = yaml.safe_load((REGISTRY / "indicators.yml").read_text())
+    reg = fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text())
     [mort] = [m for m in reg["measures"] if (m.get("meta") or {}).get("indicator") == "mortality"]
     assert mort["meta"]["bands"] == [[4, 12], [2, 16]]
 
@@ -392,13 +392,13 @@ def test_every_cohort_source_and_one_clone_of_it_is_mapped_to_its_llo():
     from collections import Counter
     from pathlib import Path
 
-    import yaml
-
     import connect_labs.labs.synthetic as synthetic_pkg
 
-    cohort = yaml.safe_load((Path(synthetic_pkg.__file__).parent / "cohorts" / "kmc.yaml").read_text())
+    cohort = fast_yaml.safe_load((Path(synthetic_pkg.__file__).parent / "cohorts" / "kmc.yaml").read_text())
     sources = [int(o) for o in cohort["opportunity_ids"]]
-    seed = yaml.safe_load((Path(__file__).resolve().parents[1] / "registry" / "kmc" / "deployment.yml").read_text())
+    seed = fast_yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "registry" / "kmc" / "deployment.yml").read_text()
+    )
     llo_map = {int(k): v for k, v in seed["llo_map"].items()}
 
     missing = [o for o in sources if o not in llo_map]
@@ -416,9 +416,9 @@ def test_every_mapped_opportunity_says_which_questions_its_app_asks():
     """
     from pathlib import Path
 
-    import yaml
-
-    seed = yaml.safe_load((Path(__file__).resolve().parents[1] / "registry" / "kmc" / "deployment.yml").read_text())
+    seed = fast_yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "registry" / "kmc" / "deployment.yml").read_text()
+    )
     mapped = {int(k) for k in seed["llo_map"]}
     asked = {int(k) for k in seed["app_asks"]}
     assert not sorted(mapped - asked), f"mapped to an LLO but no app_asks: {sorted(mapped - asked)}"

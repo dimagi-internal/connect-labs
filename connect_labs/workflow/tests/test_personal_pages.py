@@ -8,6 +8,7 @@ import re
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.http import Http404
@@ -29,12 +30,12 @@ def _user(username, email="", **extra):
     return get_user_model().objects.create(username=username, email=email or f"{username}@people.test", **extra)
 
 
-@pytest.fixture
+@built_once
 def owner():
     return _user("amina", "amina@example.org")
 
 
-@pytest.fixture
+@built_once
 def page(owner):
     return pp.create(owner, slug="demo", name="Demo launcher", render_code=LINKS)
 

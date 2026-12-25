@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import Client
@@ -37,7 +38,7 @@ DIRECTORY = {o.id: o for o in (O1, O2, O3)}
 HOLDS = {"alice": {O1.id, O2.id, O3.id}, "bob": {O1.id, O2.id}, "carol": {O1.id}}
 
 
-@pytest.fixture
+@built_once
 def people():
     User = get_user_model()
     return {name: User.objects.create_user(username=f"kept-{name}", password="x") for name in HOLDS}
@@ -70,7 +71,7 @@ def _visit(opp, n, *, gen=10, lat="1.0"):
     )
 
 
-@pytest.fixture
+@built_once
 def cache():
     RawVisitCache.objects.bulk_create(
         [_visit(O1.id, i) for i in range(9)]

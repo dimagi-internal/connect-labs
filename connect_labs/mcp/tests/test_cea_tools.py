@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.effectiveness import explore
 from connect_labs.labs import canopy
@@ -646,7 +647,7 @@ class TestByCountryTools:
 # ---- regions: a country narrowed to the regions named in it ---------------------------------------------------------
 
 
-@pytest.fixture
+@built_once
 def two_states(db):
     from connect_labs.effectiveness.tests.helpers import boundary
 

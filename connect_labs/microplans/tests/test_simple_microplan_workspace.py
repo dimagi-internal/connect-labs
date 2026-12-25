@@ -16,6 +16,7 @@ import json
 import time
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs import workspaces
@@ -50,7 +51,7 @@ def trees(monkeypatch):
     return found
 
 
-@pytest.fixture
+@built_once
 def prog(db):
     org, opp, _ = ensure_workspace("Test Workspace Org", "Test Stage Program")
     org.workspace.connect_program_ids = [RIVERBEND_PROGRAM, HILLTOP_PROGRAM]

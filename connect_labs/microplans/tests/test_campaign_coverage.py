@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.hqdata.access import create_project
 from connect_labs.hqdata.computed import ComputedProblem, clean
@@ -54,7 +55,7 @@ def plan(project, n, csi, a, b, day=1):
     )
 
 
-@pytest.fixture
+@built_once
 def me():
     return UserFactory()
 
@@ -68,7 +69,7 @@ def counts(me, project, spec=None):
     return campaign.scan(prepared(me, project, spec), spec)["counts"]
 
 
-@pytest.fixture
+@built_once
 def project(me):
     project = create_project(me, "echis-niger", hq_host=HOST, can_read_domain=lambda: True)
     rows = [

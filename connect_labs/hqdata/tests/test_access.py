@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 
@@ -19,7 +20,7 @@ from connect_labs.users.tests.factories import UserFactory
 HOST = "www.commcarehq.org"
 
 
-@pytest.fixture
+@built_once
 def alice(db):
     return UserFactory()
 

@@ -10,6 +10,7 @@ already made still offered as a button.
 import re
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -25,7 +26,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -57,7 +58,7 @@ def client_in_programme(client, django_user_model, monkeypatch):
     return client
 
 
-@pytest.fixture
+@built_once
 def chain(da):
     """A co-pack tender from one distributor, awarded, ordered and partly received."""
     op(da, "commodity_upsert", data={"slug": "ors", "name": "ORS", "base_unit": "sachet"})

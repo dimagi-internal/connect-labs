@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.db import connection
 from django.utils import timezone
 
@@ -32,14 +33,14 @@ OPS_TOOLS = {
 T0 = datetime(2026, 11, 20, 14, 0, tzinfo=UTC)
 
 
-@pytest.fixture
+@built_once
 def staff(db):
     user = User.objects.create(username="ops-staff", email="ops-staff@dimagi.com")
     _, raw = mint_token(user, name="ops")
     return user, raw
 
 
-@pytest.fixture
+@built_once
 def outsider(db):
     user = User.objects.create(username="ops-outsider", email="someone@partner.org")
     _, raw = mint_token(user, name="ops")

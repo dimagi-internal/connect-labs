@@ -20,6 +20,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from canopy_sdk.testing.built_once import built_once
 from django.urls import reverse
 from django.utils import timezone
 
@@ -40,7 +41,7 @@ def op(da, name, **payload):
     return call_operation(name, da, payload)
 
 
-@pytest.fixture
+@built_once
 def da():
     return SupplyDataAccess(access_token="unused", program_id=PROGRAM, caller=SYSTEM)
 
@@ -97,7 +98,7 @@ def _order(da, item, supplier, buyer, store, reference, buyer_of_record="program
     )
 
 
-@pytest.fixture
+@built_once
 def world(da):
     item = _catalogue(da)
     us = op(da, "org_upsert", data={"slug": "baobab-programme", "name": "Baobab program"})
@@ -136,12 +137,12 @@ def _issue(da, org, **extra):
     return issued, UpdateLink.objects.get(pk=issued["id"])
 
 
-@pytest.fixture
+@built_once
 def partner_link(da, world):
     return _issue(da, world["partner"], label="Kanem — everything")
 
 
-@pytest.fixture
+@built_once
 def distributor_link(da, world):
     return _issue(da, world["distributor"], label="Sahelian — everything")
 

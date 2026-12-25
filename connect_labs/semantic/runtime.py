@@ -52,6 +52,7 @@ from connect_labs.semantic.compiler import (
 from connect_labs.semantic.layer1 import build_visit_sql
 from connect_labs.semantic.legacy import DEFAULT_REGISTRY_NAME
 from connect_labs.semantic.model import indicator_series, series_prefixes
+from connect_labs.utils import fast_yaml
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +90,8 @@ def load_registry(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     if not root.is_dir():
         raise SemanticRuntimeError(f"no semantic registry named {name!r} at {root}")
     try:
-        props = yaml.safe_load((root / "properties.yml").read_text())
-        inds = yaml.safe_load((root / "indicators.yml").read_text())
+        props = fast_yaml.safe_load((root / "properties.yml").read_text())
+        inds = fast_yaml.safe_load((root / "indicators.yml").read_text())
     except (OSError, yaml.YAMLError) as exc:
         raise SemanticRuntimeError(f"registry {name!r} did not load: {exc}") from exc
     return props, inds
@@ -119,7 +120,7 @@ def load_deployment_facts(name: str) -> dict[str, Any]:
     if not root.is_file():
         return normalise_deployment_facts(None)
     try:
-        doc = yaml.safe_load(root.read_text()) or {}
+        doc = fast_yaml.safe_load(root.read_text()) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise SemanticRuntimeError(f"deployment facts for {name!r} did not load: {exc}") from exc
     return normalise_deployment_facts(doc)

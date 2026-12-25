@@ -5,12 +5,12 @@ import datetime as dt
 from pathlib import Path
 
 import pytest
-import yaml
 
 from connect_labs.semantic import case_states as cs
 from connect_labs.semantic import compiler
 from connect_labs.semantic.layer1 import visit_columns_sql
 from connect_labs.semantic.model import resolve_model
+from connect_labs.utils import fast_yaml
 
 REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 
@@ -18,8 +18,8 @@ REGISTRY = Path(__file__).resolve().parents[1] / "registry" / "kmc"
 @pytest.fixture
 def kmc():
     return (
-        yaml.safe_load((REGISTRY / "properties.yml").read_text()),
-        yaml.safe_load((REGISTRY / "indicators.yml").read_text()),
+        fast_yaml.safe_load((REGISTRY / "properties.yml").read_text()),
+        fast_yaml.safe_load((REGISTRY / "indicators.yml").read_text()),
     )
 
 

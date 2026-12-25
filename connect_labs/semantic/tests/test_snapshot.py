@@ -19,6 +19,7 @@ from __future__ import annotations
 import pytest
 
 from connect_labs.semantic import snapshot as snap
+from connect_labs.utils import fast_yaml
 
 # A measure as `measure_catalog` now serves it: the gate inputs and the coverage
 # floor are registry DATA, where they used to be `gates.IND_INPUTS` and a
@@ -577,11 +578,9 @@ class TestDeclaredSchemaMatchesThePayload:
         # declares any (the KMC registry does).
         from pathlib import Path
 
-        import yaml
-
         from connect_labs.semantic import case_states
 
-        props = yaml.safe_load((Path(snap.__file__).parent / "registry" / "kmc" / "properties.yml").read_text())
+        props = fast_yaml.safe_load((Path(snap.__file__).parent / "registry" / "kmc" / "properties.yml").read_text())
         if (SNAPSHOT_INPUTS.get("case_index") or {}).get("case_states") and case_states.catalog(props):
             payload["caseStateCatalog"] = case_states.catalog(props)
         # And the worker data-quality flags, which it adds when the builder spec names
