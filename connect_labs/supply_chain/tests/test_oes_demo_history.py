@@ -15,7 +15,6 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from canopy_sdk.testing.built_once import built_once
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
@@ -146,7 +145,8 @@ def _seed(document):
     return module, module.seed_rutf_rounds(document, scopes)
 
 
-@built_once
+# Not `@built_once`: `_seeded_once` below makes the same rows in a transaction of its own.
+@pytest.fixture
 def synthetic(db):
     _register(RUTF)
     _register(MARKET_BUYER_PROGRAM)
