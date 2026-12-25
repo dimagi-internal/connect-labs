@@ -91,6 +91,8 @@ import re
 
 from django.core.exceptions import ValidationError
 
+from connect_labs.marketplace.accents import strip_accents
+
 DEFAULT_CREDIBLE_SCORE = 50
 DEFAULT_AMBER_FROM = 60
 
@@ -750,10 +752,7 @@ def _where_row(goals: dict, applicants: list[dict], priority: list[str], labels:
 
 
 def _plain(text: str) -> str:
-    import unicodedata
-
-    decomposed = unicodedata.normalize("NFD", text)
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+    return strip_accents(text, "NFD").casefold().strip()
 
 
 def _profile_figure(item: dict, applicants: list[dict]) -> dict:

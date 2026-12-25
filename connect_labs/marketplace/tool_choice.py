@@ -31,9 +31,10 @@ asks for a person's contact details is refused: the row prints answers.
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from django.core.exceptions import ValidationError
+
+from connect_labs.marketplace.accents import strip_accents
 
 OWN, OUTSIDE, BOTH, OTHER = "own", "outside", "both", "other"
 # In the order the bar draws them.
@@ -149,8 +150,7 @@ def _choices(raw, name: str, asked: set[str], kinds: bool = False) -> dict:
 
 
 def _plain(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.replace("’", "'"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+    return strip_accents(text.replace("’", "'"), "NFD").casefold().strip()
 
 
 def ticked(text: str, answers: list[str]) -> bool:
