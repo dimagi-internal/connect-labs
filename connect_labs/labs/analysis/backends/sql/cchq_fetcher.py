@@ -113,13 +113,7 @@ def resolve_cchq_form_target(
             "CommCare OAuth not configured or expired. Please authorize CommCare access at /labs/commcare/initiate/"
         )
     if not client.verify_hq_access():
-        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
-
-        raise CCHQAuthError(
-            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
-            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
-            domain=cc_domain,
-        )
+        raise client.hq_access_error()
 
     form_name = data_source.form_name
     xmlns = None
@@ -214,15 +208,7 @@ def fetch_cchq_forms_as_visit_dicts(
     # token has been silently de-authorized for this domain, we want the
     # caller to see "Authorize CommCare HQ" instead of "0 forms found".
     if not client.verify_hq_access():
-        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
-
-        raise CCHQAuthError(
-            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
-            f"The OAuth token's local timestamp may say it's valid, but CCHQ "
-            f"is not honoring it for this domain. User needs to re-authorize "
-            f"CommCare access at /labs/commcare/initiate/.",
-            domain=cc_domain,
-        )
+        raise client.hq_access_error()
 
     form_name = data_source.form_name
     xmlns = None
@@ -322,13 +308,7 @@ def iter_cchq_forms_as_visit_dicts(
         )
 
     if not client.verify_hq_access():
-        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
-
-        raise CCHQAuthError(
-            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
-            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
-            domain=cc_domain,
-        )
+        raise client.hq_access_error()
 
     form_name = data_source.form_name
     xmlns = None

@@ -101,13 +101,7 @@ def resolve_cchq_case_target(
             "CommCare OAuth not configured or expired. Please authorize CommCare access at /labs/commcare/initiate/"
         )
     if not client.verify_hq_access():
-        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
-
-        raise CCHQAuthError(
-            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
-            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
-            domain=cc_domain,
-        )
+        raise client.hq_access_error()
     return client, {"domain": cc_domain, "case_type": data_source.case_type}
 
 
@@ -178,13 +172,7 @@ def fetch_cchq_cases_as_visit_dicts(
     # Verify the token actually works for this domain before the (slow) fetch,
     # so the caller sees "Authorize CommCare HQ" instead of "0 cases found".
     if not client.verify_hq_access():
-        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
-
-        raise CCHQAuthError(
-            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
-            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
-            domain=cc_domain,
-        )
+        raise client.hq_access_error()
 
     case_type = data_source.case_type
     # raise_on_http_error=True: a silent partial/empty result here is

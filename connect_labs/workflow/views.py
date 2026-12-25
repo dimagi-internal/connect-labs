@@ -2118,7 +2118,7 @@ def workflow_auth_status_api(request):
     from django.utils import timezone
     from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 
-    from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess
+    from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess, plan_refusal_text
     from connect_labs.labs.integrations.connect.oauth import refresh_connect_token
     from connect_labs.labs.integrations.ocs.api_client import OCSDataAccess
 
@@ -2243,6 +2243,7 @@ def workflow_auth_status_api(request):
         except Exception:
             logger.exception("Failed to look up cc_domain for auth-status probe")
 
+    cchq_plan_refused = False
     if cchq_active and probe_cchq:
         # NOTE: this supersedes PR #104's "skip the probe when timestamp
         # is active" approach. PR #104 was solving the right problem
@@ -2264,6 +2265,7 @@ def workflow_auth_status_api(request):
                 # situation so the user can talk to a CCHQ admin.
                 cchq_active = False
                 cchq_reason = "no_domain_access"
+                cchq_plan_refused = client.plan_refused is True
         except Exception:
             logger.exception("CCHQ probe raised")
             cchq_active = False
@@ -2281,7 +2283,9 @@ def workflow_auth_status_api(request):
     if cchq_reason == "no_domain_access" and cchq_domain_for_probe:
         cchq_payload["domain"] = cchq_domain_for_probe
         cchq_payload["message"] = (
-            f"Your CommCare HQ account does not have form-read access to "
+            plan_refusal_text(cchq_domain_for_probe)
+            if cchq_plan_refused
+            else f"Your CommCare HQ account does not have form-read access to "
             f"{cchq_domain_for_probe!r}. Re-authorizing won't fix this — "
             f"contact a CommCare HQ admin to add your account to that project."
         )

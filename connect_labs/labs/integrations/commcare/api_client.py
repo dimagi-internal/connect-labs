@@ -103,6 +103,40 @@ class CCHQAuthError(Exception):
         self.domain = domain
 
 
+class CCHQPlanError(Exception):
+    """
+    CommCare HQ refused a project space because its CommCare subscription does not include the API.
+
+    HQ answers this with a 401, like a dead login, and checks it before it looks at the login. It is
+    deliberately not a :class:`CCHQAuthError`: nobody can fix it by signing in again, or by being added
+    to the project space, so it must not send anyone to "Authorize CommCare HQ".
+    """
+
+    def __init__(self, domain: str):
+        super().__init__(plan_refusal_text(domain))
+        self.domain = domain
+
+
+# HQ's own words for it (corehq/apps/api/resources/__init__.py, HqBaseResource.dispatch).
+HQ_PLAN_REFUSAL = "subscription does not have access"
+
+
+def plan_refusal_text(domain: str) -> str:
+    return (
+        f"CommCare HQ refused project space {domain!r} because its CommCare subscription does not include API "
+        f"access. Signing in again will not help: the project space's subscription has to be changed on CommCare HQ."
+    )
+
+
+def _hq_reason(response: httpx.Response) -> str:
+    """Why HQ says it refused: the ``error`` of its JSON answer, or "" when it gave none."""
+    try:
+        said = response.json().get("error")
+    except (ValueError, AttributeError):
+        return ""
+    return said[:200] if isinstance(said, str) else ""
+
+
 class CCHQHeadlessError(Exception):
     """
     Raised when CCHQ access is attempted from a headless / non-web context
@@ -334,6 +368,28 @@ class CommCareDataAccess:
             return False
         return True
 
+    #: What HQ said when verify_hq_access() was last refused: its status, and its reason if it gave one.
+    refused_status: int | None = None
+    refused_reason: str = ""
+
+    @property
+    def plan_refused(self) -> bool:
+        """Was that refusal about the project space's subscription, not about this login?"""
+        return HQ_PLAN_REFUSAL in self.refused_reason
+
+    def hq_access_error(self) -> Exception:
+        """The error to raise after verify_hq_access() returned False, carrying HQ's stated reason."""
+        if self.plan_refused:
+            return CCHQPlanError(self.domain)
+        said = f" (HTTP {self.refused_status})" if self.refused_status else ""
+        said += f", saying: {self.refused_reason!r}" if self.refused_reason else ""
+        return CCHQAuthError(
+            f"CommCare HQ rejected the access probe for domain {self.domain!r}{said}. "
+            f"{CCHQ_REAUTH_MARK} access at /labs/commcare/initiate/.",
+            status_code=self.refused_status,
+            domain=self.domain,
+        )
+
     def verify_hq_access(self) -> bool:
         """Verify the token has access to forms in self.domain.
 
@@ -351,8 +407,10 @@ class CommCareDataAccess:
             True if the token can fetch forms for this domain right now;
             False on 401/403/404 (auth/permission/missing/wrong-domain) or
             any other non-success response. Logs at WARNING level when it
-            returns False so callers can surface the cause to users.
+            returns False so callers can surface the cause to users;
+            ``hq_access_error()`` then says what HQ gave as the reason.
         """
+        self.refused_status, self.refused_reason = None, ""
         if not self.access_token:
             logger.warning("[CCHQ verify_hq_access] no access_token in session")
             return False
@@ -366,11 +424,17 @@ class CommCareDataAccess:
             logger.warning(f"[CCHQ verify_hq_access] network error pinging {self.domain}: {e}")
             return False
 
+        if response.status_code >= 400:
+            self.refused_status, self.refused_reason = response.status_code, _hq_reason(response)
+        if self.plan_refused:
+            logger.warning(f"[CCHQ verify_hq_access] {plan_refusal_text(self.domain)}")
+            return False
         if response.status_code in (401, 403):
             logger.warning(
                 f"[CCHQ verify_hq_access] token rejected for domain {self.domain!r} "
-                f"({response.status_code}) at form/v1. Either token is dead "
-                f"(check verify_token_alive) or account lacks form-read permission."
+                f"({response.status_code}) at form/v1; HQ said: {self.refused_reason or 'nothing more'}. "
+                f"A 401 is usually a dead token (check verify_token_alive), a 403 an account that is not in the "
+                f"project space or lacks form-read permission."
             )
             return False
         if response.status_code == 404:

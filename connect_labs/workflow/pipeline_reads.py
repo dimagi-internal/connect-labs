@@ -180,7 +180,7 @@ def probe_cchq_access(request, definition, opportunity_id: int | None, access_to
     every domain the pipelines read.
     """
     from connect_labs.labs.analysis.data_access import fetch_opportunity_metadata
-    from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess
+    from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess, plan_refusal_text
     from connect_labs.labs.integrations.commcare.cchq_tokens import cchq_token_or_none
 
     try:
@@ -209,7 +209,10 @@ def probe_cchq_access(request, definition, opportunity_id: int | None, access_to
                     )
                 domains.add(own)
         for domain in sorted(domains):
-            if not CommCareDataAccess(request, domain, cchq_access_token=token).verify_hq_access():
+            client = CommCareDataAccess(request, domain, cchq_access_token=token)
+            if not client.verify_hq_access():
+                if client.plan_refused is True:
+                    return PipelineAnswer(error=plan_refusal_text(domain), status=403)
                 return _cchq_refusal(
                     domain,
                     f"CommCare HQ did not accept your connection for project space {domain!r}: it may have "
