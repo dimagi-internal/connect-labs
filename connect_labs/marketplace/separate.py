@@ -28,6 +28,7 @@ from connect_labs.marketplace.models import OrgContact, OrgMembership
 from connect_labs.solicitations import access
 from connect_labs.solicitations.local_models import (
     CredibilityScore,
+    Solicitation,
     SolicitationFollowup,
     SolicitationResponse,
     SolicitationReview,
@@ -72,6 +73,7 @@ def separate(
     _refuse_during_import()
 
     with transaction.atomic():
+        _lock_rounds(wanted)
         responses = _responses(user, org, wanted)
         new = to is None
         target = mint_namesake(org, country) if new else to
@@ -161,6 +163,12 @@ def _refuse_during_import() -> None:
 
     if cache.get(LOCK_KEY):
         raise ValueError("a marketplace import is running and would write over this; try again when it is done")
+
+
+def _lock_rounds(wanted) -> None:
+    """Lock these answers' rounds before the answers, the order `credibility._save` and the import take."""
+    rounds = SolicitationResponse.objects.filter(pk__in=wanted).values("solicitation_id")
+    list(Solicitation.objects.select_for_update(no_key=True).only("pk").filter(pk__in=rounds).order_by("pk"))
 
 
 def _responses(user, org, wanted) -> list[SolicitationResponse]:

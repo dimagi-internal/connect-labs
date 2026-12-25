@@ -341,14 +341,16 @@ def _save(round_, response, record: dict, digest: str, model: str, user, replace
     """Replace the organisation's standing score with this one, all or nothing.
 
     The round row is locked first, so two runs take turns: the second sees the first's
-    score, whichever of the organisation's submissions either scored. Without `replace`,
+    score, whichever of the organisation's submissions either scored. The import
+    (`eoi.ingest_round`) and `separate` also lock the round before its applications: saving
+    a score locks its application at COMMIT, so the other order deadlocks. Without `replace`,
     a score already standing on this rubric (saved by a run that got there first) is kept
     and None returned.
     """
     from connect_labs.solicitations.local_models import CredibilityScore, Solicitation
 
     with transaction.atomic():
-        Solicitation.objects.select_for_update().filter(pk=round_.pk).first()
+        Solicitation.objects.select_for_update(no_key=True).only("pk").get(pk=round_.pk)
         now = timezone.now()
         standing = CredibilityScore.objects.filter(solicitation=round_)
         if response.llo_entity_id:

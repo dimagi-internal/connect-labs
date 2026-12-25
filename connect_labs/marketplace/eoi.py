@@ -409,6 +409,11 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
             for q in questions
         ]
         stats["structure"] = apply_form_structure(round_, read_form)
+        # The round before its applications, as `credibility._save` and `separate` lock them: taken last,
+        # an import and a credible scoring each held what the other wanted next, and Postgres ended one.
+        # `no_key`: a new row that only points at the round need not wait for the import. Taken after the
+        # forms' pages are fetched, so nobody waits on Google.
+        Solicitation.objects.select_for_update(no_key=True).only("pk").get(pk=round_.pk)
         stored = {
             (r.source_form, r.source_row): r for r in round_.responses.select_related("llo_entity").defer("responses")
         }
