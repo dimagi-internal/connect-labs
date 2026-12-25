@@ -1,6 +1,11 @@
-from datetime import datetime, timezone
+import logging
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
+import pytest
+
+from connect_labs.labs.integrations.commcare.api_client import CCHQPlanError
+from connect_labs.pulse.models import PulseOpportunity
 from connect_labs.workflow.templates.flw_daily_summary_report import run_default
 
 FETCH_CCHQ_CASES_PATH = "connect_labs.labs.analysis.backends.sql.cchq_cases_fetcher.fetch_cchq_cases_as_visit_dicts"
@@ -592,3 +597,29 @@ def test_run_default_degrades_gracefully_when_roster_fetch_fails(MockWDA, mock_f
     assert "suspended" not in flws[0]
     assert len(result["errors"]) == 1
     assert "worker roster unavailable for opp 1001" in result["errors"][0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("ends_in_days, alerts", [(-10, False), (10, True), (None, True)])
+@mock.patch(FETCH_CCHQ_CASES_PATH)
+@mock.patch("connect_labs.workflow.data_access.WorkflowDataAccess")
+def test_a_closed_project_space_is_an_error_only_while_the_opportunity_runs(
+    MockWDA, mock_fetch_cchq, ends_in_days, alerts, caplog
+):
+    """An error log raises an alert to a person, and a finished opportunity's closed project space needs nobody.
+    An end date labs does not know (None) is treated as still running."""
+    if ends_in_days is not None:
+        PulseOpportunity.objects.create(opportunity_id=1001, end_date=date.today() + timedelta(days=ends_in_days))
+    fetch_instance = mock.Mock()
+    fetch_instance.get_pipeline_data.return_value = {"hsd_visits": {"rows": []}, "approved_visits": {"rows": []}}
+    fetch_instance.get_workers.return_value = [_worker("moji")]
+    mock_fetch_cchq.side_effect = CCHQPlanError("some-space")
+    MockWDA.side_effect = _wda_factory(fetch_instance, {})
+
+    with caplog.at_level(logging.INFO):
+        result = run_default(definition=_make_definition([1001]), access_token="tok", request=None)
+
+    assert result["opportunities"]["1001"]["status"] == "ready"
+    assert len(result["errors"]) == 1
+    assert ("has ended" in result["errors"][0]) is not alerts
+    assert any(r.levelno >= logging.ERROR for r in caplog.records) is alerts

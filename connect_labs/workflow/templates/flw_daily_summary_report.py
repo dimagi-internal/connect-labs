@@ -272,6 +272,16 @@ RENDER_CODE = """function WorkflowUI({ definition, instance, view }) {
 }"""
 
 
+def _has_ended(opportunity_id) -> bool:
+    """Is this opportunity's end date past, by labs' own copy of it? False when labs does not know."""
+    from datetime import datetime, timezone
+
+    from connect_labs.pulse.models import PulseOpportunity
+
+    today = datetime.now(timezone.utc).date()
+    return PulseOpportunity.objects.filter(opportunity_id=opportunity_id, end_date__lt=today).exists()
+
+
 def run_default(*, definition, access_token, request=None, window=None, cchq_access_token=None, **_):
     """Compute one WAT calendar day's FLW daily summary for every opportunity
     this (program-owned, multi-opp) definition spans, creating and completing
@@ -333,6 +343,7 @@ def run_default(*, definition, access_token, request=None, window=None, cchq_acc
 
     from connect_labs.labs.analysis.backends.sql.cchq_cases_fetcher import fetch_cchq_cases_as_visit_dicts
     from connect_labs.labs.analysis.config import DataSourceConfig
+    from connect_labs.labs.integrations.commcare.api_client import CCHQPlanError
     from connect_labs.workflow.data_access import WorkflowDataAccess
     from connect_labs.workflow.flw_audit_compute import WAT_OFFSET, wat_date
     from connect_labs.workflow.flw_daily_summary_compute import compute_flw_daily_summary
@@ -455,6 +466,23 @@ def run_default(*, definition, access_token, request=None, window=None, cchq_acc
             wa_rows = fetch_cchq_cases_as_visit_dicts(
                 request, work_area_data_source, access_token, opp_id, cchq_access_token=cchq_access_token
             )
+        except CCHQPlanError as exc:
+            # A project space is often closed once its opportunity is over: nothing to fix, so note it on the
+            # run without raising an alert. On an opportunity that is still running it is a real failure.
+            if _has_ended(opp_id):
+                logger.info("flw_daily_summary_report: opp %s has ended and its project space is closed", opp_id)
+                warnings.append(
+                    f"work_areas_left/wards unavailable for opp {opp_id}: the opportunity has ended and its "
+                    f"CommCare project space no longer has API access"
+                )
+                continue
+            logger.exception(
+                "flw_daily_summary_report: CommCare subscription closed on running opp %s "
+                "(work_areas_left and wards will be unavailable for this opp/day)",
+                opp_id,
+            )
+            warnings.append(f"work_areas_left/wards unavailable for opp {opp_id}: {exc}")
+            continue
         except Exception as exc:
             logger.exception(
                 "flw_daily_summary_report: failed to fetch work-area cases for opp %s "
