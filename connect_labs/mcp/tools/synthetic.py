@@ -46,7 +46,7 @@ from connect_labs.labs.synthetic.generator.fixtures.schema_loader import (
 )
 from connect_labs.labs.synthetic.generator.fixtures.stream_profile import fetch_visits as _fetch_visits
 from connect_labs.labs.synthetic.generator.fixtures.stream_profile import profile_text as _profile_text
-from connect_labs.labs.synthetic.generator.io.uploader import upload_and_register
+from connect_labs.labs.synthetic.generator.io.uploader import copy_generated_folder, upload_and_register
 from connect_labs.labs.synthetic.invalidation import invalidate_synthetic_caches
 from connect_labs.labs.synthetic.models import SyntheticOpportunity
 from connect_labs.labs.synthetic.prod_export import _fetch_endpoint
@@ -1224,7 +1224,11 @@ def synthetic_visits_patch(
     name="synthetic_campaign_steps",
     description=(
         "Add to a generated labs-only opportunity the parts of a campaign around its first round of visits, in "
-        "place. steps: {training?, second_pass?, stock_outs?, payments?}. training: {modules: [{name, minutes}], "
+        "place. steps: {field_events?, training?, second_pass?, stock_outs?, payments?}. field_events: {rain: [date], "
+        "sick: [{worker, from, to, covered_by?, cover_visits_per_day?}], late_sync: [{worker, from, to, synced}], "
+        "corner_cutter: [{worker, from, share, found_on, back_on?}], last_day?, note}: ordinary trouble and what the "
+        "supervisor does about it; a day nobody works is made up later, made-up visits are flagged, rejected and "
+        "unpaid, and a second pass goes back for those children. training: {modules: [{name, minutes}], "
         "passing_score, first_try_pass_share, ends_days_before, days, note}: every worker completes the modules and "
         "passes the assessment before the first visit. second_pass: {start_date, days, max_visits_per_worker_day, "
         "found_share, note}: workers return to the work areas of their microplan group that are short of the plan "
@@ -1289,7 +1293,9 @@ def synthetic_campaign_steps(user, *, opportunity_id: int, steps: dict, dry_run:
         "The clone counts as generated data only if the source does. Records are "
         "copied (the same folder), never regenerated. Pass program_id to file the "
         "copy under an existing labs-only program, so several opps copied from one "
-        "cascade stay in ONE program; omit it and the copy is its own program."
+        "cascade stay in ONE program; omit it and the copy is its own program. The copy SHARES the "
+        "source's data unless own_data is true: pass it to try anything that changes visits "
+        "(synthetic_campaign_steps, synthetic_visits_patch) without touching the source."
     ),
     input_schema={
         "type": "object",
@@ -1309,6 +1315,11 @@ def synthetic_campaign_steps(user, *, opportunity_id: int, steps: dict, dry_run:
                 "already be able to see that program. Set it to keep several copied opps (e.g. every "
                 "partner opp of one cascade) in one program. Unset = the copy is its own program "
                 "(program_id = opportunity_id).",
+            },
+            "own_data": {
+                "type": "boolean",
+                "default": False,
+                "description": "Copy the source's files into a new folder. Generated sources only.",
             },
             "allowed_domains": {
                 "type": "array",
@@ -1333,6 +1344,7 @@ def synthetic_clone_to_labs_only(
     org_name: str | None = None,
     program_name: str | None = None,
     program_id: int | None = None,
+    own_data: bool = False,
     allowed_domains: list[str] | None = None,
 ) -> dict[str, Any]:
     try:
@@ -1356,9 +1368,17 @@ def synthetic_clone_to_labs_only(
     # synthetic_create_labs_only checks it: an existing program must already be yours.
     if program_id is not None:
         _require_labs_only_program(user, program_id)
+    folder_id = source.gdrive_folder_id
+    if own_data:
+        # A second copy of real people's records is not ours to make.
+        if not is_generated(source):
+            raise MCPToolError("INVALID_ARGUMENT", "own_data copies generated data only; the source is not generated.")
+        folder_id = copy_generated_folder(
+            DriveClient(), source.gdrive_folder_id, SyntheticOpportunity.next_labs_only_opp_id()
+        )
     row = register_labs_only_opp(
         label=label or f"Clone of {source.label or source.opportunity_id}",
-        gdrive_folder_id=source.gdrive_folder_id,
+        gdrive_folder_id=folder_id,
         org_name=org_name or source.org_name or "Labs Synthetic",
         program_name=program_name or source.program_name or "Labs Synthetic",
         program_id=program_id,
@@ -1371,7 +1391,7 @@ def synthetic_clone_to_labs_only(
     )
     # Provenance travels only with the SAME generated folder: the clone serves exactly
     # what the source serves, so it is generated exactly when the source is.
-    if is_generated(source) and source.generated_folder_id == row.gdrive_folder_id:
+    if own_data or (is_generated(source) and source.generated_folder_id == row.gdrive_folder_id):
         mark_generated(row.opportunity_id, row.gdrive_folder_id)
     return {
         "opportunity_id": row.opportunity_id,

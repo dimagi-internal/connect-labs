@@ -3,8 +3,10 @@
 The generator makes one round of visits and stops. A real campaign has more to it, and a simulation
 that leaves it out cannot show it: workers are trained and tested before they start, a worker with no
 stock left stops working, workers go back to the places the first round missed, and workers are paid.
-Each is an optional step here, off unless declared:
+Rain falls and people get ill. Each is an optional step here, off unless declared:
 
+* ``field_events``: rain, a sick worker, a phone that syncs late, a worker who makes visits up, and what the
+  supervisor does about it (``field_events.py``);
 * ``training``: learn modules completed and an assessment passed, before each worker's first visit;
 * ``second_pass``: workers return to the work areas of their microplan group that are short of the
   plan, and find a declared share of the children still missing;
@@ -35,6 +37,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, model_validator
 
+from .field_events import Changes, FieldEventsStep, apply_events, restore
 from .generator.fixtures.person_names import PersonNamesConfig, apply_person_names
 from .generator.fixtures.works import build_works_and_modules
 from .plan_walk import _expected, _put, _route
@@ -105,6 +108,7 @@ class PaymentStep(_Step):
 class CampaignSteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    field_events: FieldEventsStep | None = None
     training: TrainingStep | None = None
     second_pass: SecondPassStep | None = None
     stock_outs: StockOutStep | None = None
@@ -118,7 +122,7 @@ class CampaignSteps(BaseModel):
 
     @property
     def any(self) -> bool:
-        return any((self.training, self.second_pass, self.stock_outs, self.payments))
+        return any((self.field_events, self.training, self.second_pass, self.stock_outs, self.payments))
 
 
 def parse_steps(data: dict | None) -> CampaignSteps:
@@ -155,6 +159,7 @@ def undo(fixtures: dict[str, Any], state: dict | None) -> None:
     visits = [v for v in fixtures["user_visits"] if str(v.get("id")) not in added]
     present = {str(v.get("id")) for v in visits}
     visits += [v for v in state.get("removed_visits") or [] if str(v.get("id")) not in present]
+    restore(visits, state.get("changed_visits"))
     fixtures["user_visits"] = _in_order(visits)
     for row in fixtures.get("user_data") or []:
         for key in WORKER_FIELDS:
@@ -184,16 +189,29 @@ def apply_steps(
     out = StepsResult()
     added: list[dict] = []
     removed: list[dict] = []
+    changes = Changes()
+    made_up: set[str] = set()
+    stopped: set[str] = set()
 
+    if steps.field_events:
+        # First: what a worker had left to give, and what a second pass goes back for, follow from these.
+        visits, removed, made_up, out.report["field_events"] = apply_events(
+            visits, steps.field_events, changes, seed=seed
+        )
+        visits, stopped = _in_order(visits), steps.field_events.stopped
+        first, last = _span(visits)
     if steps.stock_outs:
         # Before the second pass, so workers also go back for the children a stock-out cost.
-        visits, removed, out.report["stock_outs"] = _stock_outs(visits, steps.stock_outs, supplies or [])
+        visits, short, out.report["stock_outs"] = _stock_outs(visits, steps.stock_outs, supplies or [])
+        removed += short
         if not visits:
             raise ValueError("no visit is left once stock runs out: check the handouts and the dispensing rules")
     if steps.second_pass:
         if steps.second_pass.start_date <= last:
             raise ValueError(f"second_pass starts {steps.second_pass.start_date}, but the visits run to {last}")
-        added, out.report["second_pass"] = _second_pass(visits, steps.second_pass, areas or [], seed)
+        added, out.report["second_pass"] = _second_pass(
+            visits, steps.second_pass, areas or [], seed, made_up=made_up, stopped=stopped
+        )
         if names:
             apply_person_names(added, names)
         visits = _in_order(visits + added)
@@ -221,6 +239,8 @@ def apply_steps(
         "added_visit_ids": sorted(kept_added),
         # A second-pass visit a stock-out then removed was never the generator's: it is not kept to put back.
         "removed_visits": [v for v in removed if str(v["id"]) not in added_ids],
+        # The generator's own values, of the visits above and of those kept.
+        "changed_visits": changes.recorded(),
         "currency_before": currency_before,
         "report": out.report,
     }
@@ -230,7 +250,16 @@ def apply_steps(
 # --- the second pass --------------------------------------------------------------
 
 
-def _second_pass(visits: list[dict], step: SecondPassStep, areas: list[dict], seed: int) -> tuple[list[dict], dict]:
+def _second_pass(
+    visits: list[dict],
+    step: SecondPassStep,
+    areas: list[dict],
+    seed: int,
+    *,
+    made_up: set[str] = frozenset(),
+    stopped: set[str] = frozenset(),
+) -> tuple[list[dict], dict]:
+    """``made_up`` visits reached nobody; ``stopped`` workers do not come back."""
     from shapely.geometry import Point, shape
     from shapely.strtree import STRtree
 
@@ -245,6 +274,8 @@ def _second_pass(visits: list[dict], step: SecondPassStep, areas: list[dict], se
     in_area: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
     by_worker: dict[str, list[dict]] = defaultdict(list)
     for v in visits:
+        if str(v["id"]) in made_up:
+            continue
         by_worker[v["username"]].append(v)
         at = _at(v)
         if at is None:
@@ -256,6 +287,8 @@ def _second_pass(visits: list[dict], step: SecondPassStep, areas: list[dict], se
     # A worker belongs to the group most of their visits were in.
     team: dict[int, list[str]] = defaultdict(list)
     for worker, counts in in_area.items():
+        if worker in stopped:
+            continue
         team[max(sorted(counts), key=lambda a: counts[a])].append(worker)
 
     before = _coverage(parts, children)

@@ -171,13 +171,20 @@ have asked for is drawn, a computed value is computed, and a child's age in mont
 birth and age in days agree. What cannot be run without the real phone (another case, GPS
 distance, photo links) stays as drawn and is named under `form_logic` in the report.
 
-#### Campaign steps: training, a second pass, stock-outs, pay
+#### Campaign steps: ordinary trouble, training, a second pass, stock-outs, pay
 
 One round of visits is not a whole campaign. A clone may declare `steps`, each optional
 (`labs/synthetic/campaign_steps.py`):
 
 ```yaml
       steps:
+        field_events:             # what goes wrong in the first round, and what the supervisor does
+          rain: [2027-01-08]      # nobody goes out; that day's visits, and those after it, move later
+          sick: [{worker: flw_003, from: 2027-01-09, to: 2027-01-11, covered_by: flw_005, cover_visits_per_day: 4}]
+          late_sync: [{worker: flw_002, from: 2027-01-07, to: 2027-01-08, synced: 2027-01-10}]
+          corner_cutter: [{worker: flw_004, from: 2027-01-07, share: 0.6, found_on: 2027-01-10, back_on: 2027-01-12}]
+          last_day: 2027-01-15    # the round stops here: visits pushed past it are not made
+          note: assumption
         training:                 # every worker finishes these and passes before the first visit
           modules: [{name: Danger signs, minutes: 40}, {name: Giving the treatment, minutes: 60}]
           passing_score: 80
@@ -198,6 +205,17 @@ Each call replaces what the last one did, the same steps always give the same vi
 so a regeneration applies them again. Training and pay are read on
 `/labs/workers/training-and-pay/?program_id=N` (or `?opportunity_id=N`).
 
+- `field_events` come first, so the other steps follow from them. A rained-off or sick day's
+  visits are made on that worker's next day of work (never on a weekday nobody works), and
+  their later days move with it. `late_sync` changes when a visit arrived, not when it was made.
+- A `corner_cutter`'s made-up visits share one spot and arrive minutes apart. Each carries
+  Connect's own `location` flag, is rejected on `found_on`, is not paid, and does not count as
+  a child reached, so a second pass goes back for them. Without `back_on` the worker makes no more visits.
+- Moved or handed-over visits keep their ids, so stock already read from them keeps its old day
+  and worker: the reply says `stock_to_read_again` when it does.
+- To try steps without touching an opportunity, copy it with
+  `synthetic_clone_to_labs_only(..., own_data=true)`. A plain clone shares the source's files,
+  and steps are refused while two opportunities do.
 - `second_pass` needs a microplan area: "short" means fewer children seen in a work area
   than the plan expects. Each worker returns only to the groups they worked in. Its visits
   copy the answers of a visit the same worker made, moved to the new day, for a new child,
