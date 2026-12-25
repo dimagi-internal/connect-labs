@@ -31,6 +31,7 @@ from connect_labs.supply_chain.models import (
     Quote,
     SupplyPoint,
     Tender,
+    WorkerVisit,
 )
 from connect_labs.supply_chain.operations import call_operation
 
@@ -265,6 +266,116 @@ class TestRewind:
         with django_assert_max_num_queries(60):
             rewound(BETWEEN_T0_T1, gone)
         assert Movement.objects.filter(program_id=PROGRAM).count() == 42
+
+    @pytest.fixture
+    def visits(self, da, world):
+        """Forty visits read at T0, each with the movement it posted."""
+        rutf = Commodity.objects.get(slug="rutf")
+        with at(T0):
+            worker = SupplyPoint.objects.create(
+                program_id=PROGRAM, slug="worker", name="worker", kind="user_held", source="we_recorded"
+            )
+            visits = [
+                WorkerVisit.objects.create(
+                    program_id=PROGRAM,
+                    opportunity_id=PROGRAM,
+                    visit_id=str(n),
+                    supply_point=worker,
+                    visit_date=T0.date(),
+                    answers={"given": n},
+                )
+                for n in range(40)
+            ]
+
+        def post(quantity):
+            return [
+                Movement.objects.create(
+                    program_id=PROGRAM,
+                    kind="consumption",
+                    occurred_on=T0.date(),
+                    from_supply_point=worker,
+                    visit_id=visit.visit_id,
+                    commodity=rutf,
+                    quantity=quantity,
+                    quantity_unit="sachet",
+                )
+                for visit in visits
+            ]
+
+        with at(T0):
+            post(1)
+        return visits, post
+
+    def _reread(self, visits, post, when, quantity):
+        # What correcting a dispensing rule does: every visit's use goes, and is posted again.
+        with at(when):
+            Movement.objects.filter(program_id=PROGRAM).delete()
+            for visit, _ in zip(visits, post(quantity)):
+                visit.answers = {**visit.answers, "given": f"{visit.visit_id}/{quantity}"}
+                visit.save()
+
+    def test_visits_read_again_are_undone_in_a_few_queries(self, visits, django_assert_max_num_queries):
+        visits, post = visits
+        # Capture leaves the timestamps out; they come back from each row's own history.
+        first = {(pk, 1, T0, T0) for pk in Movement.objects.values_list("pk", flat=True)}
+        self._reread(visits, post, T1, 2)
+        self._reread(visits, post, T2, 3)
+
+        def as_first_read():
+            assert set(Movement.objects.values_list("pk", "quantity", "created_at", "updated_at")) == first
+            assert list(WorkerVisit.objects.order_by("pk").values_list("answers", flat=True)) == [
+                {"given": n} for n in range(40)
+            ]
+
+        with django_assert_max_num_queries(30):
+            assert rewound(BETWEEN_T0_T1, as_first_read) == 240
+        assert set(Movement.objects.values_list("quantity", flat=True)) == {3}
+
+    def test_a_row_put_back_takes_the_changes_undone_before_its_delete(self, da, world):
+        quote_id = world["quote"]["id"]
+        for when, notes in ((T1, "chased"), (T1, "chased again")):
+            with at(when):
+                quote = Quote.objects.get(pk=quote_id)
+                quote.notes = notes
+                quote.save()
+        with at(T2):
+            Quote.objects.get(pk=quote_id).delete()
+
+        rewound(BETWEEN_T1_T2, lambda: _assert_equal(Quote.objects.get(pk=quote_id).notes, "chased again"))
+        rewound(BETWEEN_T0_T1, lambda: _assert_equal(Quote.objects.get(pk=quote_id).notes, ""))
+
+    def test_a_store_a_put_back_row_names_is_kept(self, da, world):
+        # The handout is dated before the store it names was written down; both
+        # were deleted since. As of that day the handout stood, so its store did.
+        rutf = Commodity.objects.get(slug="rutf")
+        with at(T2):
+            store = SupplyPoint.objects.create(
+                program_id=PROGRAM, slug="store", name="store", kind="regional_store", source="we_recorded"
+            )
+        with at(T1):
+            handout = Movement.objects.create(
+                program_id=PROGRAM,
+                kind="distribution",
+                occurred_on=T1.date(),
+                to_supply_point=store,
+                commodity=rutf,
+                quantity=1,
+                quantity_unit="sachet",
+            )
+        store_id, handout_id = store.pk, handout.pk
+        with at(_at(4)):
+            handout.delete()
+            store.delete()
+
+        def both_there():
+            assert Movement.objects.get(pk=handout_id).to_supply_point == SupplyPoint.objects.get(pk=store_id)
+
+        def neither_there():
+            assert not Movement.objects.filter(pk=handout_id).exists()
+            assert not SupplyPoint.objects.filter(pk=store_id).exists()
+
+        rewound(BETWEEN_T1_T2, both_there)
+        rewound(BETWEEN_T0_T1, neither_there)
 
     def test_a_row_changed_after_it_was_created_is_still_gone(self, da, world):
         later = op(da, "tender_create", T1, data={"label": "Tender late", "delivery_point": {"city": "Kano"}})
