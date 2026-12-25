@@ -52,7 +52,7 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
-from connect_labs.ai import calls
+from connect_labs.ai import calls, claude
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +61,9 @@ SCORES = (("capability", "Capability"), ("quality", "Quality"))
 LABELS = dict(SCORES)
 MAX_PARTS = 12
 MAX_PROPERTIES = 16
-# How many applicants the model reads at once.
-WORKERS = 6
+# How many applicants the model reads at once. Six was twice what canopy answers: on 2026-12-25 six of a
+# round's 24 readings waited out their retries and failed.
+WORKERS = claude.CANOPY_AT_ONCE - 1
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
 INSTRUCTIONS = """You read one organisation's application to a call for partners, and the follow-up forms it

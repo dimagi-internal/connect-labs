@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: How many calls canopy answers at once, for everything that asks it (a runner's `SITE_CALLS_MAX`).
+#: One past this is not queued: canopy answers 529, and it gets in only if a retry finds room. So a
+#: job that makes many calls stays under it, leaving room for a person waiting on a page.
+CANOPY_AT_ONCE = 3
+
 #: Logged on every 401 or 403 from Anthropic to a call made with the saved key.
 REFUSED = "claude: Anthropic refused the saved API key"
 
