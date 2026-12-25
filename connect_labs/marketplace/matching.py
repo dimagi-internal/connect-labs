@@ -29,8 +29,9 @@ will be read as that organisation's own words.
 from __future__ import annotations
 
 import re
-import unicodedata
 from difflib import SequenceMatcher
+
+from connect_labs.marketplace.accents import strip_accents
 
 # A trailing acronym restating the name: "... - CHAU", "... FOCO", '"ASMO"'.
 # Case-insensitive: the directory itself spells one "...Programme-Kcbhcp" where
@@ -65,8 +66,7 @@ def _drop_trailing_acronym(name: str) -> str:
 def normalise(name: str) -> str:
     """Case, accents, punctuation and legal suffixes folded away."""
     value = _drop_trailing_acronym(name or "")
-    value = "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c))
-    value = value.lower()
+    value = strip_accents(value).lower()
     value = re.sub(r"\((.*?)\)", " ", value)
     value = re.sub(r"[^a-z0-9]+", " ", value)
     value = re.sub(

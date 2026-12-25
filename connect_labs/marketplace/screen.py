@@ -32,9 +32,11 @@ submission: one good application is enough.
 from __future__ import annotations
 
 import re
-import unicodedata
+from functools import lru_cache
 
 from django.core.exceptions import ValidationError
+
+from connect_labs.marketplace.accents import strip_accents
 
 PASS, PERSON, FAIL = "pass", "person", "fail"
 LABELS = {PASS: "Pass", PERSON: "A person decides", FAIL: "Fail"}
@@ -90,8 +92,11 @@ _WEBSITE = re.compile(r"[a-z0-9-]+\.[a-z]{2,}")
 
 
 def _fold(text) -> str:
-    decomposed = unicodedata.normalize("NFKD", str(text or "").replace("\u2019", "'"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+    return strip_accents(str(text or "").replace("\u2019", "'")).casefold().strip()
+
+
+# A round has a few questions and hundreds of applicants, each checked against every one of them.
+_fold_question = lru_cache(maxsize=512)(_fold)
 
 
 def _ids(raw, key: str, asked: set[str]) -> list[str]:
@@ -182,7 +187,7 @@ def check_answers(response, settings: dict, question_text: dict[str, str]) -> tu
         words = re.findall(r"\w+", folded)
         if folded in _EMPTY or not words:
             continue
-        if len(words) >= 3 and folded in _fold(question_text.get(qid, "")):
+        if len(words) >= 3 and folded in _fold_question(question_text.get(qid, "")):
             continue  # copied from the question ("Country - State - District")
         if folded in seen:
             continue  # the same text pasted into another answer
@@ -261,8 +266,10 @@ def attach(round_, applicants: list[dict]) -> bool:
     from connect_labs.solicitations.local_models import ScreenDecision
 
     question_text = {q.get("id"): q.get("text", "") for q in round_.questions or [] if q.get("id")}
-    org_ids = [a["org"].pk for a in applicants if a.get("org") is not None]
+    org_ids = [a["org"].pk for a in applicants if a.get("org") is not None and a.get("submissions") != 1]
     by_org: dict[int, list] = {}
+    # An organisation that applied once is screened on the submission its row already holds:
+    # reading it again would fetch and parse every answer of the round twice.
     for r in round_.responses.exclude(status="draft").filter(llo_entity_id__in=org_ids):
         by_org.setdefault(r.llo_entity_id, []).append(r)
     response_ids = [r.pk for rs in by_org.values() for r in rs] + [a["response"].pk for a in applicants]
