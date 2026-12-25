@@ -1393,6 +1393,8 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
             context["canopy_panel"] = _page_only_panel(self.request, panel)
 
     def render_to_response(self, context, **response_kwargs):
+        if context.get("run_missing"):
+            response_kwargs["status"] = 404  # a link checker sees only the status
         response = super().render_to_response(context, **response_kwargs)
         if context.get("sandboxed"):
             # The second, enforced policy: the sandboxed frame may be navigated only to its
@@ -1590,11 +1592,13 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
                 run = data_access.get_run(int(run_id))
                 if not run:
                     context["error"] = f"Workflow run {run_id} not found."
+                    context["run_missing"] = True
                     return context
                 if str(run.definition_id) != str(definition_id):
                     # A run is drawn only by its own workflow: never another definition's
                     # render, which would be handed this run's state and snapshot.
                     context["error"] = f"Workflow run {run_id} does not belong to this workflow."
+                    context["run_missing"] = True
                     return context
                 run_data = run_instance(
                     run,
@@ -5538,18 +5542,25 @@ def delete_workflow_api(request, definition_id):
 
     Accepts JSON body with optional:
         delete_linked: bool - if True, also deletes render code, runs, and chat history
+        even_if_kept: bool - delete although something links to one of its runs (else 409)
     """
+    from connect_labs.workflow.data_access import RunKept
+    from connect_labs.workflow.run_delete import refuse_if_runs_kept
+
     try:
         # Parse request body for options
-        delete_linked = False
+        delete_linked = even_if_kept = False
         if request.body:
             try:
                 body = json.loads(request.body)
                 delete_linked = body.get("delete_linked", False)
+                even_if_kept = body.get("even_if_kept", False)
             except json.JSONDecodeError:
                 pass  # Treat as delete_linked=False
 
         data_access = WorkflowDataAccess(request=request)
+        if not even_if_kept:
+            refuse_if_runs_kept(data_access, definition_id)
         deleted_counts = data_access.delete_definition(definition_id, delete_linked=delete_linked)
         public_shares.end_for_definition(
             definition_id,
@@ -5567,6 +5578,8 @@ def delete_workflow_api(request, definition_id):
             }
         )
 
+    except RunKept as e:
+        return JsonResponse({"error": str(e), "kept": True}, status=409)
     except Exception:
         logger.exception("Failed to delete workflow %s", definition_id)
         return JsonResponse({"error": "An internal error occurred"}, status=500)
@@ -7687,6 +7700,7 @@ def delete_run_api(request, run_id):
     itself is ``run_delete.delete_saved_run``, shared with the ``workflow_run_delete`` MCP tool:
     stop a running job, delete the run and its audit sessions, end its public links.
     """
+    from connect_labs.workflow.data_access import RunKept
     from connect_labs.workflow.run_delete import delete_saved_run
 
     data_access = None
@@ -7701,7 +7715,13 @@ def delete_run_api(request, run_id):
         if not run:
             return JsonResponse({"error": "Run not found"}, status=404)
 
-        result = delete_saved_run(data_access, run, user=request.user, delete_linked=True)
+        result = delete_saved_run(
+            data_access,
+            run,
+            user=request.user,
+            delete_linked=True,
+            even_if_kept=request.GET.get("even_if_kept") == "1",
+        )
 
         return JsonResponse(
             {
@@ -7714,6 +7734,8 @@ def delete_run_api(request, run_id):
             }
         )
 
+    except RunKept as e:
+        return JsonResponse({"error": str(e), "kept": True}, status=409)
     except Exception:
         logger.exception("[DeleteRun] Failed to delete run %s", run_id)
         return JsonResponse({"error": "An internal error occurred"}, status=500)

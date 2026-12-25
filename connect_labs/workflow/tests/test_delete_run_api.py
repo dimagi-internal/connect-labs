@@ -54,7 +54,7 @@ def test_a_reachable_run_is_deleted_with_its_audit_sessions():
         response = views.delete_run_api(_request(), 22)
 
     assert response.status_code == 200
-    wda.return_value.delete_run.assert_called_once_with(22, delete_linked=True)
+    wda.return_value.delete_run.assert_called_once_with(22, delete_linked=True, even_if_kept=False)
     wda.return_value.delete_definition.assert_not_called()
 
 

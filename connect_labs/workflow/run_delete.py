@@ -3,6 +3,7 @@
 Runs are historical records, so this is for a run made by mistake. One path for both callers, so
 the web control and the tool cannot drift:
 
+0. refuse if something links to the run (``data_access.kept_for``), unless told to go ahead;
 1. stop the run's background job, if one is running (it would otherwise write into a run that is gone);
 2. delete the run, and with ``delete_linked`` the audit sessions created for it
    (``WorkflowDataAccess.delete_run``). The run's externalized snapshot child record
@@ -19,6 +20,7 @@ from __future__ import annotations
 import logging
 
 from connect_labs.workflow import public_shares
+from connect_labs.workflow.data_access import RunKept, kept_for
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +47,22 @@ def _cancel_active_job(run) -> str | None:
     return job_id
 
 
-def delete_saved_run(wda, run, *, user, delete_linked: bool) -> dict:
+def refuse_if_runs_kept(wda, definition_id: int) -> None:
+    """Raise ``RunKept`` when a run of this workflow is in use: without its workflow no run opens."""
+    kept = [run for run in wda.list_runs(definition_id) or [] if kept_for(run)]
+    if kept:
+        raise RunKept(kept)
+
+
+def delete_saved_run(wda, run, *, user, delete_linked: bool, even_if_kept: bool = False) -> dict:
     """Delete `run` (already read through `wda`, so already inside the caller's scope and access).
 
     Returns ``{"counts": {"run", "audit_sessions", "public_links_ended"}, "cancelled_job_id"}``.
     """
+    if kept_for(run) and not even_if_kept:
+        raise RunKept([run])
     cancelled_job_id = _cancel_active_job(run)
-    counts = dict(wda.delete_run(run.id, delete_linked=delete_linked))
+    counts = dict(wda.delete_run(run.id, delete_linked=delete_linked, even_if_kept=even_if_kept))
     counts["public_links_ended"] = public_shares.end_for_run(
         run.id, opportunity_id=run.opportunity_id, program_id=run.program_id, user=user
     )

@@ -1909,6 +1909,8 @@ Runs are historical records, so deleting one is for a run that should never have
 
 Both take the same path (`workflow/run_delete.py`): a running background job is stopped, the run is deleted (its externalized snapshot record goes with it by cascade), and its public links end. The workflow, its render code and its other runs are untouched. As with `workflow_delete`, the run's audit sessions are kept unless `delete_linked=true`; the browser control deletes them ("this run and all its results").
 
+**A run something links to is kept.** A deck, a report or a simulation outside Labs that links to saved runs says so with `workflow_run_keep(run_ids, used_by, url, opportunity_id | program_id)`. It is stored on the run as `kept_for`. Until it is released (`release=true`), `workflow_run_delete` and `workflow_delete` refuse with `CONFLICT` and name what uses it, a history prune or rebuild leaves the run where it is, and the browser asks before deleting. Labs cannot see such links by itself: on 2026-12-23 three runs a published deck linked to were tidied away, and the links kept answering 200. A run's page now answers **404** when the run is gone or belongs to another workflow.
+
 ### Rebuilding history
 
 A periodic report's trend draws one point per saved run, so a report created last week has one point and no line. `workflow/history_rebuild.py` writes the runs that report **would** have if it had been running on its cadence all along: one completed run per period, each computed as of that period's end, all graded against the definitions in force **now**.
