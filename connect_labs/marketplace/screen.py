@@ -31,10 +31,12 @@ submission: one good application is enough.
 
 from __future__ import annotations
 
+import functools
 import re
-import unicodedata
 
 from django.core.exceptions import ValidationError
+
+from connect_labs.marketplace.accents import strip_accents
 
 PASS, PERSON, FAIL = "pass", "person", "fail"
 LABELS = {PASS: "Pass", PERSON: "A person decides", FAIL: "Fail"}
@@ -90,8 +92,13 @@ _WEBSITE = re.compile(r"[a-z0-9-]+\.[a-z]{2,}")
 
 
 def _fold(text) -> str:
-    decomposed = unicodedata.normalize("NFKD", str(text or "").replace("\u2019", "'"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+    return strip_accents(str(text or "").replace("\u2019", "'"), "NFKD").casefold().strip()
+
+
+@functools.lru_cache(maxsize=512)
+def _fold_question(text: str) -> str:
+    """A question's own text folded: the same few for every applicant of a round."""
+    return _fold(text)
 
 
 def _ids(raw, key: str, asked: set[str]) -> list[str]:
@@ -182,7 +189,7 @@ def check_answers(response, settings: dict, question_text: dict[str, str]) -> tu
         words = re.findall(r"\w+", folded)
         if folded in _EMPTY or not words:
             continue
-        if len(words) >= 3 and folded in _fold(question_text.get(qid, "")):
+        if len(words) >= 3 and folded in _fold_question(question_text.get(qid, "")):
             continue  # copied from the question ("Country - State - District")
         if folded in seen:
             continue  # the same text pasted into another answer
@@ -262,9 +269,19 @@ def attach(round_, applicants: list[dict]) -> bool:
 
     question_text = {q.get("id"): q.get("text", "") for q in round_.questions or [] if q.get("id")}
     org_ids = [a["org"].pk for a in applicants if a.get("org") is not None]
+    # Most organisations sent one submission, and the applicant row already holds it. Its answers are
+    # the largest column on the page, so only the other submissions are read here.
+    sent = list(
+        round_.responses.exclude(status="draft").filter(llo_entity_id__in=org_ids).values_list("pk", "llo_entity_id")
+    )
+    held = {a["response"].pk: a["response"] for a in applicants}
+    others = round_.responses.in_bulk([pk for pk, _ in sent if pk not in held])
     by_org: dict[int, list] = {}
-    for r in round_.responses.exclude(status="draft").filter(llo_entity_id__in=org_ids):
-        by_org.setdefault(r.llo_entity_id, []).append(r)
+    for pk, org_id in sent:
+        # `sent` keeps the submissions' own order: of two equally good ones, the first is shown.
+        response = held.get(pk) or others.get(pk)
+        if response is not None:
+            by_org.setdefault(org_id, []).append(response)
     response_ids = [r.pk for rs in by_org.values() for r in rs] + [a["response"].pk for a in applicants]
     decisions: dict[int, ScreenDecision] = {}
     for d in ScreenDecision.objects.filter(response_id__in=response_ids).select_related("decided_by"):
