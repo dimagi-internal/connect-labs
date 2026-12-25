@@ -2,12 +2,13 @@
 
 import logging
 import re
+from datetime import date
 from pathlib import Path
 
 import connect_labs.workflow as _workflow_pkg
 from connect_labs.labs.integrations.connect.oauth import fetch_user_organization_data
 from connect_labs.workflow import public_shares
-from connect_labs.workflow.data_access import PipelineDataAccess, WorkflowDataAccess
+from connect_labs.workflow.data_access import PipelineDataAccess, RunKept, WorkflowDataAccess, kept_for
 
 from ..connect_token import require_connect_token
 from ..tool_registry import MCPToolError, register
@@ -2376,6 +2377,72 @@ def workflow_sync_from_deployed_template(
             wda.close()
 
 
+def _unless_kept(work, *args, **kwargs):
+    """Run a delete; a run something links to is a CONFLICT that says what uses it."""
+    try:
+        return work(*args, **kwargs)
+    except RunKept as e:
+        raise MCPToolError("CONFLICT", f"{e} Release it first with workflow_run_keep (release=true).") from None
+
+
+@register(
+    name="workflow_run_keep",
+    description=(
+        "Say that something outside Labs links to saved runs (a slide deck, a report, a simulation), so "
+        "nobody deletes them by mistake. While a run is kept, deleting it, deleting its workflow and pruning "
+        "or rebuilding history all leave it alone and say what uses it; in the browser a person is asked "
+        "first. used_by names the thing in words, url is its address. Calling again with the same used_by "
+        "replaces that entry; release=true removes it, once it no longer links to the run. Provide exactly "
+        "one of opportunity_id / program_id, the scope the runs are filed under. Returns the run ids kept "
+        "(or released) and those not found."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "run_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100},
+            "used_by": {"type": "string", "minLength": 3, "maxLength": 200},
+            "url": {"type": "string", "maxLength": 500},
+            "opportunity_id": {"type": "integer"},
+            "program_id": {"type": "integer"},
+            "release": {"type": "boolean", "default": False},
+        },
+        "required": ["run_ids", "used_by"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def workflow_run_keep(
+    user,
+    run_ids: list[int],
+    used_by: str,
+    url: str = "",
+    opportunity_id: int = None,
+    program_id: int = None,
+    release: bool = False,
+):
+    if (opportunity_id is None) == (program_id is None):
+        raise MCPToolError("INVALID_SCHEMA", "Provide exactly one of opportunity_id / program_id.")
+    wda = WorkflowDataAccess(
+        access_token=require_connect_token(user), opportunity_id=opportunity_id, program_id=program_id
+    )
+    done, not_found = [], []
+    try:
+        for run_id in dict.fromkeys(run_ids):
+            run = wda.get_run(run_id)
+            if run is None:
+                not_found.append(run_id)
+                continue
+            uses = [u for u in kept_for(run) if u["used_by"] != used_by]
+            if not release:
+                uses.append({"used_by": used_by, "url": url, "by": user.username, "at": date.today().isoformat()})
+            wda.set_kept_for(run, uses)
+            done.append(run_id)
+    finally:
+        if hasattr(wda, "close"):
+            wda.close()
+    return {"used_by": used_by, "released" if release else "kept": done, "not_found": not_found}
+
+
 @register(
     name="workflow_delete",
     description=(
@@ -2383,7 +2450,8 @@ def workflow_sync_from_deployed_template(
         "history. By default, runs and their audit sessions are preserved "
         "(they are historical records); set delete_linked=true to cascade "
         "into runs and audit sessions too. Returns counts of deleted records. "
-        "IRREVERSIBLE — use with care."
+        "Refused with CONFLICT while something links to one of its runs "
+        "(workflow_run_keep). IRREVERSIBLE — use with care."
     ),
     input_schema={
         "type": "object",
@@ -2418,6 +2486,9 @@ def workflow_delete(
         existing = wda.get_definition(workflow_id)
         if existing is None:
             raise MCPToolError("NOT_FOUND", f"No workflow with id {workflow_id}")
+        from connect_labs.workflow.run_delete import refuse_if_runs_kept
+
+        _unless_kept(refuse_if_runs_kept, wda, workflow_id)
         counts = wda.delete_definition(workflow_id, delete_linked=delete_linked)
         public_shares.end_for_definition(workflow_id, opportunity_id=opportunity_id, program_id=program_id, user=user)
         return {"workflow_id": workflow_id, "deleted": counts}
@@ -2436,7 +2507,9 @@ def workflow_delete(
         "and its public links (ended). Like workflow_delete, the run's audit sessions are kept "
         "unless delete_linked=true. Provide exactly one of opportunity_id / program_id -- the "
         "scope the run is filed under -- and optionally workflow_id as a guard: a run of another "
-        "workflow is refused. Returns counts of what was deleted. IRREVERSIBLE. The web "
+        "workflow is refused. A run something links to is refused with CONFLICT, naming what uses "
+        "it: release it with workflow_run_keep only once that no longer links to it. "
+        "Returns counts of what was deleted. IRREVERSIBLE. The web "
         "counterpart is Delete on the run's row of the workflow list."
     ),
     input_schema={
@@ -2493,7 +2566,7 @@ def workflow_run_delete(
             raise MCPToolError("NOT_FOUND", f"Workflow run {run_id} is not filed under program {program_id}.")
         if workflow_id is not None and run.definition_id != workflow_id:
             raise MCPToolError("NOT_FOUND", f"Workflow run {run_id} is not a run of workflow {workflow_id}.")
-        result = delete_saved_run(wda, run, user=user, delete_linked=delete_linked)
+        result = _unless_kept(delete_saved_run, wda, run, user=user, delete_linked=delete_linked)
         return {
             "run_id": run_id,
             "workflow_id": run.definition_id,

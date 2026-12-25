@@ -453,6 +453,25 @@ _LEGACY_STATUS_MAP = {
 }
 
 
+class RunKept(Exception):
+    """A saved run something links to was about to be deleted. The message says what uses it."""
+
+    def __init__(self, runs):
+        said = "; ".join(f"run {run.id} is used by {_uses_in_words(kept_for(run))}" for run in runs)
+        super().__init__(f"Not deleted: {said}. Its links would stop working.")
+
+
+def kept_for(run) -> list[dict]:
+    """What asked for this run to be kept: ``[{used_by, url, by, at}]`` (``workflow_run_keep``)."""
+    data = getattr(run, "data", None)
+    uses = data.get("kept_for") if hasattr(data, "get") else None
+    return uses if isinstance(uses, list) else []
+
+
+def _uses_in_words(uses: list[dict]) -> str:
+    return " and ".join(f"{u['used_by']} ({u['url']})" if u.get("url") else u["used_by"] for u in uses)
+
+
 class WorkflowRunRecord(LocalLabsRecord):
     """Proxy model for workflow run LabsRecords."""
 
@@ -1589,12 +1608,13 @@ class WorkflowDataAccess(BaseDataAccess):
             }
         )
 
-    def delete_run(self, run_id: int, delete_linked: bool = True) -> dict:
+    def delete_run(self, run_id: int, delete_linked: bool = True, *, even_if_kept: bool = False) -> dict:
         """Delete a workflow run and optionally its linked records.
 
         Args:
             run_id: ID of the workflow run to delete
             delete_linked: If True, also delete linked audit sessions
+            even_if_kept: Without it a run something links to raises ``RunKept`` and stays.
 
         Returns:
             dict with counts of deleted records:
@@ -1606,6 +1626,8 @@ class WorkflowDataAccess(BaseDataAccess):
         # Read once, BEFORE anything is deleted: the definition this run belonged
         # to is what the history cache is keyed by.
         doomed_run = self.get_run(run_id)
+        if kept_for(doomed_run) and not even_if_kept:
+            raise RunKept([doomed_run])
 
         if delete_linked:
             # Audits are gathered across every opportunity the run spans (a
@@ -1721,6 +1743,16 @@ class WorkflowDataAccess(BaseDataAccess):
                 }
             )
         return None
+
+    def set_kept_for(self, run: WorkflowRunRecord, uses: list[dict]) -> None:
+        """Say what uses this run (``kept_for``). Like a rename, allowed on a completed run."""
+        self.labs_api.update_record(
+            record_id=run.id,
+            experiment=self.EXPERIMENT,
+            type="workflow_run",
+            data={**stored_form(run.data), "kept_for": uses},
+            current_record=run,
+        )
 
     def complete_run(
         self,

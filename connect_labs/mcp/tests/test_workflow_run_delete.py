@@ -80,7 +80,7 @@ def test_delete_linked_also_deletes_the_runs_audit_sessions(raw):
         cls.return_value.delete_run.return_value = {"run": 1, "audit_sessions": 3}
         out = _ok(call_tool(raw, "workflow_run_delete", {"run_id": 22, "opportunity_id": 7, "delete_linked": True}))
 
-    cls.return_value.delete_run.assert_called_once_with(22, delete_linked=True)
+    cls.return_value.delete_run.assert_called_once_with(22, delete_linked=True, even_if_kept=False)
     cls.return_value.delete_definition.assert_not_called()
     assert out["deleted"]["audit_sessions"] == 3
 
@@ -91,7 +91,7 @@ def test_audit_sessions_are_kept_by_default_like_workflow_delete(raw):
         cls.return_value.delete_run.return_value = {"run": 1, "audit_sessions": 0}
         _ok(call_tool(raw, "workflow_run_delete", {"run_id": 22, "program_id": 5}))
 
-    cls.return_value.delete_run.assert_called_once_with(22, delete_linked=False)
+    cls.return_value.delete_run.assert_called_once_with(22, delete_linked=False, even_if_kept=False)
     assert cls.call_args.kwargs["program_id"] == 5 and cls.call_args.kwargs["opportunity_id"] is None
 
 

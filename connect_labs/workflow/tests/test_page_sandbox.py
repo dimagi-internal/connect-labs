@@ -266,7 +266,21 @@ def test_a_run_of_another_workflow_is_refused_on_the_workflow_route():
         response.render()
     body = response.content.decode()
     assert "does not belong to this workflow" in body
+    assert response.status_code == 404
     assert "another-workflows-snapshot" not in body and "secret_state" not in body
+
+
+@pytest.mark.django_db
+def test_a_run_that_is_gone_answers_404():
+    from connect_labs.workflow.views import WorkflowRunView
+
+    request = _request("/labs/workflow/47/run/?program_id=25&run_id=503")
+    with patch("connect_labs.workflow.views.WorkflowDataAccess") as MockWDA:
+        _wda(MockWDA, WORKFLOW).get_run.return_value = None
+        response = WorkflowRunView.as_view()(request, definition_id=47)
+        response.render()
+    assert response.status_code == 404
+    assert "Workflow run 503 not found." in response.content.decode()
 
 
 @pytest.mark.django_db

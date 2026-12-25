@@ -718,7 +718,7 @@
                      }
                      this.saving = false;
                  },
-                async deleteWorkflow(deleteLinked = false) {
+                async deleteWorkflow(deleteLinked = false, evenIfKept = false) {
                     this.deleting = true;
                     try {
                         const response = await fetch('{% url 'labs:workflow:api_delete' workflow.definition.id %}', {
@@ -727,14 +727,18 @@
                                 'Content-Type': 'application/json',
                                 'X-CSRFToken': '{{ csrf_token }}'
                             },
-                            body: JSON.stringify({ delete_linked: deleteLinked })
+                            body: JSON.stringify({ delete_linked: deleteLinked, even_if_kept: evenIfKept })
                         });
                         if (response.ok) {
                             window.location.reload();
                             return;
                         } else {
                             const data = await response.json();
-                            alert(data.error || 'Failed to delete');
+                            if (data.kept) {
+                                if (confirm(data.error + ' Delete the workflow anyway?')) return this.deleteWorkflow(deleteLinked, true);
+                            } else {
+                                alert(data.error || 'Failed to delete');
+                            }
                         }
                     } catch (e) {
                         alert('Failed to delete: ' + e.message);
@@ -1257,10 +1261,10 @@
                                             }
                                         }, 3000); // Poll every 3 seconds
                                     },
-                                    async deleteRun() {
+                                    async deleteRun(evenIfKept = false) {
                                         this.deletingRun = true;
                                         try {
-                                            const response = await fetch('{% url 'labs:workflow:api_delete_run' run.id %}', {
+                                            const response = await fetch('{% url 'labs:workflow:api_delete_run' run.id %}' + (evenIfKept ? '?even_if_kept=1' : ''), {
                                                 method: 'POST',
                                                 headers: {
                                                     'Content-Type': 'application/json',
@@ -1272,7 +1276,11 @@
                                                 return;
                                             } else {
                                                 const data = await response.json();
-                                                alert(data.error || 'Failed to delete run');
+                                                if (data.kept) {
+                                                    if (confirm(data.error + ' Delete it anyway?')) return this.deleteRun(true);
+                                                } else {
+                                                    alert(data.error || 'Failed to delete run');
+                                                }
                                             }
                                         } catch (e) {
                                             alert('Failed to delete run: ' + e.message);
