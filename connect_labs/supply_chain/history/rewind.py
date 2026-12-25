@@ -35,7 +35,6 @@ from django.db.models import (
     F,
     JSONField,
     ProtectedError,
-    Q,
     RestrictedError,
     UniqueConstraint,
     Value,
@@ -45,6 +44,9 @@ from django.db.models.functions import Cast, Coalesce, Least
 
 from connect_labs.supply_chain.history.context import capture_suspended
 from connect_labs.supply_chain.history.models import Revision
+
+# Rows written by one statement, when each has its own values.
+BATCH_ROWS = 500
 
 
 @cache
@@ -74,32 +76,34 @@ def _known(model, values):
     return {k: _coerce(model, k, v) for k, v in values.items() if k in fields}
 
 
-def _timestamps(model, rev, values):
+def _stamp(model, rows):
     """Fill the auto_now / auto_now_add fields a delete snapshot does not carry.
 
-    A raw insert skips `pre_save`, so without this they would be NULL and the
-    insert would fail. The row's own earlier revisions -- earlier in the
-    order rewind itself uses, recorded_at then id, since a seeder can
-    backdate `recorded_at` out of id order -- say when it was made and last
-    changed; the delete itself is the fallback for a row whose history starts
-    at its deletion.
+    `rows` is [(delete revision, values)] of one model. A raw insert skips
+    `pre_save`, so without this they would be NULL and the insert would fail.
+    Each row's own earlier revisions -- earlier in the order rewind itself
+    uses, recorded_at then id, since a seeder can backdate `recorded_at` out of
+    id order -- say when it was made and last changed; the delete itself is the
+    fallback for a row whose history starts at its deletion.
     """
-    missing = [
-        f
-        for f in model._meta.concrete_fields
-        if f.attname not in values and (getattr(f, "auto_now", False) or getattr(f, "auto_now_add", False))
+    stamps = [
+        f for f in model._meta.concrete_fields if getattr(f, "auto_now", False) or getattr(f, "auto_now_add", False)
     ]
-    if not missing:
-        return values
-    earlier = Revision.objects.filter(content_type_id=rev.content_type_id, object_id=rev.object_id).filter(
-        Q(recorded_at__lt=rev.recorded_at) | Q(recorded_at=rev.recorded_at, id__lt=rev.id)
+    rows = [(rev, values) for rev, values in rows if any(f.attname not in values for f in stamps)]
+    if not rows:
+        return
+    recorded = {}  # {object_id: [(recorded_at, id)]}
+    history = Revision.objects.filter(
+        content_type_id=rows[0][0].content_type_id, object_id__in=[rev.object_id for rev, _ in rows]
     )
-    first = earlier.order_by("recorded_at", "id").values_list("recorded_at", flat=True).first()
-    last = earlier.order_by("-recorded_at", "-id").values_list("recorded_at", flat=True).first()
-    for field in missing:
-        stamp = last if field.auto_now else first
-        values[field.attname] = stamp or rev.recorded_at
-    return values
+    for object_id, *when in history.values_list("object_id", "recorded_at", "id"):
+        recorded.setdefault(object_id, []).append(tuple(when))
+    for rev, values in rows:
+        earlier = [when for when in recorded.get(rev.object_id, ()) if when < (rev.recorded_at, rev.id)]
+        for field in stamps:
+            if field.attname not in values:
+                pick = max if field.auto_now else min
+                values[field.attname] = pick(earlier)[0] if earlier else rev.recorded_at
 
 
 def _when(program_id):
@@ -153,54 +157,94 @@ def _unique(model):
 
 
 class _Batch:
-    """A stretch of updates and creates, undone together in a few statements.
+    """A stretch of revisions, undone together in a few statements.
 
-    A simulated campaign records thousands of stock issues, and undoing each
-    row on its own (with its own cascade lookups) ran for minutes while holding
-    the locks that answer every other past view "busy".
+    A simulated campaign records thousands of stock issues, and correcting a
+    dispensing rule deletes and posts them all again. Undoing each row on its
+    own ran for minutes while holding the locks that answer every other past
+    view "busy".
 
-    Undoing all the updates before all the creates gives the same rows as
-    undoing them newest first: a value an update puts back was there before any
-    row created later, so it cannot point at one. The one way the order shows is
-    a unique value a later row is still holding, so `add_update` refuses an
-    update that could collide and the caller undoes it in its place.
+    Undoing all the updates, then all the creates, then all the deletes gives
+    the same rows as undoing them newest first: a value an update puts back was
+    there before any row created later, so it cannot point at one, and a row
+    put back may need a unique value a later row still holds. The one way the
+    order shows is a unique value an update puts back while a later row is
+    still holding it, so `add_update` refuses an update that could collide and
+    the caller undoes it in its place.
+
+    A row deleted and, further back, changed or created is settled here before
+    it is written: the older value goes into the row to put back, and a row
+    whose creation is undone too is never put back at all.
 
     A created row that a row still there names is left in place and carried into
     the next batch, which may undo what names it. After the last one it is kept.
+    A row waiting to be put back counts as there.
     """
 
     def __init__(self):
         self.updates = {}  # {(model, pk): {attname: old value, as stored}}
         self.creates = {}  # {model: [pk]}, models in the order their newest row was made
         self.rows = []  # [(model, pk)] of the creates, newest first
+        self.restored = {}  # {(model, pk): (delete revision, {attname: value, as stored})}
+        self.named = {}  # {(model, pk): {(model, pk) of an update or restored row that names it}}
         self.kept = []  # [(model, pk)] of the creates this undo left in place
         self.new_creates = False  # whether any were added, beyond those carried over
 
+    def _note_names(self, model, pk, values):
+        for attname, target in _points_at(model).items():
+            if values.get(attname) is not None:
+                self.named.setdefault((target, str(values[attname])), set()).add((model, pk))
+
+    def _is_named(self, key):
+        """Whether a row this batch changes or puts back may name `key`'s row."""
+        return any(
+            other != key and (other in self.restored or other in self.updates) for other in self.named.get(key, ())
+        )
+
     def add_update(self, model, pk, old):
+        if (model, pk) in self.restored:
+            self.restored[model, pk][1].update(old)
+            self._note_names(model, pk, old)
+            return True
         names, special = _unique(model)
         if special or any(k in names and v is not None for k, v in old.items()):
             return False
         # Revisions come newest first, so an older one's value is the one to keep.
         self.updates.setdefault((model, pk), {}).update(old)
+        self._note_names(model, pk, old)
         return True
 
+    def add_delete(self, model, rev):
+        self.restored[model, rev.object_id] = (rev, dict(rev.before))
+        self._note_names(model, rev.object_id, rev.before)
+
     def add_create(self, model, pk):
+        if (model, pk) in self.restored:
+            if not self._is_named((model, pk)):
+                del self.restored[model, pk]
+                return
+            # What names it may keep it: put it back, and let the undo below decide.
+            self.undo()
         self.creates.setdefault(model, []).append(pk)
         self.rows.append((model, pk))
         self.new_creates = True
 
     def undo(self, last=False):
-        same = {}  # rows that go back to the same values share one statement
-        for (model, pk), old in self.updates.items():
-            key = (model, json.dumps(old, sort_keys=True, cls=DjangoJSONEncoder))
-            same.setdefault(key, (model, old, []))[2].append(pk)
-        for model, old, pks in same.values():
-            _put_back(model, pks, old)
+        _put_back_all(self.updates)
         if not (self.new_creates or last):
-            self.updates = {}  # only carried rows are left: they wait for more creates, or the end
+            # Only carried rows are left: they wait for more creates, or the end.
+            _insert_all(self.restored)
+            self.updates, self.restored, self.named = {}, {}, {}
             return
+        # A row about to be put back names these, so they stay for now.
+        self.kept = [key for key in self.rows if any(o != key and o in self.restored for o in self.named.get(key, ()))]
+        if self.kept:
+            held = set(self.kept)
+            self.rows = [key for key in self.rows if key not in held]
+            self.creates = {m: [pk for pk in pks if (m, pk) not in held] for m, pks in self.creates.items()}
+        again = last and bool(self.kept)
         # Newest-made model first, but one whose rows another still names waits for it.
-        waiting = list(self.creates)
+        waiting = [m for m in self.creates if self.creates[m]]
         while waiting:
             named = {m: any(m in _protects(other) for other in waiting if other is not m) for m in waiting}
             for model in sorted(waiting, key=named.get):
@@ -220,11 +264,14 @@ class _Batch:
                     if model in waiting:
                         model._base_manager.filter(pk=pk).delete()
                 break
+        _insert_all(self.restored)
         kept = self.kept
         self.__init__()
         for model, pk in kept:
             self.add_create(model, pk)
         self.new_creates = False
+        if again:  # what names them is in place now, so this decides whether they stay
+            self.undo(last=True)
 
     def _keep_named(self, waiting):
         """Leave in place the rows a row that stays still names; True if there were any.
@@ -251,6 +298,12 @@ class _Batch:
                 self.creates[model] = [pk for pk in going if str(pk) not in named]
                 self.rows = [(m, pk) for m, pk in self.rows if m is not model or str(pk) not in named]
         return kept
+
+
+@cache
+def _points_at(model):
+    """{attname: model it points at} for the foreign keys of `model`."""
+    return {f.attname: f.related_model for f in model._meta.concrete_fields if f.is_relation}
 
 
 @cache
@@ -320,6 +373,46 @@ def _put_back(model, pks, old):
         model._base_manager.filter(pk__in=pks).update(**old)
 
 
+def _put_back_all(updates):
+    """Undo updates, {(model, pk): {attname: old value, as stored}}, in as few statements as they allow."""
+    alike = {}  # {(model, attnames): {values as text: (old, [pk])}}
+    for (model, pk), old in updates.items():
+        old = {k: v for k, v in old.items() if k in _fields(model)}
+        text = json.dumps(old, sort_keys=True, cls=DjangoJSONEncoder)
+        alike.setdefault((model, frozenset(old)), {}).setdefault(text, (old, []))[1].append(pk)
+    for (model, attnames), groups in alike.items():
+        apart = []
+        for old, pks in groups.values():
+            # bulk_update() writes a JSON null where update() writes a NULL.
+            null_json = any(v is None and isinstance(_fields(model)[k], JSONField) for k, v in old.items())
+            if null_json or len(groups) == 1:
+                _put_back(model, pks, old)
+            else:
+                known = _known(model, old)
+                apart += [model(pk=_coerce(model, model._meta.pk.attname, pk), **known) for pk in pks]
+        if apart and attnames:
+            names = [_fields(model)[k].name for k in attnames]
+            model._base_manager.bulk_update(apart, names, batch_size=BATCH_ROWS)
+
+
+def _insert_all(restored):
+    """Put deleted rows back, {(model, pk): (delete revision, {attname: value, as stored})}."""
+    by_model = {}
+    for (model, _pk), (rev, before) in restored.items():
+        by_model.setdefault(model, []).append((rev, _known(model, before)))
+    for model, rows in by_model.items():
+        for start in range(0, len(rows), BATCH_ROWS):
+            some = rows[start : start + BATCH_ROWS]
+            _stamp(model, some)
+            # As `save_base(raw=True)` inserts a row: no signal, and no `pre_save` to restamp it.
+            model._base_manager.all()._insert(
+                [model(**values) for _rev, values in some],
+                fields=[f for f in model._meta.local_concrete_fields if not f.generated],
+                using=connection.alias,
+                raw=True,
+            )
+
+
 def rewind(program_id, as_of):
     """Undo this program's revisions after `as_of`. The caller must roll back.
 
@@ -360,8 +453,6 @@ def rewind(program_id, as_of):
                     batch.undo()
                     _put_back(model, [rev.object_id], old)
             elif rev.action == "delete":
-                batch.undo()
-                values = _timestamps(model, rev, _known(model, rev.before))
-                model(**values).save_base(raw=True, force_insert=True)
+                batch.add_delete(model, rev)
         batch.undo(last=True)
     return undone
