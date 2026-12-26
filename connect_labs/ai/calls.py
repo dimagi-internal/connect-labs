@@ -124,6 +124,11 @@ USES = {
         max_tokens=4096,
         kind="stream",
     ),
+    "docs": Use(
+        "Weekly changelog and help pages",
+        "Merged pull requests' text and changes, and the help pages: all public",
+        max_tokens=4096,
+    ),
     "ors_pack_check": Use(
         "ORS pack check in audits",
         "A field worker's photo of the pack",

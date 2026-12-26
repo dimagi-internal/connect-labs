@@ -43,6 +43,7 @@ automation/
   confluence_client.py   Confluence REST API v2 wrapper
   update_docs.py         Per-merge: triage → update markdown + Confluence summary
   weekly_changelog.py    Weekly: summarise PRs → Confluence row + Slack message
+  labs_ai.py             Asks Claude through labs (`/ai/docs/`)
   bootstrap_docs.py      One-time seeder (already run; do not re-run)
   regenerate_confluence.py  Rebuild every Confluence summary page from user_docs/ (manual)
   tests/                 Tests for the scripts above
@@ -105,11 +106,16 @@ reviewer should treat a missing update as a missing test.
 **What never goes in them:** keys, tokens, real client ids of other organisations,
 internal hostnames or anything that only works inside Dimagi. The repo is public.
 
+## Claude
+
+The jobs hold no Anthropic key. They ask labs (`automation/labs_ai.py` → `POST /ai/docs/`), proving who they are with
+the identity token GitHub signs for a job of `main` in the `docs-bot` environment. Staff choose who answers at Labs
+Admin › AI calls ("Weekly changelog and help pages").
+
 ## GitHub Actions secrets required
 
 | Secret                 | Used by                                      | Status         |
 | ---------------------- | -------------------------------------------- | -------------- |
-| `ANTHROPIC_API_KEY`    | `update_docs.py`, `weekly_changelog.py`      | ✓ Set          |
 | `CONFLUENCE_API_TOKEN` | Both scripts                                 | ✓ Set          |
 | `CONFLUENCE_EMAIL`     | Both scripts (`connect-wiki-bot@dimagi.com`) | ✓ Set          |
 | `SLACK_WEBHOOK_URL`    | `weekly_changelog.py`                        | Add when ready |
@@ -148,16 +154,10 @@ builds it, so it ships with every deploy. Preview locally with
 It used to deploy to GitHub Pages; that was never re-enabled after the repo moved
 to `dimagi-internal`, and the repo is public, so Pages would publish the docs openly.
 
-## Model usage and cost
+## Model usage
 
-| Call                   | Model  | When                                          | Approx cost |
-| ---------------------- | ------ | --------------------------------------------- | ----------- |
-| User-visibility triage | Haiku  | Per merge (skipped if no Product Description) | ~$0.001     |
-| Markdown doc rewrite   | Sonnet | Per merge, per affected feature               | ~$0.01–0.05 |
-| Confluence one-liner   | Haiku  | Per merge, per affected feature               | ~$0.001     |
-| Weekly summary         | Haiku  | Once per week                                 | ~$0.002     |
-
-All system prompts use `cache_control: ephemeral` to reduce repeat costs.
+One question per merge that fills in a Product Description, two more per help page it touches, and two a week for the
+changelog. Labs asks Claude Sonnet through canopy, on its Claude subscriptions, unless staff choose otherwise.
 
 ## Running manually
 

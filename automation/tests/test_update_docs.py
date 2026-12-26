@@ -14,6 +14,7 @@ def test_no_feature_maps_to_a_developer_doc():
 
 def test_a_developer_doc_is_never_rewritten(monkeypatch):
     monkeypatch.setitem(update_docs.FEATURE_TO_DOC_FILE, "Embedding", "user_docs/developers/embedding.md")
-    client = MagicMock()
-    assert update_docs.update_markdown_file(client, "Embedding", "title", "description") is False
-    client.messages.create.assert_not_called()
+    ask = MagicMock()
+    monkeypatch.setattr(update_docs, "ask", ask)
+    assert update_docs.update_markdown_file("Embedding", "title", "description") is False
+    ask.assert_not_called()

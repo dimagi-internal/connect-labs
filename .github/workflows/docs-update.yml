@@ -30,6 +30,7 @@ jobs:
       # its token unable to write repo contents.
       contents: read
       pull-requests: read
+      id-token: write # proves to labs, which asks Claude for it, that this is the docs job
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -46,7 +47,7 @@ jobs:
 
       - name: Install script dependencies
         # Pinned to the versions requirements/base.txt pins: this job holds secrets.
-        run: pip install anthropic==1.17.0 requests==2.34.2
+        run: pip install requests==2.34.2
 
       - name: Get merged PR info
         id: pr-info
@@ -78,7 +79,6 @@ jobs:
       - name: Update documentation
         if: steps.pr-info.outputs.skip != 'true'
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CONFLUENCE_API_TOKEN: ${{ secrets.CONFLUENCE_API_TOKEN }}
           CONFLUENCE_EMAIL: ${{ secrets.CONFLUENCE_EMAIL }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -14,7 +14,6 @@ workflow_dispatch for manual runs).
 6. Posts a summary message to Slack #connect-labs
 
 Requires env vars:
-    ANTHROPIC_API_KEY
     CONFLUENCE_API_TOKEN
     CONFLUENCE_EMAIL
     SLACK_WEBHOOK_URL
@@ -32,10 +31,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-import anthropic
-
 sys.path.insert(0, str(Path(__file__).parent))
 from confluence_client import ConfluenceClient  # isort: skip  # noqa: E402
+from labs_ai import ask  # isort: skip  # noqa: E402
 
 CHANGELOG_PAGE_ID = "3918528513"  # Connect Labs Changelog
 
@@ -154,9 +152,6 @@ def page_url(path: str | None, pages: set[str]) -> str:
 
 GROUP_MAX = 12  # maximum feature groups passed to the summary step
 
-MODEL_GROUPING = "claude-sonnet-4-6"  # needs to reason across many PRs
-MODEL_SUMMARY = "claude-haiku-4-5-20251001"  # short structured task
-
 GROUP_SYSTEM_PROMPT = """\
 You cluster pull requests into logical feature groups for a program-management web app changelog.
 Audience: non-developer program staff.
@@ -208,19 +203,13 @@ def _files_summary(files: list[str], limit: int = 15) -> str:
     return "\nChanged files: " + ", ".join(files[:limit]) + more
 
 
-def group_prs_by_feature(client: anthropic.Anthropic, prs: list[dict], pages: list[str] | None = None) -> list[dict]:
+def group_prs_by_feature(prs: list[dict], pages: list[str] | None = None) -> list[dict]:
     """Cluster PRs into logical feature groups ordered by user impact, each with its prod page."""
     pages = pages or []
     pr_text = "\n\n".join(
         f"PR #{p['number']}: {p['title']}{_files_summary(p.get('files', []))}\n{p['description']}" for p in prs
     )
-    resp = client.messages.create(
-        model=MODEL_GROUPING,
-        max_tokens=3000,
-        system=GROUP_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": "PAGES:\n" + "\n".join(pages) + "\n\nPRS:\n\n" + pr_text}],
-    )
-    raw = resp.content[0].text.strip()
+    raw = ask("PAGES:\n" + "\n".join(pages) + "\n\nPRS:\n\n" + pr_text, GROUP_SYSTEM_PROMPT)
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.MULTILINE).strip()
     try:
         groups = json.loads(raw)
@@ -295,27 +284,11 @@ def load_user_visible_prs(prs_file: str) -> list[dict]:
     return result
 
 
-def generate_weekly_summary(client: anthropic.Anthropic, groups: list[dict]) -> str:
+def generate_weekly_summary(groups: list[dict]) -> str:
     """Ask Claude for a user-friendly weekly summary, one bullet per feature group."""
     group_text = "\n\n".join(f"Group {{g{i}}}: {g['title']}\n{g['description']}" for i, g in enumerate(groups))
-    resp = client.messages.create(
-        model=MODEL_SUMMARY,
-        max_tokens=1000,
-        system=[
-            {
-                "type": "text",
-                "text": WEEKLY_SYSTEM_PROMPT,
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[
-            {
-                "role": "user",
-                "content": f"Feature groups for this week:\n\n{group_text}\n\nWrite the weekly changelog entry.",
-            }
-        ],
-    )
-    return link_bullets(resp.content[0].text.strip(), groups)
+    prompt = f"Feature groups for this week:\n\n{group_text}\n\nWrite the weekly changelog entry."
+    return link_bullets(ask(prompt, WEEKLY_SYSTEM_PROMPT), groups)
 
 
 GROUP_TAG = re.compile(r"\s*\{g(\d+)\}")
@@ -472,19 +445,18 @@ def main() -> None:
     for pr in prs:
         print(f"  #{pr['number']}: {pr['title']}")
 
-    ai_client = anthropic.Anthropic(max_retries=5)  # 529 overloaded is transient; retry more
     confluence = ConfluenceClient()
 
     print(f"\nGrouping {len(prs)} PR(s) into feature clusters...")
     pages = collect_page_routes()
     print(f"  {len(pages)} linkable page(s) found in the urls.py files")
-    groups = group_prs_by_feature(ai_client, prs, pages)
+    groups = group_prs_by_feature(prs, pages)
     print(f"  {len(groups)} group(s) identified:")
     for g in groups:
         print(f"    [{g.get('type', '?')}] {g['title']} (PRs: {g['pr_numbers']}) → {g['page_url'] or 'no page'}")
 
     print("\nGenerating weekly summary...")
-    summary = generate_weekly_summary(ai_client, groups)
+    summary = generate_weekly_summary(groups)
     print(f"\n{summary}\n")
 
     print("Updating Confluence changelog...")

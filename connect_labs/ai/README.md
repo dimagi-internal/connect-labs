@@ -14,14 +14,15 @@ calls.stream("fund_report", prompt)                # -> pieces of text as they a
 
 Nothing outside this app imports `anthropic`, `openai` or `pydantic_ai`; `tests/test_claude.py` checks it.
 
-| File         | Purpose                                                                                |
-| ------------ | -------------------------------------------------------------------------------------- |
-| `calls.py`   | `USES` (every call, what it sends, its limits), who can answer it, `run` and `stream`  |
-| `claude.py`  | The two Claude clients: labs' own API key, and canopy                                  |
-| `checks.py`  | Tries each call with an invented question of the same kind                             |
-| `prompts.py` | Instructions for the two streamed answers                                              |
-| `views.py`   | `POST /ai/stream/` `{agent, prompt}`: application feedback and the fund report, as SSE |
-| `tasks.py`   | `check_ai_calls`, every six hours: an error in the log names each call that fails      |
+| File            | Purpose                                                                                |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `calls.py`      | `USES` (every call, what it sends, its limits), who can answer it, `run` and `stream`  |
+| `claude.py`     | The two Claude clients: labs' own API key, and canopy                                  |
+| `checks.py`     | Tries each call with an invented question of the same kind                             |
+| `prompts.py`    | Instructions for the two streamed answers                                              |
+| `views.py`      | `POST /ai/stream/` `{agent, prompt}`: application feedback and the fund report, as SSE |
+| `docs_views.py` | `POST /ai/docs/`: the docs jobs on GitHub ask, by the identity GitHub signs for a job  |
+| `tasks.py`      | `check_ai_calls`, every six hours: an error in the log names each call that fails      |
 
 ## Who answers a call
 

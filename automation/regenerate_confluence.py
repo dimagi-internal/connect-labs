@@ -9,7 +9,6 @@ Usage:
     python automation/regenerate_confluence.py
 
 Requires env vars:
-    ANTHROPIC_API_KEY
     CONFLUENCE_API_TOKEN
     CONFLUENCE_EMAIL
 """
@@ -17,8 +16,6 @@ Requires env vars:
 import os
 import sys
 from pathlib import Path
-
-import anthropic
 
 sys.path.insert(0, str(Path(__file__).parent))
 from confluence_client import ConfluenceClient  # isort: skip  # noqa: E402
@@ -31,7 +28,6 @@ from update_docs import (  # isort: skip  # noqa: E402
 
 
 def main() -> None:
-    ai_client = anthropic.Anthropic()
     confluence = ConfluenceClient()
 
     email = os.environ.get("CONFLUENCE_EMAIL", "(not set)")
@@ -57,7 +53,7 @@ def main() -> None:
         doc_content = doc_path.read_text(encoding="utf-8")
         print(f"  {feature}...", end=" ", flush=True)
         try:
-            body = _generate_confluence_body(ai_client, feature, doc_content, github_url)
+            body = _generate_confluence_body(feature, doc_content, github_url)
             page = confluence.get_page(page_id)
             confluence.update_page(
                 page_id=page_id,
