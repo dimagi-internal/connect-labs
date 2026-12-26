@@ -339,6 +339,58 @@ def test_a_refused_answer_says_why_and_keeps_the_form(acting, servers):
     assert {q["ix"]: q for q in full["form"]["questions"]}["2"]["error"] == "Must be between 1 and 30"
 
 
+def _answers(*pairs):
+    return [{"ix": ix, "answer": answer} for ix, answer in pairs]
+
+
+def test_several_answers_go_in_one_call_in_order(acting, servers):
+    """One registration form took more than twenty calls, one per question."""
+    _open_form(acting)
+    got = tools.connect_web_form_answer(acting, SESSION_ID, answers=_answers(("1", "Amina"), ("2", 6), ("9", "Yes")))
+    assert got["accepted"] is True and got["applied"] == ["1", "2", "9"] and "stopped_at" not in got
+    assert [b["answer"] for b in servers.formplayer.body_for("answer")] == ["Amina", 6, 1]
+    assert isinstance(got["required_unanswered"], list) and "form" not in got
+
+
+def test_several_answers_stop_at_the_first_refused_one(acting, servers):
+    _open_form(acting)
+    got = tools.connect_web_form_answer(acting, SESSION_ID, answers=_answers(("1", "Amina"), ("2", 50), ("9", "Yes")))
+    assert got["accepted"] is False and got["applied"] == ["1"]
+    assert got["stopped_at"] == {"ix": "2", "error": "Must be between 1 and 30"}
+    assert got["question"]["error"] == "Must be between 1 and 30"
+    assert len(servers.formplayer.body_for("answer")) == 2
+
+
+def test_several_answers_stop_when_an_ix_names_another_question(acting, servers, monkeypatch):
+    """An answer can add a question above the next one, and the next answer would land on the wrong one."""
+    _open_form(acting)
+    edit = servers.formplayer._edit
+
+    def shifting(endpoint, body, tree, session_id):
+        out = edit(endpoint, body, tree, session_id)
+        node, _ = servers.formplayer._find(tree, "2")
+        node["question_id"] = "appeared"
+        return {**out, "tree": json.loads(json.dumps(tree))}
+
+    monkeypatch.setattr(servers.formplayer, "_edit", shifting)
+    got = tools.connect_web_form_answer(acting, SESSION_ID, answers=_answers(("1", "Amina"), ("2", 6)))
+    assert (
+        got["applied"] == ["1"]
+        and got["stopped_at"]["ix"] == "2"
+        and "2" in {q["ix"] for q in got["form"]["questions"]}
+    )
+    assert len(servers.formplayer.body_for("answer")) == 1
+    unknown = tools.connect_web_form_answer(acting, SESSION_ID, answers=_answers(("99", "x")))
+    assert unknown["applied"] == [] and unknown["stopped_at"]["ix"] == "99"
+
+
+@pytest.mark.parametrize("args", [{}, {"ix": "1", "answers": [{"ix": "1", "answer": "x"}]}])
+def test_one_answer_or_several_never_both(acting, args):
+    with pytest.raises(MCPToolError) as err:
+        tools.connect_web_form_answer(acting, SESSION_ID, **args)
+    assert err.value.code == "INVALID_SCHEMA"
+
+
 def test_an_answer_returns_what_it_changed_not_the_whole_form(acting, servers):
     form = _open_form(acting)
     answered = tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina")

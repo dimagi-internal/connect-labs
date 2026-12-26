@@ -717,6 +717,8 @@ connect_web_form_select(opportunity_id="3f2a…", app_kind="learn", path=["0"], 
      "required_unanswered": ["1"]}
 connect_web_form_answer(session_id="6a0c…", ix="1", answer="Blue")     # or answer=1
   → {"accepted": true, "form": {… "required_unanswered": []}}
+# several at once, applied in order: answers=[{"ix": "1", "answer": "Blue"}, {"ix": "2", "answer": 3}]
+#   → {"accepted": true, "applied": ["1", "2"], …}; stops at the first refused one and says which (`stopped_at`)
 connect_web_form_submit(session_id="6a0c…")
   → {"submitted": true, "message": "Thanks for submitting …", "next": "… read connect_web_opportunity …"}
 connect_web_opportunity(opportunity_id="3f2a…")                         # a minute later: progress moved
