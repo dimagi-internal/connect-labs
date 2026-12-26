@@ -216,3 +216,5 @@ def _build_template(request, template, django_db_blocker):
         teardown_databases(cfg, verbosity=request.config.option.verbose, keepdb=True)
     finally:
         db["TEST"]["NAME"] = original
+
+# CI burst trial: this branch is only a load test and is never merged.
