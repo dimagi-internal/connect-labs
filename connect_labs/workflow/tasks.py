@@ -911,7 +911,8 @@ def run_scheduled_workflow(schedule_id: int) -> dict:
             cchq_access_token=cchq_token,
             # The framework's periodic save fills the cache first: a cold Connect download
             # can outlast the HQ token read above, so its HQ pipelines ask for a current
-            # one each (visit_cache.current_cchq_token). Template hooks ignore it (**_).
+            # one each (visit_cache.current_cchq_token). The daily FLW reports read HQ after
+            # such a download and use it too; other template hooks ignore it (**_).
             cchq_token_provider=(lambda: cchq_token_or_none(sched.owner) or cchq_token) if cchq_token else None,
             cadence=sched.cadence,
             # The schedule's own scope. A program-owned report is invisible to an

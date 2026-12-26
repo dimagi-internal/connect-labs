@@ -1,6 +1,6 @@
 """Tests for the workflow_run_default MCP tool."""
 
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import pytest
 from canopy_sdk.testing.built_once import built_once
@@ -37,7 +37,12 @@ def test_workflow_run_default_happy_path_opp_owned(user, monkeypatch):
 
     assert result == {"run_id": 5001, "sessions_created": 3, "status": "ready"}
     fake_run_default.assert_called_once_with(
-        fake_definition, access_token="tok", request=None, cchq_access_token="cchq-tok", cadence="daily"
+        fake_definition,
+        access_token="tok",
+        request=None,
+        cchq_access_token="cchq-tok",
+        cchq_token_provider=ANY,
+        cadence="daily",
     )
     fake_wda.close.assert_called_once()
 
@@ -69,7 +74,12 @@ def test_workflow_run_default_cchq_token_is_optional_and_best_effort(user, monke
 
     assert result == {"run_id": 1, "status": "ready"}
     fake_run_default.assert_called_once_with(
-        fake_definition, access_token="tok", request=None, cchq_access_token=None, cadence="daily"
+        fake_definition,
+        access_token="tok",
+        request=None,
+        cchq_access_token=None,
+        cchq_token_provider=None,
+        cadence="daily",
     )
 
 
@@ -105,7 +115,12 @@ def test_workflow_run_default_happy_path_program_owned(user, monkeypatch):
     assert result == {"run_id": 9001, "sessions_created": 12, "status": "ready"}
     assert captured_scope == {"opportunity_id": None, "program_id": 217}
     fake_run_default.assert_called_once_with(
-        fake_definition, access_token="tok", request=None, cchq_access_token="cchq-tok", cadence="daily"
+        fake_definition,
+        access_token="tok",
+        request=None,
+        cchq_access_token="cchq-tok",
+        cchq_token_provider=ANY,
+        cadence="daily",
     )
 
 
@@ -148,6 +163,7 @@ def test_workflow_run_default_explicit_window_overrides_cadence(user, monkeypatc
         access_token="tok",
         request=None,
         cchq_access_token="cchq-tok",
+        cchq_token_provider=ANY,
         window=(
             datetime(2026, 8, 10, tzinfo=timezone.utc),
             datetime(2026, 8, 11, tzinfo=timezone.utc),

@@ -72,3 +72,13 @@ def _raises():
 def test_a_provider_with_no_token_reads_as_no_login(provider):
     with pytest.raises(CCHQHeadlessError):
         CommCareDataAccess(None, "dom", cchq_access_token=provider).check_token_valid()
+
+
+def test_the_access_probe_renews_a_login_that_expired_before_it():
+    """The daily FLW reports probe HQ after a visit download that can outlast the login they started with."""
+    client = CommCareDataAccess(None, "dom", cchq_access_token=iter(["old", "new"]).__next__)
+    get, asked = _hq({1: "new"})
+
+    with patch("connect_labs.labs.integrations.commcare.api_client.httpx.get", get):
+        assert client.verify_hq_access() is True
+    assert asked == [(1, "old"), (1, "new")]
