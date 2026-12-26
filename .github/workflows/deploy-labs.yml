@@ -93,6 +93,7 @@ jobs:
     # its own repo now and 'main' is the default branch.)
     name: Guard — branch must be main
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -115,6 +116,7 @@ jobs:
     name: Build and push image
     needs: guard
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     concurrency:
       group: deploy-labs-build
@@ -312,6 +314,7 @@ jobs:
     name: Migrate and roll out
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     concurrency:
       group: deploy-labs-release

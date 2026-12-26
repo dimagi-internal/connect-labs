@@ -34,6 +34,7 @@ jobs:
   build-node:
     name: Build & Push Node Image
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     permissions:
       id-token: write

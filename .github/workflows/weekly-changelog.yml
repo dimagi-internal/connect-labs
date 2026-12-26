@@ -12,6 +12,7 @@ permissions:
 jobs:
   weekly-changelog:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # Its Anthropic/Confluence/Slack secrets live in this main-only environment.
     environment: docs-bot
     permissions:
