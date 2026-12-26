@@ -575,7 +575,10 @@ def choices() -> list[dict]:
         ({METHOD_KEY: "latest", SOURCES_KEY: "gbd"}, "IHME estimate (GBD 2023)"),
         ({METHOD_KEY: "average", SOURCES_KEY: "igme,gbd"}, "Blend of UN and IHME estimates"),
         ({METHOD_KEY: "conservative", SOURCES_KEY: "igme,gbd"}, "Lowest published estimate (conservative)"),
-        ({METHOD_KEY: "projected", SOURCES_KEY: "igme", YEAR_KEY: "2026"}, "UN estimate, carried to 2026"),
+        (
+            {METHOD_KEY: "projected", SOURCES_KEY: "igme", YEAR_KEY: "2026"},
+            "UN estimate, carried to 2026 (Mother Baby Wellness and Kangaroo Care only)",
+        ),  # CHC: no UN trend in Labs
         ({METHOD_KEY: "latest", SOURCES_KEY: "givewell"}, "GiveWell's own figure (UN estimate elsewhere)"),
     ]
     out = []

@@ -365,20 +365,28 @@
       D.source.key !== 'latest|igme|' &&
       un &&
       Math.abs(un.x - p.x) < 0.05;
+    // CHC under a projection: Labs holds no UN trend for its diarrhoea death rate, so nothing is carried
+    var flat = D.model === 'chc' && D.source.key.indexOf('projected|') === 0;
     put($('sources'), [
       U.sourceLine(p, D.bar),
-      same
+      flat
         ? h('p', {
             class: 'muted',
             css: { fontSize: '13px', margin: '6px 0 0' },
-            text:
-              'For ' +
-              p.name +
-              ', "' +
-              (picked ? picked.label : D.source.label) +
-              '" gives the same figure as the UN estimate.',
+            text: "Labs holds no trend for the UN's diarrhoea death rate, so Connect Child Health Campaign stays at its 2024 figure. Only Mother Baby Wellness and Kangaroo Care are carried to a later year.",
           })
-        : null,
+        : same
+          ? h('p', {
+              class: 'muted',
+              css: { fontSize: '13px', margin: '6px 0 0' },
+              text:
+                'For ' +
+                p.name +
+                ', "' +
+                (picked ? picked.label : D.source.label) +
+                '" gives the same figure as the UN estimate.',
+            })
+          : null,
     ]);
   }
   // the data source, said wherever a country's figure is, when it is not the page's default
