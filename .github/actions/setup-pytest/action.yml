@@ -62,7 +62,10 @@ runs:
         # libcurl the runner image had moved past, and every run failed.
         # v3 (2026-11-05): the OS release joined the key (#2901).
         # v4 (2026-11-06): the shared libraries only, not gdal-bin/libproj-dev.
-        key: geo-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.os.outputs.release }}-v4
+        # Our own burst machines keep a cache of their own: the .debs saved on
+        # GitHub's image leave out everything that image already has installed,
+        # so they cannot install on a plain Ubuntu, nor the other way round.
+        key: geo-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.os.outputs.release }}${{ runner.environment == 'self-hosted' && '-burst' || '' }}-v4
 
     - name: Install Geo Dependencies
       # Not a GDAL test step: the database backend is PostGIS and
