@@ -89,7 +89,8 @@ jobs:
         run: python automation/update_docs.py
 
       - name: Commit updated markdown files
-        if: steps.pr-info.outputs.skip != 'true'
+        # Also after a page was refused: that page is as it was, and the others are good.
+        if: ${{ !cancelled() && steps.pr-info.outcome == 'success' && steps.pr-info.outputs.skip != 'true' }}
         run: |
           git config user.name "connect-wiki-bot"
           git config user.email "connect-wiki-bot@dimagi.com"

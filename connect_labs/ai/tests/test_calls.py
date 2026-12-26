@@ -25,7 +25,7 @@ class Answer(BaseModel):
     score: int
 
 
-def _events(text):
+def _events(text, stop):
     usage = {"input_tokens": 9, "output_tokens": 1}
     message = {"id": "m", "type": "message", "role": "assistant", "model": "m", "content": []}
     yield "message_start", {"message": {**message, "stop_reason": None, "stop_sequence": None, "usage": usage}}
@@ -33,16 +33,19 @@ def _events(text):
     for piece in text.split("|"):
         yield "content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": piece}}
     yield "content_block_stop", {"index": 0}
-    yield "message_delta", {"delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": usage}
+    yield "message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None}, "usage": usage}
     yield "message_stop", {}
 
 
 @pytest.fixture
 def claude_says(monkeypatch):
-    """Answer calls on the key with `.text`, or `.status` when it is an error; `.asked` holds the requests."""
+    """Answer calls on the key with `.text`, stopping for `.stop`, or with `.status` when it is an error.
+
+    `.asked` holds the requests.
+    """
 
     class Handler(BaseHTTPRequestHandler):
-        text, status, asked = "", 200, []
+        text, stop, status, asked = "", "end_turn", 200, []
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -54,11 +57,11 @@ def claude_says(monkeypatch):
                 kind = "text/event-stream"
                 out = "".join(
                     f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n"
-                    for name, data in _events(self.text)
+                    for name, data in _events(self.text, self.stop)
                 )
             else:
                 message = {"id": "m", "type": "message", "role": "assistant", "model": "m"}
-                message |= {"content": [{"type": "text", "text": self.text}], "stop_reason": "end_turn"}
+                message |= {"content": [{"type": "text", "text": self.text}], "stop_reason": self.stop}
                 out = json.dumps(message | {"usage": {"input_tokens": 9, "output_tokens": 2}})
             self.send_response(self.status)
             self.send_header("content-type", kind)
@@ -91,6 +94,13 @@ def test_a_text_call_sends_its_limits_and_logs_how_it_went_but_not_what_was_said
     [line] = [r.getMessage() for r in caplog.records if r.name == calls.__name__]
     assert line.startswith(f"ai call: criteria via {SONNET}: ok in") and "9 tokens in, 2 out" in line
     assert "secret" not in line
+
+
+@pytest.mark.parametrize("stop, finished", [("end_turn", True), ("max_tokens", False), ("refusal", False)])
+def test_a_text_answer_says_whether_it_came_to_its_end(claude_says, stop, finished):
+    """An answer cut off at `max_tokens` is returned like any other: help pages lost their ends."""
+    claude_says.text, claude_says.stop = "Pages and pip", stop
+    assert calls.run_text("docs", "q", via=SONNET) == ("Pages and pip", finished)
 
 
 def test_a_structured_call_asks_for_the_schema_and_returns_the_model(claude_says):

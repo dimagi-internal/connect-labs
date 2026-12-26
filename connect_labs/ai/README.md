@@ -9,6 +9,7 @@ from connect_labs.ai import calls
 calls.run("criteria", prompt)                      # -> str
 calls.run("area_choice", text, output=AreaChoice)  # -> an AreaChoice (a pydantic model)
 calls.run("ors_pack_check", rules, image=jpeg)     # -> str
+calls.run_text("docs", prompt)                     # -> (text, whether it is whole or was cut off)
 calls.stream("fund_report", prompt)                # -> pieces of text as they arrive
 ```
 

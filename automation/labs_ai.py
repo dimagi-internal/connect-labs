@@ -15,6 +15,10 @@ AUDIENCE = "connect-labs-ai"
 TRIES = 3
 
 
+class Unfinished(RuntimeError):
+    """The answer was cut off, or labs did not say that it is whole."""
+
+
 def _job_token() -> str:
     url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
     if not url:
@@ -27,8 +31,11 @@ def _job_token() -> str:
         return json.load(response)["value"]
 
 
-def ask(prompt: str, instructions: str) -> str:
-    """Claude's answer. A busy or restarting labs is tried again; a refusal is not."""
+def ask(prompt: str, instructions: str, whole: bool = False) -> str:
+    """Claude's answer. A busy or restarting labs is tried again; a refusal is not.
+
+    With `whole`, an answer that was cut off raises `Unfinished`: always ask so for text that will be saved.
+    """
     body = json.dumps({"prompt": prompt, "instructions": instructions}).encode()
     for attempt in range(1, TRIES + 1):
         request = urllib.request.Request(
@@ -39,7 +46,10 @@ def ask(prompt: str, instructions: str) -> str:
         )
         try:
             with urllib.request.urlopen(request, timeout=420) as response:
-                return json.load(response)["text"].strip()
+                answer = json.load(response)
+            if whole and answer.get("finished") is not True:
+                raise Unfinished("Claude's answer was cut off before its end")
+            return answer["text"].strip()
         except urllib.error.HTTPError as exc:
             said = exc.read()[:300].decode(errors="replace")
             if exc.code < 500 or attempt == TRIES:

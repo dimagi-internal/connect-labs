@@ -5,6 +5,7 @@ person are canopy agents, not calls.
 
     calls.run("criteria", prompt)                       # -> str
     calls.run("area_choice", text, output=AreaChoice)   # -> an AreaChoice
+    calls.run_text("docs", prompt)                      # -> (text, whether it is whole)
     calls.stream("fund_report", prompt)                 # -> pieces of text as they arrive
 
 `USES` lists them. Staff choose who answers each at Labs Admin › AI calls (`labs.models.AICallChoice`):
@@ -185,8 +186,19 @@ def run(
 ):
     """Ask, and return the answer: text, or an instance of the pydantic model `output`.
 
-    `image` is a JPEG, or a PNG. `via` overrides the choice in force (`checks` uses it).
+    `image` is a JPEG, or a PNG. `via` overrides the choice in force (`checks` uses it). A text cut off at the use's
+    `max_tokens` is returned like any other: ask with `run_text` where that matters.
     """
+    return _run(use, prompt, output=output, instructions=instructions, image=image, via=via).output
+
+
+def run_text(use: str, prompt: str, *, instructions: str = "", via: str = "") -> tuple[str, bool]:
+    """Ask, and return the text and whether it is whole: False when it was cut off at `max_tokens`, or refused."""
+    result = _run(use, prompt, output=str, instructions=instructions, image=None, via=via)
+    return result.output, result.response.finish_reason == "stop"
+
+
+def _run(use: str, prompt: str, *, output: Any, instructions: str, image: bytes | None, via: str):
     from pydantic_ai import BinaryContent
 
     content: Any = prompt
@@ -202,7 +214,7 @@ def run(
     with call:
         result = asyncio.run(ask())
         call.usage = result.usage
-    return result.output
+    return result
 
 
 def stream(use: str, prompt: str, *, instructions: str = "", via: str = "") -> Iterator[str]:
