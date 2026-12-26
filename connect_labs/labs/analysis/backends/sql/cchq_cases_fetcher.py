@@ -15,6 +15,7 @@ is used only to resolve the opportunity's HQ domain via opportunity metadata.
 """
 
 import logging
+from collections.abc import Callable
 
 from django.http import HttpRequest
 
@@ -111,7 +112,7 @@ def fetch_cchq_cases_as_visit_dicts(
     access_token: str,
     opportunity_id: int,
     *,
-    cchq_access_token: str | None = None,
+    cchq_access_token: str | Callable[[], str | None] | None = None,
 ) -> list[dict]:
     """
     Fetch CCHQ cases of ``data_source.case_type`` for the opportunity's HQ domain
@@ -125,7 +126,8 @@ def fetch_cchq_cases_as_visit_dicts(
         opportunity_id: Opportunity ID (for cc_domain lookup).
         cchq_access_token: pre-fetched CommCare HQ OAuth access token for
             headless callers (e.g. a scheduled celery task), obtained via
-            ``get_valid_cchq_access_token(user)``. Required when ``request``
+            ``get_valid_cchq_access_token(user)``, or a provider of one, asked
+            again when HQ refuses the token it gave. Required when ``request``
             is ``None``.
 
     Returns:

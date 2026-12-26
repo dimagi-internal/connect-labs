@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import pytest
+
 from connect_labs.workflow.templates.flw_daily_indicator_report import run_default
 
 FETCH_CCHQ_CASES_PATH = "connect_labs.labs.analysis.backends.sql.cchq_cases_fetcher.fetch_cchq_cases_as_visit_dicts"
@@ -232,3 +234,24 @@ def test_run_default_defaults_window_to_yesterday_wat(MockWDA, mock_fetch_cchq):
     report_date = datetime.fromisoformat(result["date"]).date()
     today_wat = (datetime.now(timezone.utc) + timedelta(hours=1)).date()
     assert report_date == today_wat - timedelta(days=1)
+
+
+@pytest.mark.parametrize("provider, passed", [(lambda: "current", "current"), (None, "at-start")])
+@mock.patch(FETCH_CCHQ_CASES_PATH, return_value=[])
+@mock.patch("connect_labs.workflow.data_access.WorkflowDataAccess")
+def test_work_areas_are_read_with_a_current_hq_login_when_the_caller_can_give_one(
+    MockWDA, mock_fetch_cchq, provider, passed
+):
+    """A CommCare HQ login lasts 15 minutes; the visit download before this read took 16 (25 Dec 2026)."""
+    MockWDA.return_value.get_pipeline_data.return_value = {"hsd_visits": {"rows": []}}
+    MockWDA.return_value.get_workers.return_value = []
+
+    run_default(
+        definition=_make_definition([1001]),
+        access_token="tok",
+        cchq_access_token="at-start",
+        cchq_token_provider=provider,
+    )
+
+    given = mock_fetch_cchq.call_args.kwargs["cchq_access_token"]
+    assert (given() if callable(given) else given) == passed

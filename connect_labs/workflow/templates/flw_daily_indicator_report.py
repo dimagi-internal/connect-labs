@@ -227,7 +227,16 @@ RENDER_CODE = """function WorkflowUI({ definition, instance, view }) {
 }"""
 
 
-def run_default(*, definition, access_token, request=None, window=None, cchq_access_token=None, **_):
+def run_default(
+    *,
+    definition,
+    access_token,
+    request=None,
+    window=None,
+    cchq_access_token=None,
+    cchq_token_provider=None,
+    **_,
+):
     """Compute one WAT calendar day's FLW daily indicators for every
     opportunity this (program-owned, multi-opp) definition spans, creating and
     completing one run per opportunity.
@@ -319,7 +328,12 @@ def run_default(*, definition, access_token, request=None, window=None, cchq_acc
     for opp_id in opp_ids:
         try:
             wa_rows = fetch_cchq_cases_as_visit_dicts(
-                request, work_area_data_source, access_token, opp_id, cchq_access_token=cchq_access_token
+                request,
+                work_area_data_source,
+                access_token,
+                opp_id,
+                # The visit download above can outlast a CommCare HQ login (15 minutes), so ask for a current one.
+                cchq_access_token=cchq_token_provider or cchq_access_token,
             )
         except Exception:
             logger.exception(

@@ -44,7 +44,11 @@ from datetime import date, datetime, timedelta, timezone
 from django.core.management.base import BaseCommand, CommandError
 
 from connect_labs.labs.connect_tokens import ConnectTokenError, get_valid_access_token
-from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQTokenError, get_valid_cchq_access_token
+from connect_labs.labs.integrations.commcare.cchq_tokens import (
+    CCHQTokenError,
+    cchq_token_or_none,
+    get_valid_cchq_access_token,
+)
 from connect_labs.users.models import User
 from connect_labs.workflow.data_access import WorkflowDataAccess
 from connect_labs.workflow.flw_audit_compute import WAT_OFFSET, wat_date
@@ -169,6 +173,8 @@ class Command(BaseCommand):
                 request=None,
                 window=(window_start, window_end),
                 cchq_access_token=cchq_token,
+                # The backfill outlasts one CommCare HQ login (15 minutes).
+                cchq_token_provider=(lambda: cchq_token_or_none(owner) or cchq_token) if cchq_token else None,
             )
             self.stdout.write(f"Day {period_start_iso}: {json.dumps(result)}")
 

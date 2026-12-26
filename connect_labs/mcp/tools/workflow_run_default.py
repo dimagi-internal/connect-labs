@@ -159,16 +159,19 @@ def workflow_run_default(
         # doesn't need one -- a template that DOES need it degrades its own
         # affected fields gracefully (see e.g. flw_daily_summary_report.py /
         # flw_daily_indicator_report.py's work-area enrichment).
-        from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQTokenError, get_valid_cchq_access_token
+        from connect_labs.labs.integrations.commcare.cchq_tokens import cchq_token_or_none
 
-        try:
-            cchq_token = get_valid_cchq_access_token(user)
-        except CCHQTokenError:
-            cchq_token = None
+        cchq_token = cchq_token_or_none(user)
 
         try:
             result = run_default_for_definition(
-                definition, access_token=wda.access_token, request=None, cchq_access_token=cchq_token, **run_kwargs
+                definition,
+                access_token=wda.access_token,
+                request=None,
+                cchq_access_token=cchq_token,
+                # As the scheduler does: a long Connect download can outlast the token read above.
+                cchq_token_provider=(lambda: cchq_token_or_none(user) or cchq_token) if cchq_token else None,
+                **run_kwargs,
             )
         except ValueError as e:
             # run_default_for_definition raises ValueError when the template
