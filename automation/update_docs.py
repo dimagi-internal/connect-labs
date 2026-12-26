@@ -8,7 +8,6 @@ changed, and uses Claude to update both the GitHub Pages markdown and
 the Confluence summary page for each affected area.
 
 Requires env vars:
-    ANTHROPIC_API_KEY
     CONFLUENCE_API_TOKEN
     CONFLUENCE_EMAIL
     PR_DATA_FILE      (path to JSON file with PR data)
@@ -23,10 +22,9 @@ import re
 import sys
 from pathlib import Path
 
-import anthropic
-
 sys.path.insert(0, str(Path(__file__).parent))
 from confluence_client import ConfluenceClient  # isort: skip  # noqa: E402
+from labs_ai import ask  # isort: skip  # noqa: E402
 
 # Maps source path prefixes to feature documentation names
 PREFIX_TO_FEATURE = {
@@ -166,38 +164,19 @@ def affected_features(changed_files: list[str]) -> set[str]:
 
 
 def has_user_visible_changes(
-    client: anthropic.Anthropic,
     pr_title: str,
     product_description: str,
     diff_excerpt: str,
 ) -> bool:
-    """Ask Haiku if this PR has user-visible changes."""
-    resp = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=5,
-        system=[
-            {
-                "type": "text",
-                "text": (
-                    "Classify whether a code change has user-visible effects on a web app. "
-                    "Reply only with YES or NO."
-                ),
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[
-            {
-                "role": "user",
-                "content": (
-                    f"PR title: {pr_title}\n\n"
-                    f"Product description: {product_description or '(empty)'}\n\n"
-                    f"Diff excerpt:\n{diff_excerpt[:3000]}\n\n"
-                    "Does this change anything a non-developer user of the web app would notice?"
-                ),
-            }
-        ],
+    """Ask Claude if this PR has user-visible changes."""
+    answer = ask(
+        f"PR title: {pr_title}\n\n"
+        f"Product description: {product_description or '(empty)'}\n\n"
+        f"Diff excerpt:\n{diff_excerpt[:3000]}\n\n"
+        "Does this change anything a non-developer user of the web app would notice?",
+        "Classify whether a code change has user-visible effects on a web app. Reply only with YES or NO.",
     )
-    return resp.content[0].text.strip().upper().startswith("Y")
+    return answer.upper().startswith("Y")
 
 
 def has_ui_changes(product_description: str) -> bool:
@@ -207,7 +186,6 @@ def has_ui_changes(product_description: str) -> bool:
 
 
 def update_markdown_file(
-    client: anthropic.Anthropic,
     feature: str,
     pr_title: str,
     product_description: str,
@@ -223,34 +201,17 @@ def update_markdown_file(
 
     current_content = doc_path.read_text(encoding="utf-8")
 
-    resp = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=4096,
-        system=[
-            {
-                "type": "text",
-                "text": DOC_SYSTEM_PROMPT,
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[
-            {
-                "role": "user",
-                "content": (
-                    f"## Current documentation for '{feature}'\n\n"
-                    f"{current_content}\n\n"
-                    "---\n\n"
-                    f"## New change to incorporate\n\n"
-                    f"PR title: {pr_title}\n\n"
-                    f"What changed (plain English):\n{product_description}\n\n"
-                    "Update the documentation to reflect this change. Return only the "
-                    "updated markdown — no preamble, no trailing explanation."
-                ),
-            }
-        ],
+    new_content = ask(
+        f"## Current documentation for '{feature}'\n\n"
+        f"{current_content}\n\n"
+        "---\n\n"
+        "## New change to incorporate\n\n"
+        f"PR title: {pr_title}\n\n"
+        f"What changed (plain English):\n{product_description}\n\n"
+        "Update the documentation to reflect this change. Return only the "
+        "updated markdown — no preamble, no trailing explanation.",
+        DOC_SYSTEM_PROMPT,
     )
-
-    new_content = resp.content[0].text.strip()
     if not new_content:
         print(f"  [warn] AI returned empty response for {feature} — skipping")
         return False
@@ -266,7 +227,6 @@ def update_markdown_file(
 
 
 def _generate_confluence_body(
-    client: anthropic.Anthropic,
     feature: str,
     doc_content: str,
     github_url: str,
@@ -278,19 +238,7 @@ def _generate_confluence_body(
         user_content += f"\n\nRecent change to incorporate: {recent_change}"
     user_content += '\n\nReturn a JSON object with "paragraph" and "bullets" keys.'
 
-    resp = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=500,
-        system=[
-            {
-                "type": "text",
-                "text": CONFLUENCE_SUMMARY_SYSTEM_PROMPT,
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[{"role": "user", "content": user_content}],
-    )
-    raw = resp.content[0].text.strip()
+    raw = ask(user_content, CONFLUENCE_SUMMARY_SYSTEM_PROMPT)
 
     try:
         # Strip markdown code fences if present
@@ -322,7 +270,6 @@ def update_confluence_summary(
     confluence: ConfluenceClient,
     feature: str,
     product_description: str,
-    client: anthropic.Anthropic,
 ) -> None:
     """Update the Confluence summary page for this feature."""
     page_id = FEATURE_PAGE_IDS[feature]
@@ -331,7 +278,7 @@ def update_confluence_summary(
     github_url = f"{GITHUB_PAGES_BASE}/{doc_slug}/"
 
     doc_content = doc_path.read_text(encoding="utf-8") if doc_path.exists() else ""
-    body = _generate_confluence_body(client, feature, doc_content, github_url, recent_change=product_description)
+    body = _generate_confluence_body(feature, doc_content, github_url, recent_change=product_description)
     page = confluence.get_page(page_id)
     confluence.update_page(
         page_id=page_id,
@@ -414,7 +361,6 @@ def main() -> None:
     print(f"PR #{pr_number}: {pr_title}")
     print(f"Affected features: {', '.join(sorted(features))}")
 
-    ai_client = anthropic.Anthropic()
     confluence = ConfluenceClient()
 
     # Validate that all expected Confluence pages are accessible
@@ -432,7 +378,7 @@ def main() -> None:
         sys.exit(1)
 
     # Single classification call — is this PR user-visible at all?
-    if not has_user_visible_changes(ai_client, pr_title, product_description, diff_excerpt):
+    if not has_user_visible_changes(pr_title, product_description, diff_excerpt):
         print("Classified as non-user-visible — skipping doc update.")
         return
 
@@ -442,7 +388,7 @@ def main() -> None:
 
     for feature in sorted(features):
         print(f"\n  Updating: {feature}")
-        changed = update_markdown_file(ai_client, feature, pr_title, product_description)
+        changed = update_markdown_file(feature, pr_title, product_description)
         if changed:
             print(f"    ✓ Markdown updated: {FEATURE_TO_DOC_FILE[feature]}")
         else:
@@ -450,7 +396,7 @@ def main() -> None:
 
         # Not every help page has a Confluence summary (Simple Microplan has none yet).
         if FEATURE_PAGE_IDS.get(feature) and feature not in [f.split(" (")[0] for f in missing_pages]:
-            update_confluence_summary(confluence, feature, product_description, ai_client)
+            update_confluence_summary(confluence, feature, product_description)
             print(f"    ✓ Confluence summary updated (page {FEATURE_PAGE_IDS[feature]})")
 
         if ui_flag:

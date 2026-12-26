@@ -35,6 +35,17 @@ def _write_prs_file(prs):
     return f.name
 
 
+def _answers(monkeypatch, text, asked=None):
+    """Labs answers every question with `text`; what was asked goes in `asked`."""
+
+    def ask(prompt, instructions):
+        if asked is not None:
+            asked.append(prompt)
+        return text
+
+    monkeypatch.setattr("weekly_changelog.ask", ask)
+
+
 def test_fetch_pr_files_returns_filenames():
     mock_result = MagicMock()
     mock_result.returncode = 0
@@ -118,21 +129,11 @@ def test_load_user_visible_prs_skips_file_fetch_when_no_repo():
     assert result[0]["files"] == []
 
 
-def test_generate_weekly_summary_tags_each_group():
+def test_generate_weekly_summary_tags_each_group(monkeypatch):
     """Verify the group text sent to Claude tags each group, so bullets can cite one."""
     captured_messages = []
 
-    class FakeResponse:
-        content = [MagicMock(text="- **Some fix** — Details here.")]
-
-    class FakeMessages:
-        def create(self, **kwargs):
-            captured_messages.append(kwargs)
-            return FakeResponse()
-
-    class FakeClient:
-        messages = FakeMessages()
-
+    _answers(monkeypatch, "- **Some fix** — Details here.", captured_messages)
     groups = [
         {
             "title": "Nav fix",
@@ -149,15 +150,15 @@ def test_generate_weekly_summary_tags_each_group():
             "lead_url": "https://github.com/dimagi-internal/connect-labs/pull/6",
         },
     ]
-    generate_weekly_summary(FakeClient(), groups)
+    generate_weekly_summary(groups)
 
     assert len(captured_messages) == 1
-    user_content = captured_messages[0]["messages"][0]["content"]
+    user_content = captured_messages[0]
     assert "Group {g0}: Nav fix" in user_content
     assert "Group {g1}: Dashboard fix" in user_content
 
 
-def test_group_prs_by_feature_returns_groups():
+def test_group_prs_by_feature_returns_groups(monkeypatch):
     """Verify grouping parses JSON and resolves each group's lead PR."""
     fake_json = json.dumps(
         [
@@ -171,16 +172,7 @@ def test_group_prs_by_feature_returns_groups():
         ]
     )
 
-    class FakeResponse:
-        content = [MagicMock(text=fake_json)]
-
-    class FakeMessages:
-        def create(self, **kwargs):
-            return FakeResponse()
-
-    class FakeClient:
-        messages = FakeMessages()
-
+    _answers(monkeypatch, fake_json)
     prs = [
         {
             "number": 10,
@@ -195,7 +187,7 @@ def test_group_prs_by_feature_returns_groups():
             "url": "https://github.com/dimagi-internal/connect-labs/pull/11",
         },
     ]
-    groups = group_prs_by_feature(FakeClient(), prs)
+    groups = group_prs_by_feature(prs)
 
     assert len(groups) == 1
     g = groups[0]
@@ -205,19 +197,10 @@ def test_group_prs_by_feature_returns_groups():
     assert set(g["pr_numbers"]) == {10, 11}
 
 
-def test_group_prs_by_feature_fallback_on_bad_json():
+def test_group_prs_by_feature_fallback_on_bad_json(monkeypatch):
     """Verify graceful fallback when Claude returns invalid JSON."""
 
-    class FakeResponse:
-        content = [MagicMock(text="not valid json at all")]
-
-    class FakeMessages:
-        def create(self, **kwargs):
-            return FakeResponse()
-
-    class FakeClient:
-        messages = FakeMessages()
-
+    _answers(monkeypatch, "not valid json at all")
     prs = [
         {
             "number": i,
@@ -227,28 +210,12 @@ def test_group_prs_by_feature_fallback_on_bad_json():
         }
         for i in range(1, 15)  # 14 PRs — more than fallback cap of 10
     ]
-    groups = group_prs_by_feature(FakeClient(), prs)
+    groups = group_prs_by_feature(prs)
 
     # Fallback produces one-group-per-PR, capped at 10
     assert len(groups) == 10
     assert groups[0]["lead_pr"] == 1
     assert groups[0]["pr_numbers"] == [1]
-
-
-def _fake_client(text, captured=None):
-    class FakeResponse:
-        content = [MagicMock(text=text)]
-
-    class FakeMessages:
-        def create(self, **kwargs):
-            if captured is not None:
-                captured.append(kwargs)
-            return FakeResponse()
-
-    class FakeClient:
-        messages = FakeMessages()
-
-    return FakeClient()
 
 
 def _write_module(root, dotted, source):
@@ -307,7 +274,7 @@ def test_page_url_only_for_listed_pages():
     assert page_url(None, pages) == ""
 
 
-def test_group_prs_by_feature_attaches_only_real_pages():
+def test_group_prs_by_feature_attaches_only_real_pages(monkeypatch):
     fake_json = json.dumps(
         [
             {"title": "Map", "description": "d", "pr_numbers": [1], "lead_pr": 1, "page": "/solicitations/"},
@@ -320,10 +287,11 @@ def test_group_prs_by_feature_attaches_only_real_pages():
         {"number": n, "title": "t", "description": "d", "url": "", "files": ["connect_labs/solicitations/views.py"]}
         for n in (1, 2, 3)
     ]
-    groups = group_prs_by_feature(_fake_client(fake_json, captured), prs, ["/solicitations/"])
+    _answers(monkeypatch, fake_json, captured)
+    groups = group_prs_by_feature(prs, ["/solicitations/"])
 
     assert [g["page_url"] for g in groups] == ["https://labs.connect.dimagi.com/solicitations/", "", ""]
-    sent = captured[0]["messages"][0]["content"]
+    sent = captured[0]
     assert "PAGES:\n/solicitations/" in sent
     assert "Changed files: connect_labs/solicitations/views.py" in sent
 
@@ -339,9 +307,10 @@ def test_link_bullets_replaces_tags_and_drops_unlinked_ones():
     )
 
 
-def test_generate_weekly_summary_links_bullets():
+def test_generate_weekly_summary_links_bullets(monkeypatch):
     groups = [{"title": "Map", "description": "d", "page_url": "https://x.test/map/"}]
-    summary = generate_weekly_summary(_fake_client("Theme.\n- Map drawing {g0}"), groups)
+    _answers(monkeypatch, "Theme.\n- Map drawing {g0}")
+    summary = generate_weekly_summary(groups)
     assert summary == "Theme.\n- Map drawing [link](https://x.test/map/)"
 
 

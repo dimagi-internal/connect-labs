@@ -49,8 +49,11 @@ def test_every_call_is_listed_with_who_answers_it_and_the_index_links_here(clien
     html = client.get(url()).content.decode()
     for key, use in calls.USES.items():
         assert f'data-testid="{key}"' in html and use.label in html
-    assert html.count('canopy:claude-sonnet-4-6" selected') == 6
-    assert html.count('anthropic:claude-sonnet-4-6" selected') == 2
+    # Calls that can carry personal data stay on the API key; every other one goes through canopy.
+    personal = {key for key, use in calls.USES.items() if use.personal}
+    assert personal == {"ors_pack_check", "call_notes"}
+    assert html.count('canopy:claude-sonnet-4-6" selected') == len(calls.USES) - len(personal)
+    assert html.count('anthropic:claude-sonnet-4-6" selected') == len(personal)
     assert "OpenAI" not in html and 'data-testid="warn"' not in html
     assert url() in client.get(reverse("labs_admin:index")).content.decode()
 
