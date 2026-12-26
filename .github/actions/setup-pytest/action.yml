@@ -140,8 +140,10 @@ runs:
           # by ABI (libgdal38, libgeos-c1t64) and the name moves with each
           # release, so it is read from the archive, not written here; if that
           # lookup ever comes back empty, install gdal-bin as before.
-          libs="$(apt-cache depends gdal-bin 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgdal[0-9]/ {print $2; exit}')"
-          libs="$libs $(apt-cache depends "${libs:-gdal-bin}" 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgeos-c1/ {print $2; exit}')"
+          # awk reads to the end rather than stopping at the match: stopping can
+          # break apt-cache's pipe, and pipefail then ends the step with a bare 100.
+          libs="$(apt-cache depends gdal-bin 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgdal[0-9]/ && !n++ {print $2}')"
+          libs="$libs $(apt-cache depends "${libs:-gdal-bin}" 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgeos-c1/ && !n++ {print $2}')"
           case "$libs" in *libgdal*libgeos-c1*) ;; *) libs="gdal-bin" ;; esac
           echo "Geo packages: $libs"
           # shellcheck disable=SC2086 # $libs is a list of package names
