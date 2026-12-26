@@ -10,6 +10,8 @@ for every non-ASCII character, and without folding them 10 of 14 stacks read UNK
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _SRC = Path(__file__).resolve().parents[1] / "infra_drift.py"
 _spec = importlib.util.spec_from_file_location("infra_drift", _SRC)
 infra_drift = importlib.util.module_from_spec(_spec)
@@ -104,3 +106,18 @@ def test_main_exits_1_and_prints_the_override_when_only_a_parameter_is_stale(mon
     monkeypatch.setattr(infra_drift, "git_history", lambda ref, path, limit: PARAM_HISTORY)
     assert infra_drift.main([]) == 1
     assert "ParameterKey=Threshold,ParameterValue=8" in capsys.readouterr().out
+
+
+def test_a_survey_keeps_template_order_and_one_unread_stack_fails_it(monkeypatch):
+    names = [f"infra/labs-{n}.yml" for n in "abcdefgh"]
+    monkeypatch.setattr(infra_drift, "templates", lambda ref: names)
+    monkeypatch.setattr(infra_drift, "deployed_template", lambda stack, profile: None)
+    assert [r["template"] for r in infra_drift.survey("ref", "p")] == names
+
+    def refuse(stack, profile):
+        if stack == "labs-jj-c":
+            raise RuntimeError("get-template labs-jj-c: AccessDenied")
+
+    monkeypatch.setattr(infra_drift, "deployed_template", refuse)
+    with pytest.raises(RuntimeError, match="labs-jj-c"):
+        infra_drift.survey("ref", "p")
