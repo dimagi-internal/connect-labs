@@ -62,7 +62,10 @@ runs:
         # libcurl the runner image had moved past, and every run failed.
         # v3 (2026-11-05): the OS release joined the key (#2901).
         # v4 (2026-11-06): the shared libraries only, not gdal-bin/libproj-dev.
-        key: geo-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.os.outputs.release }}-v4
+        # Our own burst machines keep a cache of their own: the .debs saved on
+        # GitHub's image leave out everything that image already has installed,
+        # so they cannot install on a plain Ubuntu, nor the other way round.
+        key: geo-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.os.outputs.release }}${{ runner.environment == 'self-hosted' && '-burst' || '' }}-v4
 
     - name: Install Geo Dependencies
       # Not a GDAL test step: the database backend is PostGIS and
@@ -115,8 +118,10 @@ runs:
           # mismatch on ANY of them fails `apt-get update` outright -- twice on
           # one PR from dl.google.com alone (#1664). They are not ours to
           # depend on, so they are dropped before the update, which also retries.
-          sudo grep -lE 'dl\.google\.com|packages\.microsoft\.com' \
-            /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
+          # A machine with none of them (our own burst runners) is the normal case,
+          # not an error: grep's "no match" would end this `-eo pipefail` step.
+          { sudo grep -lE 'dl\.google\.com|packages\.microsoft\.com' \
+            /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           apt_net update
           # A stale cache can fail `dpkg -i` halfway and leave packages
           # unpacked but unconfigured. apt then refuses every install until
@@ -135,8 +140,10 @@ runs:
           # by ABI (libgdal38, libgeos-c1t64) and the name moves with each
           # release, so it is read from the archive, not written here; if that
           # lookup ever comes back empty, install gdal-bin as before.
-          libs="$(apt-cache depends gdal-bin 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgdal[0-9]/ {print $2; exit}')"
-          libs="$libs $(apt-cache depends "${libs:-gdal-bin}" 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgeos-c1/ {print $2; exit}')"
+          # awk reads to the end rather than stopping at the match: stopping can
+          # break apt-cache's pipe, and pipefail then ends the step with a bare 100.
+          libs="$(apt-cache depends gdal-bin 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgdal[0-9]/ && !n++ {print $2}')"
+          libs="$libs $(apt-cache depends "${libs:-gdal-bin}" 2>/dev/null | awk '$1 == "Depends:" && $2 ~ /^libgeos-c1/ && !n++ {print $2}')"
           case "$libs" in *libgdal*libgeos-c1*) ;; *) libs="gdal-bin" ;; esac
           echo "Geo packages: $libs"
           # shellcheck disable=SC2086 # $libs is a list of package names
