@@ -313,6 +313,24 @@ def test_cache_stats_reports_an_opportunitys_slots(staff):
 
 
 @pytest.mark.django_db
+def test_cache_stats_keeps_the_rest_when_counting_the_slots_times_out(staff):
+    from connect_labs.ops import mcp_tools
+
+    def slow(opportunity_id):
+        with connection.cursor() as cur:
+            cur.execute("SET LOCAL statement_timeout = 50")
+            cur.execute("SELECT pg_sleep(5)")
+
+    _, raw = staff
+    with patch.object(mcp_tools, "_raw_slots", slow):
+        out = _ok(call_tool(raw, "ops_cache_stats", {"opportunity_id": 4242}))
+    assert out["opportunity"]["raw_slots"] is None
+    assert "took too long" in out["opportunity"]["raw_slots_unavailable"]
+    assert out["opportunity"]["slot_states"] == []
+    assert "labs_raw_visit_cache" in {t["table"] for t in out["tables"]}
+
+
+@pytest.mark.django_db
 def test_cache_stats_without_redis_still_answers(staff):
     _, raw = staff
     out = _ok(call_tool(raw, "ops_cache_stats", {}))

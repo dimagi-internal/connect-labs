@@ -451,6 +451,27 @@ def _redis_stats() -> dict[str, Any]:
     return out
 
 
+def _raw_slots(opportunity_id: int) -> list[dict[str, Any]]:
+    """What each raw visit-cache slot of one opportunity holds. Counts every cached row it has."""
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    slots = (
+        RawVisitCache.objects.filter(opportunity_id=opportunity_id)
+        .values("pipeline_id")
+        .annotate(
+            rows=Count("id"),
+            sentinel_rows=Count("id", filter=Q(visit_count__lt=0)),
+            min_visit_count=Min("visit_count"),
+            max_visit_count=Max("visit_count"),
+            first_created=Min("created_at"),
+            last_created=Max("created_at"),
+            expires_at=Max("expires_at"),
+        )
+        .order_by("pipeline_id")
+    )
+    return [{**s, **{k: _iso(s[k]) for k in ("first_created", "last_created", "expires_at")}} for s in slots]
+
+
 @register(
     name="ops_cache_stats",
     description=(
@@ -459,7 +480,8 @@ def _redis_stats() -> dict[str, Any]:
         "visit-cache table, and, with opportunity_id, that opportunity's raw visit-cache slots: per "
         "pipeline_id the rows held, min/max visit_count (negative = an unfinished streaming write), "
         "when the slot was written and expires, plus its incremental slot state. N full-size slots for "
-        "one opportunity, or sentinel rows that never clear, are the tells."
+        "one opportunity, or sentinel rows that never clear, are the tells. If counting the slots runs out "
+        "of time, raw_slots is null and raw_slots_unavailable says so; the rest is still answered."
     ),
     input_schema={
         "type": "object",
@@ -468,7 +490,7 @@ def _redis_stats() -> dict[str, Any]:
     },
 )
 def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
-    from connect_labs.labs.analysis.backends.sql.models import RawSlotState, RawVisitCache
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState
 
     require_ops(user)
     result: dict[str, Any] = {"redis": _redis_stats()}
@@ -483,33 +505,28 @@ def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
             for name, rows, size in cur.fetchall()
         ]
         if opportunity_id is not None:
-            slots = (
-                RawVisitCache.objects.filter(opportunity_id=int(opportunity_id))
-                .values("pipeline_id")
-                .annotate(
-                    rows=Count("id"),
-                    sentinel_rows=Count("id", filter=Q(visit_count__lt=0)),
-                    min_visit_count=Min("visit_count"),
-                    max_visit_count=Max("visit_count"),
-                    first_created=Min("created_at"),
-                    last_created=Max("created_at"),
-                    expires_at=Max("expires_at"),
-                )
-                .order_by("pipeline_id")
-            )
             states = RawSlotState.objects.filter(opportunity_id=int(opportunity_id)).values(
                 "slot_id", "generation", "changed_through", "updated_at"
             )
             result["opportunity"] = {
                 "opportunity_id": int(opportunity_id),
-                "raw_slots": [
-                    {**s, **{k: _iso(s[k]) for k in ("first_created", "last_created", "expires_at")}} for s in slots
-                ],
                 "slot_states": [
                     {**s, "changed_through": _iso(s["changed_through"]), "updated_at": _iso(s["updated_at"])}
                     for s in states
                 ],
             }
+    if opportunity_id is not None:
+        # On its own, and last: counting a big opportunity's rows can run out of time, and
+        # that must not cost the caller everything already read.
+        try:
+            with read_only():
+                result["opportunity"]["raw_slots"] = _raw_slots(int(opportunity_id))
+        except MCPToolError:
+            result["opportunity"]["raw_slots"] = None
+            result["opportunity"]["raw_slots_unavailable"] = (
+                "Counting this opportunity's cached rows took too long and was stopped. "
+                "Everything else here is complete; slot_states says what each slot last stored."
+            )
     record_ops_read("ops_cache_stats", asked={"opportunity_id": opportunity_id})
     return result
 
