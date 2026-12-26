@@ -10,6 +10,10 @@ from .base import env
 if platform.system() == "Darwin":
     GDAL_LIBRARY_PATH = env("GDAL_LIBRARY_PATH")
     GEOS_LIBRARY_PATH = env("GEOS_LIBRARY_PATH")
+else:
+    # A machine with no system GDAL (ACE's cloud runner: scripts/cea_models_sync.sh) names the ones to load.
+    GDAL_LIBRARY_PATH = env("GDAL_LIBRARY_PATH", default=GDAL_LIBRARY_PATH)  # noqa: F405
+    GEOS_LIBRARY_PATH = env("GEOS_LIBRARY_PATH", default=GEOS_LIBRARY_PATH)  # noqa: F405
 
 # GENERAL
 # ------------------------------------------------------------------------------
