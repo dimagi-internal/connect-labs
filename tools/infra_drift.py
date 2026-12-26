@@ -205,6 +205,28 @@ def templates(ref: str) -> list[str]:
     return sorted(n for n in names if Path(n).name.startswith("labs-") and n.endswith(".yml"))
 
 
+def survey(ref: str, profile: str, history_limit: int = 60) -> list[dict]:
+    """Every template on `ref` with the state of its stack: what `main` prints."""
+    results = []
+    for path in templates(ref):
+        stack = stack_for(path)
+        body = deployed_template(stack, profile)
+        if body is None:
+            res = {"state": "not_deployed", "deployed_sha": None, "undeployed": []}
+            results.append({"template": path, "stack": stack, **res, "stale_parameters": []})
+            continue
+        history = git_history(ref, path, history_limit)
+        res = match_history(body, history)
+        stale = stale_parameters(deployed_parameters(stack, profile), history)
+        results.append({"template": path, "stack": stack, **res, "stale_parameters": stale})
+    return results
+
+
+def live(result: dict) -> bool:
+    """Is everything merged for this stack on AWS: the ref's body, and no superseded parameter value?"""
+    return result["state"] == "in_sync" and not result["stale_parameters"]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--ref", default="origin/main", help="git ref to compare against")
@@ -214,26 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
-        results = []
-        for path in templates(args.ref):
-            stack = stack_for(path)
-            body = deployed_template(stack, args.profile)
-            if body is None:
-                results.append(
-                    {
-                        "template": path,
-                        "stack": stack,
-                        "state": "not_deployed",
-                        "deployed_sha": None,
-                        "undeployed": [],
-                        "stale_parameters": [],
-                    }
-                )
-                continue
-            history = git_history(args.ref, path, args.history)
-            res = match_history(body, history)
-            stale = stale_parameters(deployed_parameters(stack, args.profile), history)
-            results.append({"template": path, "stack": stack, **res, "stale_parameters": stale})
+        results = survey(args.ref, args.profile, args.history)
     except (subprocess.CalledProcessError, RuntimeError, FileNotFoundError) as exc:
         detail = getattr(exc, "stderr", "") or str(exc)
         print(f"infra_drift: could not read: {detail.strip()}", file=sys.stderr)

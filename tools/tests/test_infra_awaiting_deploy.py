@@ -76,3 +76,66 @@ def test_lookup_lists_issues_and_never_searches(monkeypatch):
 
 def test_no_exact_title_match_means_none():
     assert mod.matching_issue([{"number": 5, "title": "Deploy labs-jj-monitoring: other"}], "Deploy x") is None
+
+
+def _result(stack, state="in_sync", stale=()):
+    undeployed = [{"sha": "bbb222", "date": "2026-12-01", "subject": "s"}] if state == "behind" else []
+    return {
+        "template": f"infra/{stack}.yml",
+        "stack": stack,
+        "state": state,
+        "deployed_sha": "aaa111",
+        "undeployed": undeployed,
+        "stale_parameters": [{"name": n, "live": "1", "default": "2"} for n in stale],
+    }
+
+
+def _confirm(monkeypatch, *, main="m1", fetched="m1", dry_run=False):
+    """Run --close-deployed over one stack of each kind; returns (exit code, the gh calls that closed an issue)."""
+    results = [
+        _result("live"),
+        _result("behind", "behind"),
+        _result("stale", stale=["Threshold"]),
+        _result("branch", "unknown"),
+        _result("gone", "not_deployed"),
+    ]
+    issues = [{"number": n, "title": mod.TITLE.format(stack=r["stack"])} for n, r in enumerate(results, 10)]
+    issues.append({"number": 99, "title": "Something about live"})
+    closed = []
+
+    def fake_gh(*args):
+        if args[:2] == ("issue", "close"):
+            closed.append(args)
+            return ""
+        return json.dumps({"sha": main} if args[0] == "api" else issues)
+
+    monkeypatch.setattr(mod, "_gh", fake_gh)
+    monkeypatch.setattr(mod.infra_drift, "_run", lambda cmd: fetched + "\n")
+    monkeypatch.setattr(mod.infra_drift, "survey", lambda ref, profile: results)
+    args = ["--repo", "o/r", "--close-deployed"] + (["--dry-run"] if dry_run else [])
+    return mod.main(args), closed
+
+
+def test_confirming_a_deploy_closes_only_the_issues_of_stacks_that_are_live(monkeypatch, capsys):
+    code, closed = _confirm(monkeypatch)
+    assert [c[2] for c in closed] == ["10"]
+    assert code == 1  # others are still waiting
+    out = capsys.readouterr().out
+    assert "still open #11: behind behind, not deployed: bbb222" in out
+    assert "still open #12: stale in_sync, STALE PARAM Threshold" in out
+
+
+def test_a_checkout_behind_main_closes_nothing(monkeypatch, capsys):
+    # The stack matches the main we fetched, but a merge we have not fetched is not deployed.
+    code, closed = _confirm(monkeypatch, main="m2")
+    assert (code, closed) == (2, [])
+    assert "git fetch" in capsys.readouterr().err
+
+
+def test_a_dry_run_closes_nothing(monkeypatch):
+    assert _confirm(monkeypatch, dry_run=True)[1] == []
+
+
+def test_the_issue_names_the_command_that_closes_it():
+    body = mod.issue_body("o/r", "infra/labs-monitoring.yml", "labs-jj-monitoring", [("a" * 12, "x")])
+    assert "infra_awaiting_deploy.py --repo o/r --close-deployed" in body
