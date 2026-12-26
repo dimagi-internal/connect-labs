@@ -129,11 +129,13 @@ def pytest_sessionstart(session):
 
 
 def pytest_collection_finish(session):
-    """What is loaded by now stays for the whole run: Python's cycle collector stops walking it, and
-    looks less often. Each full walk paused whichever test was running for up to a second in CI."""
+    """What is loaded by now stays for the whole run: Python's cycle collector stops walking it.
+    Each full walk paused whichever test was running for up to a second in CI.
+
+    How often it looks is left alone: garbage that lives longer can hold a half-read database cursor,
+    whose closing then breaks the transaction of a later test."""
     gc.collect()
     gc.freeze()
-    gc.set_threshold(50_000, 20, 100)
 
 
 @pytest.fixture(autouse=True)
