@@ -23,9 +23,9 @@ def asked(monkeypatch):
 
     def run(use, prompt, *, instructions=""):
         questions.append((use, prompt, instructions))
-        return "An answer."
+        return "An answer.", True
 
-    monkeypatch.setattr(calls, "run", run)
+    monkeypatch.setattr(calls, "run_text", run)
     return questions
 
 
@@ -43,8 +43,13 @@ def post(client, bearer, body=None):
 
 def test_the_docs_job_is_answered(client, asked):
     response = post(client, token())
-    assert (response.status_code, response.json()) == (200, {"text": "An answer."})
+    assert (response.status_code, response.json()) == (200, {"text": "An answer.", "finished": True})
     assert asked == [("docs", "q", "rules")]
+
+
+def test_an_answer_that_was_cut_off_says_so(client, asked, monkeypatch):
+    monkeypatch.setattr(calls, "run_text", lambda *args, **kwargs: ("Pages and pip", False))
+    assert post(client, token()).json() == {"text": "Pages and pip", "finished": False}
 
 
 @pytest.mark.parametrize(
@@ -82,6 +87,6 @@ def test_a_failed_call_is_a_502(client, asked, monkeypatch):
     def fails(*args, **kwargs):
         raise TimeoutError
 
-    monkeypatch.setattr(calls, "run", fails)
+    monkeypatch.setattr(calls, "run_text", fails)
     response = post(client, token())
     assert response.status_code == 502 and "TimeoutError" in response.json()["error"]

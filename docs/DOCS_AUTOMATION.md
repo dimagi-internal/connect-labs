@@ -112,6 +112,21 @@ The jobs hold no Anthropic key. They ask labs (`automation/labs_ai.py` → `POST
 the identity token GitHub signs for a job of `main` in the `docs-bot` environment. Staff choose who answers at Labs
 Admin › AI calls ("Weekly changelog and help pages").
 
+## How a help page is edited
+
+`update_docs.py` never saves a page Claude wrote out in full. It asks for edits to single sections, as JSON, and puts
+them into the page itself, so every other section stays as it was to the letter. (It used to save whole pages. An answer
+stops at 4096 tokens, so each update of a long page cut its end off: five pages lost sections this way.)
+
+It refuses, and leaves the page alone, when:
+
+- labs says the answer was cut off (`finished: false`), or does not say
+- the answer is not the JSON asked for, or names a section the page does not have
+- a section would end mid-sentence or inside a code block, lose its heading, or shrink by more than 40%
+
+A refused page is an error in the job's log and turns the job red. The other pages are still updated and committed.
+`automation/tests/test_update_docs.py` also checks that no page in `user_docs/` ends mid-sentence.
+
 ## GitHub Actions secrets required
 
 | Secret                 | Used by                                      | Status         |

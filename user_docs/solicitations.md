@@ -181,3 +181,191 @@ The places you have added, in every country, are listed under the map, where you
 Dimagi staff can open **Who works where** from **Manage calls**. Choose a place to see how many organisations say they work there now, and which ones. Each organisation counts once. One that picked a whole region counts for every district in it, and the list says so.
 
 Organisations that answered with a country and no places in it are shown as a separate number. Tick the box to include them. The list says what each organisation told Labs, such as *All of Uganda* or *Uganda (no places given)*, and it says the same when you search for a whole country. The page also says how many organisations listed in that country have not told Labs where they work, with a link to ask them.
+
+### Asking Many Organisations Where They Work
+
+Platform support can ask many directory organisations at once to mark where they work, without them needing a login. Open **Manage calls**, then **Ask organisations where they work** (also at `/solicitations/area-links/`).
+
+1. Narrow the list by name, country, the EOI round they applied to, or **Only those that haven't said where they work**, then tick the organisations you want.
+2. Choose how many days each link lasts (up to 90; the default is 30).
+3. Then either:
+   - **Make links**: one private link per organisation, shown once on the page to copy and send yourself.
+   - **Make links as CSV**: the same, as a spreadsheet with each organisation's link and its contacts' email addresses.
+   - **Email their contacts**: opens a draft in the outbox addressed to the contacts the directory holds for each organisation. Check it and send it from there. Each person gets their own link, made only when you send, and the copy labs keeps never contains it. Organisations with no contact email are listed but left out.
+
+Each link opens a map where the organisation picks the countries, regions, districts or wards it works in and saves. What they save appears on the organisation's marketplace page under **Where it works**. You can see and revoke any organisation's links from its **Where we work** page.
+
+### Reading the Coverage Map Legend
+
+Wherever a coverage map appears — on the solicitation page, the response submission form, and the responses review pages — a small legend is displayed on the map showing how areas are colour-coded:
+
+| Colour | Meaning       |
+| ------ | ------------- |
+| Green  | Intervention area |
+| Blue   | Comparison area   |
+
+This applies to all coverage maps across the solicitations module.
+
+### Reviewing Responses
+
+Once the deadline passes, open your organisation's **Manage calls** page and click the response count next to the call (or click **Responses** on the call's own page, which only you and your colleagues see).
+
+The page header shows the solicitation's current state. Once a winner has been awarded, the header updates to show **Awarded** so you can see at a glance that the process is complete.
+
+The responses table pins the **Organization** column to the left edge, so firm names remain visible even when you scroll the table horizontally to see all columns.
+
+For each response:
+
+1. Click **Score** on its row. The scoring page shows the answers and selected coverage areas, but not who sent them
+2. Read the answers to each question
+3. Review the applicant's selected coverage areas — these are shown on the responses list and on the scoring page
+4. Score the submission
+5. Score each criterion from 1–10 and add notes — every criterion in the rubric has a score field, including criteria that are not tied to a specific application question (such as Independence or Timeline)
+6. Set your recommendation: Approve / Reject / Needs Revision
+
+Multiple reviewers can score independently. Each reviewer has one review per response: scoring the same response again updates your earlier review rather than adding a second one. You cannot score or award a response submitted by your own organisation.
+
+Once a review is saved, the full criterion-by-criterion breakdown is shown on the saved review: each criterion's name, its weight, and the score given out of 10. This replaces the previous single overall number, giving you and other reviewers a clear record of how each dimension was scored.
+
+The responses list shows a **Status** column and a **Recommendation** column for each submission. For an awarded response, **Awarded** appears only in the Status column — the Recommendation column shows your reviewer recommendation as normal, without repeating "Awarded". Where a response has not yet been scored, the Score cell shows a neutral dash (—); the Recommendation column shows the **Pending review** indicator for that submission.
+
+The **Actions** column (containing the Award control) is pinned to the right edge of the responses table. This means it stays visible and reachable even when the table is wide, without needing to scroll horizontally. The Score cell is no longer clipped by the pinned Actions column.
+
+#### Blind Scoring
+
+Scoring is always blind. The responses list shows each submission only as **Response #[number]**, and its **Score** link opens the scoring page, which shows no name, email or organisation. Reviewers judge the content of the application, not who submitted it.
+
+The responding organisation's name is revealed at the award step, so you can confirm you are awarding the response you meant to. Where it is active, the **Rubric locked before publishing** badge on the responses list also confirms that scoring conditions were set before any applications were received.
+
+#### Demonstration Reviews and Awards
+
+Labs supports a **demonstration award**: a review and award of an invented, owner-entered response on an unlisted call, carried out by a member of the call's own organisation. This exists so that end-to-end testing of a call can run to completion without needing a separate responding organisation.
+
+A demonstration award is clearly labelled as one on the award page. It sends no email and allocates no funds. It has no effect on real procurement records.
+
+Demonstration responses can only be created by the call's owner, only on unlisted calls, and only at the time the response is submitted — they cannot be converted to or from a real response later.
+
+!!! warning "Demonstration awards are not real awards"
+    Nothing about a demonstration review or award reflects a genuine procurement decision. If you see a **Demonstration award** label on the award page, you are looking at test data, not a live process. Real responses — submitted by outside organisations — are never affected by this feature, and the normal rule still applies: you cannot review or award a response from your own organisation in a real procurement.
+
+#### Reading Round Responses with ACE
+
+Dimagi's members (including associates) and platform support can ask ACE to summarise the submissions to any past EOI/RFP round and recommend a shortlist. ACE reads each applicant's answers and the directory organisation it matched, then returns a structured summary.
+
+!!! info "Contact details are not included by default"
+    ACE leaves out the contact person's name, email, phone number and signature unless you explicitly ask for them. If you need that information for a specific applicant, ask ACE to include it in your follow-up question.
+
+Everyone outside Dimagi's organisation and platform support is refused access to round responses through ACE.
+
+### Awarding a Response
+
+When the team agrees on a winner:
+
+1. On the responses list, click **Award** on the winning response's row
+2. The award page names the organisation (for the first time) and shows its best review score, so you can confirm you are awarding the intended response
+3. Enter the award budget, if any. It is shown in the call's own currency (for example, "500,000 NGN"); a call with no currency set shows the number alone
+4. Click **Award**. If the call is linked to a fund, the award is allocated from it
+
+A response can be awarded once, with one exception: a **verification** award can be upgraded once to the **full** engagement (see Staged-Contract Award below), which allocates the new budget you enter and emails the organisation again. Any other second award is refused with a message saying it was already awarded, so the fund is never allocated twice for the same award and the organisation is never emailed twice. Once awarded, a response's status can no longer be changed (for example back to rejected).
+
+**Is the organisation told?** When outbound email is switched on for labs, Labs emails the award to the labs account of the person who submitted the response (for a response entered on a firm's behalf, to the address entered with it). It never mails the contact address typed on the form, which is there for you to read. The award page says plainly which happened: "We emailed … to tell them", or "No email was sent — let them know yourself" (for example when email is off, or there is no address to send to). Labs never claims an organisation was notified when it was not.
+
+**Unverified organisation.** A response made under a typed name ("An organisation not listed here") rather than as an organisation registered in labs is marked **Unverified organisation** on the response and award pages: nobody has confirmed the person belongs to it. A response submitted by a member of your own organisation counts as your own side whatever name it was submitted under, so you cannot score or award it.
+
+#### Staged-Contract Award
+
+For survey-firm procurements, Labs supports a staged award process. Rather than committing the full contract value immediately, you can first issue a small **verification contract** to confirm the selected firm's performance on the ground, then scale to the full survey award once you are satisfied.
+
+This is the recommended approach for managing conflict-of-interest risk in independent survey procurement: start with a limited engagement, verify the firm performs as expected, then proceed with the full scope.
+
+To use staged contracting:
+
+1. At the award step, choose **Verification contract** instead of the full award
+2. Set the verification contract amount and scope
+3. After the verification period, return to the solicitation and issue the **Full award** to the same firm
+
+!!! info "Setting up the live Connect opportunity after award"
+    Formally standing up the awarded survey firm's opportunity on the Connect marketplace is a next step that is not yet built into Labs. After completing the award, follow your programme's standard process for setting up the Connect opportunity.
+
+!!! info "Coverage area assignments after award"
+    In the current version, the coverage areas selected by an applicant are captured for your review alongside the rest of their response. Formal area assignment to the awarded organization is handled outside Labs as part of your normal award process.
+
+### Audit Trail
+
+Labs keeps a complete, tamper-evident record of activity across all program data — including solicitations, responses, and awards. Every time a record is viewed, edited, or deleted, a visit export is run, a login succeeds or fails, or access is denied, the event is logged automatically with who performed it, what they did, when, where they connected from, and whether the action succeeded.
+
+Labs administrators can review this log on the **Audit Trail** page, linked from **Labs Admin**. The page includes:
+
+- **Anomaly cards** that surface patterns worth investigating — for example, a burst of failed login attempts, an unusual spike in bulk data exports, or activity at unexpected hours
+- **Filters** to narrow the log by user, action type, date range, or outcome
+- A **Mark reviewed** button on each anomaly that records the fact that a compliance review was carried out, creating a clear audit record of your oversight work
+
+!!! info "Who can access the Audit Trail"
+    The Audit Trail page is available to Labs administrators only. If you need to review a specific event and do not have administrator access, contact your Labs administrator.
+
+---
+
+## For Implementing Organizations (Submitting)
+
+### Finding Solicitations
+
+Open calls are listed at **Solicitations** (`/solicitations/`) — you do not need to sign in to read them. Each card names the organisation that posted the call; click the name to see all of that organisation's calls. Use the search box, or filter by organisation or by type (Expression of Interest or Request for Proposal). Calls whose deadline has passed move to **Recently closed**.
+
+**Filtering by programme:**
+The marketplace now offers two programme-based filters to help you find relevant opportunities:
+
+| Filter | What it shows |
+| ------ | ------------- |
+| **Has delivered** | Solicitations from programs your organization has completed delivery work on |
+| **Has applied for** | Solicitations from programs your organization has applied for, whether or not you were selected |
+
+Both filters use Connect's standard programme names — Kangaroo Mother Care, Child Health Campaign, Readers Distribution, Malaria, and so on — the same names you see everywhere else in Connect. The two filters are kept separate because an organization that has applied for a programme but never delivered it is often exactly who a new round is looking for.
+
+Every solicitation displays its programme tag on the marketplace home page, the solicitation page, and the organization page. Round titles include enough detail to tell similar rounds apart — for example, "CHC 2024 — Northern Nigeria" and "CHC 2025 — East & Southern Africa" appear as distinct entries.
+
+Where a solicitation was created from micro-plans, the specific geographic areas on offer are shown on a map with ward boundaries drawn, as well as in a list, on the solicitation page. The map includes a legend showing intervention areas in green and comparison areas in blue.
+
+Solicitations created for finished study programs clearly state their purpose — recruiting an independent survey firm to measure the program's outcomes — and display the number of coverage wards at a readable size.
+
+Where the rubric was locked before the call was published, a **Rubric locked before publishing** badge is shown on the solicitation page. This means the evaluation criteria were fixed before any applications came in and will not change during the open period.
+
+### Submitting a Response
+
+1. Open a solicitation and read the full description and scope of work. To respond you need to sign in to labs: the call's **Sign in to respond** button takes you to the labs sign-in and back
+2. Before filling in your answers, review the **Evaluation Criteria** panel shown above the application questions. This panel lists each criterion the program team will use to score responses, including the criterion name, its weight in the overall score, and any scoring guidance provided. Use this to understand what reviewers are looking for before you write your answers
+3. Click **Respond**, then choose the organisation you are responding for. You can pick any organisation you are a member of, or choose **An organisation not listed here** and give its name and contact email. The organisation that posted the call sees this name and contact
+4. Answer each question in the response template — where present, read the italicised framing above each question to understand what the program team is looking for. Each answer box sizes to fit your content as you type, so your full response is always visible without scrolling inside the box
+5. If the solicitation includes coverage areas, select the areas you can cover by clicking the ward boundaries directly on the map, or by checking the boxes in the checklist alongside it — both controls are kept in sync, so selecting an area in one automatically updates the other. Selected areas are highlighted on the map so you can clearly see which plans you have chosen. You must select at least one plan to submit
+6. If you use the **AI Application Coach** for feedback on your draft answers, the coach will prompt you to support your claims with verifiable evidence — for example, real numbers, named prior projects, back-check rates, or other concrete details. Suggestions are presented with clear headings so you can scan the structured advice at a glance. Responses backed by specific evidence score more strongly against the evaluation rubric
+7. Review your answers, then click **Submit response**. The note beside the button says what happens next: your response goes to the organisation that posted the call, who review every response and contact you about the outcome
+
+**Drafts.** Click **Save draft** to finish later. You have one draft per call: saving again updates it, and the call's page offers **Continue your draft** when you come back. A draft is visible only to you, and it is not sent until you submit it.
+
+**Deadlines.** A call takes responses until the end of its deadline day. After that, the call shows **Closed — deadline passed**, the response form is replaced by a message saying the call has closed, and an unsent draft can no longer be submitted.
+
+After you submit, the call's page shows a **Response submitted** confirmation, and you can open **View your response** to see what you sent and its status (Submitted, Under review, Awarded or Not selected). You cannot edit a response after submitting it, and a call takes one response from each person: once yours is submitted, you cannot send another. If email is switched on for labs, you also get an email at your labs account's address confirming your submission (never at the contact address you typed), and the call's contact address is told a new response arrived.
+
+!!! info "Selecting coverage areas"
+    Each plan is offered as a whole unit. Clicking any part of a plan's boundary on the map selects the whole plan, and so does ticking it in the checklist.
+
+---
+
+## Common Questions
+
+**Can I see other organizations' responses?**
+No — applicants cannot see each other's responses. Program managers see all responses.
+
+**What happens to my response if I'm not selected?**
+Your response remains in Labs for the program team's reference. It is not shared publicly.
+
+**Can I submit responses to multiple solicitations?**
+Yes — each solicitation is independent.
+
+**What is a "fund" in the context of an award?**
+Funds are optional tracking records in Labs that let program teams monitor disbursements after an award is made. They are not required to complete an award.
+
+**How do I remove a solicitation from the public listing?**
+Edit the solicitation and uncheck the **Publicly Listed** checkbox. Saving the form immediately removes it from the public marketplace.
+
+**I'm seeing inline errors on fields I didn't change when editing an existing solicitation — why?**
+A small number of older solicitations were saved before Labs began enforcing field validation. When you open one of these records for editing, any fields that were stored in the wrong format will be flagged immediately so they can be corrected. Update the highlighted fields to the expected format and save. If you are unsure what a field requires, refer to the table in [Creating a Solicitation](#creating-a-solicitation) or contact your Labs administrator.

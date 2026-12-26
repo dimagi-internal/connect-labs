@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from confluence_client import ConfluenceClient  # isort: skip  # noqa: E402
-from labs_ai import ask  # isort: skip  # noqa: E402
+from labs_ai import Unfinished, ask  # isort: skip  # noqa: E402
 
 # Maps source path prefixes to feature documentation names
 PREFIX_TO_FEATURE = {
@@ -102,16 +102,23 @@ DOC_SYSTEM_PROMPT = """\
 You maintain user help documentation for Connect Labs at labs.connect.dimagi.com.
 Audience: non-developer program staff who use the app daily for field program management.
 
+You are given a whole page and a change to the app. You answer with edits to single sections of that
+page. A section is a heading and everything under it, up to the next heading of any level.
+
 Rules:
 - Plain English only — no code, no GitHub references, no technical jargon
-- Make minimal targeted changes: add or update only the section(s) directly
-  affected by the new change; preserve everything else exactly as-is
-- Keep all existing Mermaid diagrams, tables, admonitions, and formatting
-- If adding a new capability, insert it in the most logical existing section
-  rather than always appending to the end
-- Do not add or remove major sections unless the feature fundamentally changed
-- Return valid MkDocs-flavored Markdown (admonitions use !!! syntax)
-- Do not include explanatory wrapper text — return only the updated document
+- Edit only the section(s) the change affects; every other section is kept as it is
+- Prefer editing the most logical existing section to adding a new one
+- Describe how the app works now; do not add notes about what used to be wrong
+- Keep all existing Mermaid diagrams, tables, admonitions, and formatting of a section you edit
+- Write valid MkDocs-flavored Markdown (admonitions use !!! syntax)
+
+Return only a JSON object, with no code fence around it and no other text:
+{"edits": [
+  {"heading": "<an existing heading line>", "text": "<that heading line, then the section's complete new text>"},
+  {"after": "<an existing heading line>", "text": "<a new heading line, then the new section's text>"}
+]}
+Copy an existing heading line exactly, with its # signs. Return {"edits": []} when the page needs no change.
 """
 
 UI_CHANGE_KEYWORDS = {
@@ -185,12 +192,98 @@ def has_ui_changes(product_description: str) -> bool:
     return any(kw in desc_lower for kw in UI_CHANGE_KEYWORDS)
 
 
+class Refused(ValueError):
+    """An edit that would damage the page. The page is left as it was."""
+
+
+#: A section Claude rewrote may not come back shorter than this share of what it was.
+KEPT_SHARE = 0.6
+HEADING = re.compile(r"#{1,6} \S")
+#: What closes a section: blank lines, and the `---` rule before the next one.
+RULE = re.compile(r"(?:\s*\n---)*\s*\Z")
+
+
+def _fenced_lines(text: str):
+    """Each line, and whether it is in a code block."""
+    fenced = False
+    for line in text.split("\n"):
+        fence = line.lstrip().startswith(("```", "~~~"))
+        yield line, fenced or fence
+        fenced ^= fence
+
+
+def split_sections(text: str) -> list[str]:
+    """The page as its sections, each a heading line and what follows it. Joined with newlines, they are the page."""
+    sections = [[]]
+    for line, fenced in _fenced_lines(text):
+        if not fenced and HEADING.match(line):
+            sections.append([])
+        sections[-1].append(line)
+    return ["\n".join(lines) for lines in sections if lines]
+
+
+def heading_of(section: str) -> str:
+    return section.split("\n", 1)[0].rstrip()
+
+
+def unfinished(text: str) -> str:
+    """Why this Markdown looks cut off, or "" when it does not."""
+    text = RULE.sub("", text)
+    last = text.rsplit("\n", 1)[-1].strip()
+    if text.count("```") % 2:
+        return "it ends inside a code block"
+    if not last or HEADING.match(last):
+        return "it ends with a heading and no text"
+    if last.startswith("```"):
+        return ""  # a code block, closed
+    if last.count("**") % 2 or last.count("`") % 2:
+        return f"it ends inside a marked word: …{last[-60:]}"
+    if last.startswith(("- ", "* ", "|")) or re.match(r"\d+\. ", last):
+        return ""  # an item of a list or a table needs no full stop
+    if not re.search(r"""[.!?:)>`…]["'”’*_)]*$""", last):
+        return f"it ends mid-sentence: …{last[-60:]}"
+    return ""
+
+
+def apply_edits(page: str, edits: list) -> str:
+    """The page with the edited sections, or `Refused`. Every section not named stays as it is, to the letter."""
+    sections = split_sections(page)
+    for edit in edits:
+        if not isinstance(edit, dict) or not isinstance(edit.get("text"), str):
+            raise Refused(f"not an edit: {str(edit)[:80]}")
+        named, text = edit.get("heading") or edit.get("after"), edit["text"].strip()
+        at = [i for i, section in enumerate(sections) if heading_of(section) == str(named).strip()]
+        if len(at) != 1:
+            raise Refused(f"{named!r} names {len(at)} sections")
+        if why := unfinished(text):
+            raise Refused(f"the text for {named!r} looks cut off: {why}")
+        old = sections[at[0]]
+        rule = RULE.search(old).group()
+        old = old.removesuffix(rule)
+        if edit.get("heading"):
+            if heading_of(text) != heading_of(old):
+                raise Refused(f"the text for {named!r} starts with {heading_of(text)[:80]!r}")
+            if len(text) < KEPT_SHARE * len(old):
+                raise Refused(f"{named!r} would shrink from {len(old):,} to {len(text):,} characters")
+            sections[at[0]] = text + rule
+        else:
+            if not HEADING.match(text):
+                raise Refused(f"the new section after {named!r} has no heading")
+            sections[at[0]] = f"{old}\n\n{text}{rule}"
+        sections = split_sections("\n".join(sections))
+        headings = [heading_of(section) for section in sections]
+        if twice := {h for h in map(heading_of, split_sections(text)) if headings.count(h) > 1}:
+            raise Refused(f"the page would have {', '.join(sorted(twice))} twice")
+    return "\n".join(sections)
+
+
 def update_markdown_file(
     feature: str,
     pr_title: str,
     product_description: str,
 ) -> bool:
-    """Update the GitHub Pages .md file. Returns True if file was changed."""
+    """Update the help page. Returns True if it was changed. Raises, and leaves it alone, on an answer that was cut
+    off or an edit that would damage it."""
     doc_path = Path(FEATURE_TO_DOC_FILE[feature])
     if is_developer_doc(doc_path):
         print(f"  [skip] {doc_path} is developer documentation, maintained by hand")
@@ -201,29 +294,31 @@ def update_markdown_file(
 
     current_content = doc_path.read_text(encoding="utf-8")
 
-    new_content = ask(
+    answer = ask(
         f"## Current documentation for '{feature}'\n\n"
         f"{current_content}\n\n"
         "---\n\n"
         "## New change to incorporate\n\n"
         f"PR title: {pr_title}\n\n"
         f"What changed (plain English):\n{product_description}\n\n"
-        "Update the documentation to reflect this change. Return only the "
-        "updated markdown — no preamble, no trailing explanation.",
+        "Return the edits to the documentation that reflect this change, as the JSON object described.",
         DOC_SYSTEM_PROMPT,
+        whole=True,
     )
-    if not new_content:
-        print(f"  [warn] AI returned empty response for {feature} — skipping")
+    try:
+        edits = json.loads(re.sub(r"\A```\w*\n|\n```\Z", "", answer))["edits"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Refused(f"the answer is not the JSON asked for ({type(exc).__name__})") from exc
+    if not isinstance(edits, list):
+        raise Refused("the answer's edits are not a list")
+
+    new_content = apply_edits(current_content, edits)
+    if new_content == current_content:
         return False
-    if len(new_content) > 100_000:
-        raise ValueError(f"AI response for {feature} is unexpectedly large ({len(new_content):,} chars)")
-    if new_content != current_content:
-        resolved = doc_path.resolve()
-        if not resolved.is_relative_to(Path("user_docs").resolve()):
-            raise ValueError(f"Refusing to write outside user_docs/: {doc_path}")
-        doc_path.write_text(new_content + "\n", encoding="utf-8")
-        return True
-    return False
+    if not doc_path.resolve().is_relative_to(Path("user_docs").resolve()):
+        raise ValueError(f"Refusing to write outside user_docs/: {doc_path}")
+    doc_path.write_text(new_content, encoding="utf-8")
+    return True
 
 
 def _generate_confluence_body(
@@ -238,7 +333,7 @@ def _generate_confluence_body(
         user_content += f"\n\nRecent change to incorporate: {recent_change}"
     user_content += '\n\nReturn a JSON object with "paragraph" and "bullets" keys.'
 
-    raw = ask(user_content, CONFLUENCE_SUMMARY_SYSTEM_PROMPT)
+    raw = ask(user_content, CONFLUENCE_SUMMARY_SYSTEM_PROMPT, whole=True)
 
     try:
         # Strip markdown code fences if present
@@ -385,10 +480,16 @@ def main() -> None:
     print("User-visible changes detected. Updating documentation...")
     ui_flag = has_ui_changes(product_description)
     screenshot_features = []
+    refused = []
 
     for feature in sorted(features):
         print(f"\n  Updating: {feature}")
-        changed = update_markdown_file(feature, pr_title, product_description)
+        try:
+            changed = update_markdown_file(feature, pr_title, product_description)
+        except (Refused, Unfinished) as exc:
+            print(f"::error::{feature} was not updated: {exc}")
+            refused.append(feature)
+            continue
         if changed:
             print(f"    ✓ Markdown updated: {FEATURE_TO_DOC_FILE[feature]}")
         else:
@@ -406,6 +507,8 @@ def main() -> None:
         post_screenshot_comment(pr_number, screenshot_features)
         print(f"\n  ✓ Screenshot reminder posted on PR #{pr_number} for: {', '.join(screenshot_features)}")
 
+    if refused:
+        sys.exit(1)  # the job goes red; the pages that were updated are still committed
     print("\nDone.")
 
 

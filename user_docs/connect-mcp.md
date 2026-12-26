@@ -173,4 +173,177 @@ It is about what Claude *sees*, not about whether it may change things.
     - **Names a need** — they describe a need (poverty, distance, disease) but give no evidence.
     - **Other** — where they already work, access, a donor's choice, or they do not say.
 
-    The row shows a bar split into those three categories, and the status compares the share that cites data with the round's target (the `area_choice_target` goal, set as a percentage). Open the row to see every answer with its label, the AI's one-line reason, and a link to the submission so you can check it. Answers that are new or changed since the last run show as "not labelled" until the next run. New submissions are labelled automatically after each import of the round's responses. Round owners can also start a run at any
+    The row shows a bar split into those three categories, and the status compares the share that cites data with the round's target (the `area_choice_target` goal, set as a percentage). Open the row to see every answer with its label, the AI's one-line reason, and a link to the submission so you can check it. Answers that are new or changed since the last run show as "not labelled" until the next run. New submissions are labelled automatically after each import of the round's responses.
+- **Check coverage from a CommCare project.** The Buildings reached coverage page and the `microplans_coverage_check` tool can read a campaign straight from a CommCare project (for example, Niger SMC ran on CommCare). On the page, **Data: A CommCare project** sits beside Connect opportunities and the CSV upload: pick one of your CommCare projects, optionally narrow to an app or form, and run either lens (buildings reached, population served). When a CommCare project is the data source, the coverage viewer loads facilities directly from CommCare's location hierarchy — you are not asked to supply a separate facility list. Each form records its facility as a CommCare location, and CommCare holds the name, type, parent and coordinates for each location; the page picks the location type that looks like the health facility for you. Locations that CommCare holds no coordinates for are counted and noted, but not drawn on the map. If you have not yet connected CommCare, a **Connect CommCare** link appears and brings you back to the page once you have. You stay signed in with Connect and connect CommCare alongside it; only projects CommCare lists for you can be read, and only as you. Nothing is stored; only counts and 1 km squares come back.
+- **Work with cost-effectiveness scenarios.** It can list and open saved scenarios and size one using `cea_scenarios`. It can also plan to a reach target, work at territory (state/province) level, and read place-level cost-effectiveness figures that account for local newborn mortality. When planning to a reach target it can apply plan limits (smallest place worth including, maximum number of countries), download a by-country summary as a CSV, and assess how the plan holds up if the place figures are only partially reliable. Each territory and country also shows a **Conflict** column — the reported conflict deaths per 100,000 people per year from the Uppsala Conflict Data Program (UCDP) — and a **Remoteness** column — the percentage of a place's people who live more than two hours' walk from care. A plan can be held to either or both of the following ceilings, each shown as its own column beside the multiple:
+
+    - **"Most reported conflict deaths (per 100,000 a year)"** — leaves out places above the threshold and reports how many were excluded. A place Labs has no conflict figure for stays in the plan; a multiple is never changed by the conflict figure.
+    - **"Most people beyond two hours' walk of care"** — leaves out places above the remoteness threshold and reports how many were excluded.
+
+---
+
+## Checking Which Address You Are On
+
+**Either the address or the credential is enough to make a call restricted** — a full-access token pointed at `mcp/no_user_visit/` is still a restricted call, and a no-user-visit token is restricted even on the full address. The address is simply the easiest of the two to check, so start there.
+
+=== "Claude Code"
+
+    List your servers and their addresses:
+
+    ```bash
+    claude mcp list
+    ```
+
+    Look at the `connect_labs` row. (Typing `/mcp` inside a Claude Code session shows the same servers and lets you sign in or out.) The setting itself lives in `~/.claude.json`, under `mcpServers`.
+
+    To switch to the restricted address, remove the server and add it back:
+
+    ```bash
+    claude mcp remove connect_labs
+    claude mcp add --transport http connect_labs https://labs.connect.dimagi.com/mcp/no_user_visit/
+    ```
+
+    **Restart Claude Code afterwards.** A change to the address does not take effect in a session that is already running — quit fully and start again, then type `/mcp` and sign in.
+
+=== "Claude desktop or claude.ai"
+
+    Open **Settings → Connectors** and find the Connect Labs connector. The address it was added with is shown there.
+
+    To switch, remove the connector and add it again with `https://labs.connect.dimagi.com/mcp/no_user_visit/`, then click **Connect** and sign in. There is no way to edit an existing connector's address in place.
+
+Note the trailing slash on `mcp/no_user_visit/` — without it the address will not work.
+
+!!! tip "Belt and braces: a restricted token too"
+    If you want the restriction to hold even when something is pointed at the full address, mint a **No user visit data** token at [labs.connect.dimagi.com/labs/mcp/tokens/](https://labs.connect.dimagi.com/labs/mcp/tokens/) and use that. Either the address or the token is enough on its own; both is simply harder to undo by accident. Stronger still is the account-level lock described above, which an administrator sets.
+
+---
+
+## Advanced
+
+Everything below is reference material: tokens, the exact rules of the restricted
+address, job limits and how results are kept. Most people will not need it.
+
+---
+
+## Personal Access Tokens
+
+Personal Access Tokens let you connect an MCP client to Labs without going through the browser sign-in flow — a script, a scheduled job or any headless agent that cannot open a browser. You create and manage them at [labs.connect.dimagi.com/labs/mcp/tokens/](https://labs.connect.dimagi.com/labs/mcp/tokens/).
+
+### Creating and rotating tokens
+
+**No-user-visit tokens** can be created and rotated by you directly on the tokens page, with no extra step.
+
+**Full-access (Standard) tokens** require a passkey confirmation through canopy. When you create or rotate a Standard token, a small canopy window opens over the tokens page, you touch your passkey, and the token appears — you stay on the same page throughout. If the window cannot open, a link lets you approve in canopy instead. Every outcome shows a message at the top of the page: for example, if you decline, if canopy does not recognise your account (in which case you can create a no-user-visit token instead), or if canopy is temporarily unreachable.
+
+**Token lifetime** defaults to **1 day** for new tokens. You can type any value up to 365 days when creating a token. Agents doing a single job can request a token that lasts **one hour** and cannot renew — this leaves your own setup untouched and expires automatically when the job is done. When you rotate a token, you can set a new lifetime the same way.
+
+**Expiry dates** on the tokens page include the time of day, so you can tell exactly when a token will stop working.
+
+!!! note "Tokens you already have keep working"
+    This confirmation step applies only when creating or rotating a token. Using an existing token is unchanged.
+
+### Access levels
+
+When you create a token you choose an **Access** level:
+
+| Access level | What it can do |
+| --- | --- |
+| **Standard** | Full access matching your Connect permissions, including reading visit data and making workflow edits. Requires passkey confirmation through canopy to create or rotate. |
+| **No user visit data** | Never sees user visit data. Reads workflow definitions, CommCare app structure, pipeline and indicator definitions, solicitations, funds, the organisation directory, targeting data, and microplan sampling. Can edit workflow and indicator definitions (including a workflow's opportunity list) and trigger saved-run generation — snapshots, history rebuilds, cache warms, hand-downs and benchmark publication — where the server computes over visits and the token gets back only ids, versions, dates and counts. Cannot delete workflows or pipelines. Can also profile real opportunities on the server and generate synthetic data from those profiles. Same permissions as the `mcp/no_user_visit/` address. Cannot access individual visit rows or per-visit values — including through the export API and data reseed endpoints — except on synthetic opportunities whose data was generated. Opportunity-level counts and dates, and contact details of people who submitted as an organisation, are allowed. No passkey confirmation required. |
+| **Coaching pictures only** | Lets an Open Chat Studio team fetch coaching pictures. Nothing else. Cannot be used for MCP or the export API. |
+
+Tools the token is not allowed to use do not appear to the agent at all, so the agent cannot accidentally attempt a blocked action.
+
+The token list on the tokens page shows the access level and exact expiry time of each token. When you rotate a token, its access level stays the same.
+
+!!! tip "When to use 'No user visit data'"
+    Choose this level when you want an AI assistant to help you navigate programme structure, explore or edit indicator and workflow definitions, regenerate saved runs, or query the organisation directory — but you do not want it to have access to any beneficiary visit data. Because it can edit a report's definition, give it to an assistant you would let edit the report itself. It is a good default for any automated or shared setup where full data access is not needed. Tokens at this level can still profile real opportunities and generate synthetic data.
+
+!!! note "Account-level lock overrides token access level"
+    If an administrator has locked your account to "no user visit data" (see [MCP Addresses](#mcp-addresses) above), that restriction applies regardless of which token you use or which address you connect through. A Standard token issued to a locked account behaves as a No user visit data token.
+
+---
+
+## What the Restricted Address Blocks
+
+The `mcp/no_user_visit/` address enforces a strict set of rules to prevent real visit data from reaching a restricted caller. The following actions are **not available** on that address, regardless of your token's access level:
+
+- **Reading stored workflow snapshots.** Workflow runs are rebuilt live from generated data instead of reading a stored snapshot that might contain real visits.
+- **Pointing `pipeline_preview` at another opportunity's export or at Open Chat Studio sessions.** This prevents a restricted caller from pulling in visit-level data through a pipeline preview.
+- **Generating from an old mirror-mode profile.** Profiles saved in the old mirror mode (before case timelines were introduced) hold real cases lightly perturbed, so their data never counts as "generated". Profiling with `case_timelines=true` *is* allowed: it models each worker's caseload and each case's timeline and saves only newly sampled cases, which are generated — not copies of real data. Re-profile any old mirror-mode profiles to use this safer approach.
+- **Generating from a profile created before measurement numbers were fully modelled.** Profiles created before all numeric measurements (such as weights and visit-day sequences) were regenerated hold data that traces back to real cases. A synthetic programme profiled before this change no longer counts as generated data and must be re-profiled before it can be read on the restricted address.
+- **Writing synthetic data onto a real opportunity, wiping a shared demo environment, or reading or writing a profile bundle outside Drive.**
+- **Reading visit data with the Data tools (`data_describe`, `data_query`, `data_visits`, and the older `explorer_describe` / `explorer_query` names).** These tools read live visit data and are not available on the restricted address, except over generated synthetic opportunities. `data_validate` and `data_workflow_context` read no visit data and are available there.
+- **Starting a run on a page-type workflow.** Pages are not run through MCP — open them in the browser instead.
+
+The restricted address offers a simpler set of synthetic tools: `synthetic_clone_opp` (plus status checking, fidelity scoring, demo environments, and visibility) rather than the full set of step-by-step tools available on the full-access address. That one flow is all you need — see [Synthetic Data](synthetic-data.md).
+
+!!! note "No change for full-access callers"
+    None of the above applies to a full-access call — meaning an unrestricted credential on an account that has not been locked. A no-user-visit token stays restricted on the main `/mcp/` address, and so does a locked account.
+
+---
+
+## Limits on Profiling and Synthetic Jobs
+
+**There is no per-person limit** on how many jobs you start, or on how many opportunities you profile or clone in one call. The caps that used to apply were removed once each job began running on a machine of its own.
+
+What still bounds the work:
+
+| Limit | Value |
+| --- | --- |
+| Synthetic jobs running at the same time across the whole system | 6 |
+| Time limit per job, after which it is stopped and marked failed | 6 hours on Labs |
+
+Jobs over the system-wide limit wait their turn rather than being refused, so a large batch is slower, not rejected. Both figures are the current settings on Labs and can be changed by an administrator; a job running somewhere other than the Labs cluster is held to a shorter limit.
+
+If you submit a request that is identical to one already running, Labs returns the existing job rather than starting a duplicate.
+
+---
+
+## Long-Running Tools
+
+Some MCP tools — such as grading a programme's indicators as of a past date or rebuilding a report's full history — can take several minutes to complete. These tools run as **background jobs** so that they survive a Labs update mid-run and do not hold the connection open.
+
+### How it works
+
+When you ask Claude to run one of these tools:
+
+1. Labs starts the work in the background and returns a **job id** straight away.
+2. If the job finishes within about 30 seconds, the result comes back immediately, just as it always did.
+3. If it is still running after 30 seconds, Claude uses the `job_status` tool to check on it periodically and reports progress to you. When the job is done, `job_status` returns the full result.
+
+You do not need to do anything differently — Claude handles the checking automatically.
+
+### Job tools
+
+| Tool | What it does |
+| --- | --- |
+| `job_status` | Checks the progress of a running job and returns the result when it is done. Called with no id, it lists your recent jobs — useful if a job id has been lost. |
+| `job_cancel` | Stops a job that is still running. |
+
+**Only you can see your own jobs and their results.** Results are kept for one week after the job finishes. This privacy rule applies to all background jobs, including microplans actions such as map previews, regrouping, reassigning, regenerating a plan, and finding comparable surrounding wards.
+
+!!! tip "If a long-running task seems to have disappeared"
+    Ask Claude to run `job_status` with no id to list your recent jobs. The job is most likely still running or has finished and its result is waiting.
+
+---
+
+## Results Labs Keeps
+
+Tools that return a table (`data_query`, `workflow_run_indicators`) keep their rows in Labs for one day only when they will be read back: always through canopy, and for any other client only when you pass `keep_result: true` (otherwise you get every row in the answer and Labs keeps no copy). A result a card draws (`targeting_pmc_states`, public data) is always kept. A kept result carries a link to it, `result_uri`, which looks like `labs-result://<id>`. The same link is included as an MCP `resource_link`.
+
+Any MCP client can read the link back with the standard `resources/read` request. That includes Claude Code, ACE, and canopy. Labs serves it as you, one page at a time:
+
+- **Paging.** Add `?page=2&page_size=200` to the link. A page holds 100 rows unless you ask otherwise, and at most 1,000.
+- **Sorting.** Add `&sort=<column>&dir=desc` to sort the whole result before it is paged. The column must be one of the result's columns.
+- **Who can read it.** You can, and so can anyone who could run the same thing themselves (for example, someone with access to every opportunity the query read). Anyone else is refused with `forbidden`.
+- **What it shows.** Each read returns exactly the rows the tool produced. A result is never re-run, so the numbers cannot change between reads.
+- **For a day.** After a day the link returns `expired` and the rows are gone. Run the tool again to get a fresh result.
+
+---
+
+## Related
+
+- [Synthetic Data](synthetic-data.md) — fake, labs-only copies of real opportunities, and the one request that makes them
+- [Reports with Claude](reports-with-claude.md) — building and changing reports with Claude
+- [Data Spaces and Raw Data](data-spaces.md) — the Data page and the tools Claude reads it with
