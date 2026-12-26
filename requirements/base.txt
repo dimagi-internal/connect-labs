@@ -4,17 +4,17 @@
 #
 #    inv requirements
 #
-absl-py==2.5.0
+absl-py==2.5.1
     # via ortools
-aiofile==3.12.3
+aiofile==3.14.0
     # via py-key-value-aio
-amqp==5.3.1
+amqp==5.4.2
     # via kombu
 annotated-types==0.8.0
     # via pydantic
 anthropic==1.17.0
     # via pydantic-ai-slim
-anyio==4.15.1
+anyio==4.16.0
     # via
     #   anthropic
     #   google-genai
@@ -29,13 +29,13 @@ anyio==4.15.1
     #   sse-starlette
     #   starlette
     #   watchfiles
-argcomplete==3.7.2
+argcomplete==3.9.3
     # via pydantic-ai-slim
 argon2-cffi==25.1.0
     # via -r requirements/base.in
-argon2-cffi-bindings==26.1.0
+argon2-cffi-bindings==26.2.0
     # via argon2-cffi
-asgiref==3.12.1
+asgiref==3.14.0
     # via
     #   django
     #   django-cors-headers
@@ -46,18 +46,18 @@ attrs==26.1.0
     #   jsonschema
     #   jsonschema-path
     #   referencing
-authlib==1.9.9
+authlib==1.9.12
     # via fastmcp-slim
-beartype==0.22.9
+beartype==0.23.1
     # via py-key-value-aio
-billiard==4.3.0
+billiard==4.3.2
     # via celery
-boto3==1.43.97
+boto3==1.45.5
     # via
     #   dimagi-canopy
     #   django-anymail
     #   django-storages
-botocore==1.43.97
+botocore==1.45.5
     # via
     #   boto3
     #   s3transfer
@@ -65,11 +65,11 @@ cachetools==7.2.0
     # via py-key-value-aio
 caio==0.12.4
     # via aiofile
-celery==5.6.3
+celery==5.7.0
     # via
     #   -r requirements/base.in
     #   django-celery-beat
-certifi==2026.10.23
+certifi==2026.11.20
     # via
     #   fastmcp-slim
     #   httpcore
@@ -82,9 +82,9 @@ cffi==2.1.1
     # via
     #   argon2-cffi-bindings
     #   cryptography
-charset-normalizer==3.5.1
+charset-normalizer==3.5.3
     # via requests
-click==8.5.0
+click==8.5.1
     # via
     #   celery
     #   click-didyoumean
@@ -95,9 +95,9 @@ click-didyoumean==0.3.1
     # via celery
 click-plugins==1.1.1.2
     # via celery
-click-repl==0.4.0
+click-repl==0.4.1
     # via celery
-cloudpickle==3.1.2
+cloudpickle==3.1.3
     # via joblib
 crispy-tailwind==1.0.3
     # via -r requirements/base.in
@@ -117,7 +117,7 @@ dimagi-canopy[django,ondemand] @ https://github.com/dimagi-internal/canopy-web/r
     # via -r requirements/base.in
 distro==1.9.0
     # via google-genai
-django==6.0.11
+django==6.1.4
     # via
     #   -r requirements/base.in
     #   crispy-tailwind
@@ -136,7 +136,7 @@ django==6.0.11
     #   django-timezone-field
     #   djangorestframework
     #   drf-spectacular
-django-anymail[amazon-ses]==15.1
+django-anymail[amazon-ses]==15.3
     # via -r requirements/base.in
 django-celery-beat==2.9.0
     # via -r requirements/base.in
@@ -150,7 +150,7 @@ django-environ==0.14.0
     # via -r requirements/base.in
 django-htmx==1.29.0
     # via -r requirements/base.in
-django-oauth-toolkit==3.4.1
+django-oauth-toolkit==3.4.2
     # via -r requirements/base.in
 django-pghistory==3.9.2
     # via -r requirements/base.in
@@ -178,31 +178,31 @@ drf-spectacular==0.30.0
     # via -r requirements/base.in
 duckdb==1.5.5
     # via -r requirements/base.in
-email-validator==2.3.0
+email-validator==2.4.0
     # via pydantic
 et-xmlfile==2.0.0
     # via openpyxl
-exceptiongroup==1.3.1
+exceptiongroup==1.3.2
     # via fastmcp-slim
-executing==2.2.1
+executing==2.3.0
     # via logfire-sdk
-fastmcp==4.2.1
+fastmcp==4.2.10
     # via -r requirements/base.in
-fastmcp-slim[client,server]==4.2.1
+fastmcp-slim[client,server]==4.2.10
     # via
     #   fastmcp
     #   pydantic-ai-slim
-genai-prices==0.2.4
+genai-prices==0.4.0
     # via pydantic-ai-slim
 geographiclib==2.1
     # via geopy
 geopy==2.5.0
     # via -r requirements/base.in
-google-auth[requests]==2.58.0
+google-auth[requests]==2.63.7
     # via google-genai
 google-genai==2.34.0
     # via pydantic-ai-slim
-googleapis-common-protos==1.75.3
+googleapis-common-protos==1.76.0
     # via opentelemetry-exporter-otlp-proto-http
 griffelib==2.4.1
     # via
@@ -217,19 +217,19 @@ h11==0.16.0
     #   uvicorn
 h2==4.4.1
     # via httpx
-hiredis==3.4.1
+hiredis==3.5.0
     # via -r requirements/base.in
 hpack==4.2.0
     # via h2
 httpcore==1.0.9
     # via httpx
-httpcore2==2.13.0
+httpcore2==2.18.1
     # via httpx2
-httpx[http2]==0.28.1
+httpx[http2]==0.29.0
     # via
     #   -r requirements/base.in
     #   google-genai
-httpx2==2.13.0
+httpx2==2.18.1
     # via
     #   anthropic
     #   fastmcp-slim
@@ -239,7 +239,7 @@ httpx2==2.13.0
     #   pydantic-ai-slim
 hyperframe==6.1.0
     # via h2
-idna==3.20
+idna==3.22
     # via
     #   anyio
     #   django-anymail
@@ -249,9 +249,9 @@ idna==3.20
     #   requests
 immutabledict==4.3.1
     # via ortools
-inflection==0.5.1
+inflection==0.6.1
     # via drf-spectacular
-jiter==0.17.0
+jiter==0.21.0
     # via
     #   anthropic
     #   openai
@@ -278,11 +278,11 @@ jsonschema-path==0.5.0
     # via fastmcp-slim
 jsonschema-specifications==2025.9.1
     # via jsonschema
-jwcrypto==1.6.1
+jwcrypto==1.6.4
     # via django-oauth-toolkit
 k-means-constrained==0.9.1
     # via -r requirements/base.in
-kombu==5.6.2
+kombu==5.7.0
     # via celery
 logfire[httpx]==5.6.0
     # via pydantic-ai-slim
@@ -292,25 +292,25 @@ logfire-api==5.6.0
     #   pydantic-graph
 logfire-sdk[httpx]==5.6.0
     # via logfire
-markdown==3.10.3
+markdown==3.11.4
     # via -r requirements/base.in
-markdown-it-py==4.2.0
+markdown-it-py==4.4.0
     # via rich
-mcp==2.3.0
+mcp==2.4.0
     # via
     #   -r requirements/base.in
     #   fastmcp-slim
-mcp-types==2.3.0
+mcp-types==2.4.0
     # via
     #   fastmcp-slim
     #   mcp
 mdurl==0.1.2
     # via markdown-it-py
-narwhals==2.26.0
+narwhals==2.31.0
     # via scikit-learn
-nh3==0.3.7
+nh3==0.3.8
     # via -r requirements/base.in
-numpy==2.5.3
+numpy==2.5.5
     # via
     #   k-means-constrained
     #   ortools
@@ -320,13 +320,13 @@ numpy==2.5.3
     #   shapely
 oauthlib==4.0.1
     # via django-oauth-toolkit
-openai==3.55.0
+openai==3.74.1
     # via pydantic-ai-slim
 openapi-pydantic==0.6.0
     # via fastmcp-slim
 openpyxl==3.1.5
     # via tablib
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.2
     # via
     #   anthropic
     #   fastmcp-slim
@@ -339,47 +339,47 @@ opentelemetry-api==1.45.2
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
     #   pydantic-ai-slim
-opentelemetry-exporter-http-transport[requests]==0.66b2
+opentelemetry-exporter-http-transport[requests]==0.67b2
     # via opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-common==0.66b2
+opentelemetry-exporter-otlp-common==0.67b2
     # via opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-exporter-otlp-proto-common==1.46.2
     # via opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
     # via logfire-sdk
-opentelemetry-instrumentation==0.66b2
+opentelemetry-instrumentation==0.67b2
     # via
     #   logfire-sdk
     #   opentelemetry-instrumentation-httpx
-opentelemetry-instrumentation-httpx==0.66b2
+opentelemetry-instrumentation-httpx==0.67b2
     # via
     #   logfire-sdk
     #   pydantic-ai-slim
-opentelemetry-proto==1.45.2
+opentelemetry-proto==1.46.2
     # via
     #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-sdk==1.45.2
+opentelemetry-sdk==1.46.2
     # via
     #   logfire-sdk
     #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-semantic-conventions==0.66b2
+opentelemetry-semantic-conventions==0.67b2
     # via
     #   logfire-sdk
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-sdk
-opentelemetry-util-http==0.66b2
+opentelemetry-util-http==0.67b2
     # via opentelemetry-instrumentation-httpx
 ortools==9.15.6755
     # via k-means-constrained
-packaging==26.3
+packaging==26.4
     # via
     #   fastmcp-slim
     #   kombu
     #   opentelemetry-instrumentation
-pandas==3.0.6
+pandas==3.1.2
     # via
     #   -r requirements/base.in
     #   ortools
@@ -387,7 +387,7 @@ pathable==0.6.0
     # via jsonschema-path
 pillow==13.0.0
     # via -r requirements/base.in
-platformdirs==4.11.9
+platformdirs==4.16.0
     # via fastmcp-slim
 prompt-toolkit==3.0.53
     # via
@@ -407,9 +407,9 @@ pyasn1==0.6.5
     # via pyasn1-modules
 pyasn1-modules==0.4.2
     # via google-auth
-pycparser==3.0
+pycparser==3.12
     # via cffi
-pydantic[email]==2.13.5
+pydantic[email]==2.14.4
     # via
     #   anthropic
     #   fastmcp-slim
@@ -423,19 +423,19 @@ pydantic[email]==2.13.5
     #   pydantic-evals
     #   pydantic-graph
     #   pydantic-settings
-pydantic-ai==2.53.0
+pydantic-ai==2.83.0
     # via -r requirements/base.in
-pydantic-ai-slim[anthropic,cli,evals,google,logfire,mcp,openai,web]==2.53.0
+pydantic-ai-slim[anthropic,cli,evals,google,logfire,mcp,openai,web]==2.83.0
     # via
     #   pydantic-ai
     #   pydantic-evals
-pydantic-core==2.46.5
+pydantic-core==2.50.5
     # via pydantic
-pydantic-evals==2.53.0
+pydantic-evals==2.83.0
     # via pydantic-ai-slim
-pydantic-graph==2.53.0
+pydantic-graph==2.83.0
     # via pydantic-ai-slim
-pydantic-settings==2.15.0
+pydantic-settings==2.16.4
     # via fastmcp-slim
 pygments==2.21.0
     # via
@@ -459,22 +459,22 @@ python-dateutil==2.9.0.post0
     #   botocore
     #   celery
     #   pandas
-python-dotenv==1.2.3
+python-dotenv==1.2.4
     # via
     #   fastmcp-slim
     #   pydantic-settings
-python-multipart==0.0.32
+python-multipart==0.0.37
     # via
     #   fastmcp-slim
     #   mcp
-pyyaml==6.0.3
+pyyaml==6.0.5
     # via
     #   drf-spectacular
     #   fastmcp-slim
     #   jsonschema-path
     #   pydantic-ai-slim
     #   pydantic-evals
-redis==8.1.0
+redis==8.2.1
     # via
     #   -r requirements/base.in
     #   dimagi-canopy
@@ -484,7 +484,7 @@ referencing==0.37.0
     #   jsonschema
     #   jsonschema-path
     #   jsonschema-specifications
-regex==2026.9.10
+regex==2026.12.19
     # via tiktoken
 requests==2.34.2
     # via
@@ -504,17 +504,17 @@ rich==15.0.0
     #   pydantic-ai-slim
     #   pydantic-evals
     #   rich-rst
-rich-rst==2.1.0
+rich-rst==2.2.0
     # via cyclopts
-rpds-py==2026.6.3
+rpds-py==2026.9.1
     # via
     #   jsonschema
     #   referencing
 s2geometry==0.14.0
     # via -r requirements/base.in
-s3transfer==0.19.2
+s3transfer==0.19.4
     # via boto3
-scikit-learn==1.9.1
+scikit-learn==1.10.0
     # via -r requirements/base.in
 scipy==1.18.1
     # via
@@ -522,7 +522,7 @@ scipy==1.18.1
     #   scikit-learn
 sentry-sdk==2.69.2
     # via -r requirements/base.in
-shapely==2.1.2
+shapely==2.2.0
     # via -r requirements/base.in
 six==1.17.0
     # via
@@ -533,13 +533,13 @@ sniffio==1.3.1
     #   anthropic
     #   google-genai
     #   openai
-sqlglot==30.18.0
+sqlglot==30.41.0
     # via -r requirements/base.in
-sqlparse==0.6.0
+sqlparse==0.6.1
     # via django
 sse-starlette==3.4.11
     # via mcp
-starlette==1.10.0
+starlette==1.11.2
     # via
     #   fastmcp-slim
     #   mcp
@@ -547,9 +547,9 @@ starlette==1.10.0
     #   sse-starlette
 tablib[xlsx]==3.10.0
     # via -r requirements/base.in
-tenacity==9.1.4
+tenacity==9.2.1
     # via google-genai
-threadpoolctl==3.7.0
+threadpoolctl==3.8.0
     # via scikit-learn
 tiktoken==0.14.0
     # via pydantic-ai-slim
@@ -557,7 +557,7 @@ tree-sitter==0.27.0
     # via -r requirements/base.in
 tree-sitter-javascript==0.25.0
     # via -r requirements/base.in
-truststore==0.10.4
+truststore==0.10.5
     # via
     #   httpcore2
     #   httpx2
@@ -582,31 +582,31 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   typing-inspection
-typing-inspection==0.4.4
+typing-inspection==0.4.5
     # via
     #   mcp
     #   pydantic
     #   pydantic-ai-slim
     #   pydantic-graph
     #   pydantic-settings
-tzdata==2026.4
+tzdata==2026.6
     # via
     #   django-celery-beat
     #   kombu
-tzlocal==5.4.4
+tzlocal==5.4.5
     # via celery
-uncalled-for==0.6.1
+uncalled-for==0.7.0
     # via fastmcp-slim
 uritemplate==4.2.0
     # via drf-spectacular
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   botocore
     #   django-anymail
     #   django-oauth-toolkit
     #   requests
     #   sentry-sdk
-uvicorn==0.53.0
+uvicorn==0.58.0
     # via
     #   -r requirements/base.in
     #   fastmcp-slim
@@ -621,7 +621,7 @@ vl-convert-python==1.9.0.post1
     # via -r requirements/base.in
 watchfiles==1.2.0
     # via fastmcp-slim
-wcwidth==0.8.3
+wcwidth==0.9.6
     # via prompt-toolkit
 websockets==16.1.1
     # via
@@ -629,7 +629,7 @@ websockets==16.1.1
     #   google-genai
 whitenoise==6.12.0
     # via -r requirements/base.in
-wrapt==2.4.1
+wrapt==2.5.2
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-httpx
