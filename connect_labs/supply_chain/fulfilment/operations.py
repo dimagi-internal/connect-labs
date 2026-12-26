@@ -79,14 +79,23 @@ def org_merge(access, keep_id, merge_id):
     name="org_list",
     summary=(
         "List the organisations on file — us, local implementing partners, procurement "
-        "agencies. Read this before creating a contract: the buyer of record must be "
+        "agencies. There are hundreds, so pass `search`: a case-insensitive part of a name, "
+        "short name, slug or alias. Read this before creating a contract: the buyer of record must be "
         "one of them. Organisations are labs-wide, not per program: an organisation "
         "is the same body wherever it appears."
     ),
-    input_schema=obj({}),
+    input_schema=obj({"search": {"type": "string"}}),
 )
-def org_list(access):
-    return [record(o) for o in access.list_orgs()]
+def org_list(access, search=None):
+    orgs = access.list_orgs()
+    word = (search or "").strip().lower()
+    if word:
+        orgs = [
+            o
+            for o in orgs
+            if any(word in (v or "").lower() for v in (o.name, o.short_name, o.slug, *(o.aliases or [])))
+        ]
+    return [record(o) for o in orgs]
 
 
 @register_operation(
