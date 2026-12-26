@@ -356,6 +356,33 @@ class TestRebuild:
         surviving = {r.id for r in dao.list_runs(1)}
         assert surviving == {1}, "the old run survives and the half-built one is removed"
 
+    def test_a_failed_figure_is_a_failed_period_and_leaves_no_run_behind(self, monkeypatch):
+        """A registry query that fails is not a SnapshotBuildError: it used to escape the
+        cleanup, stop the rebuild and leave the new run in progress for ever."""
+        from connect_labs.semantic.runtime import SemanticRuntimeError
+
+        dao = _DAO(_Definition())
+        _stub_build(monkeypatch, fail_on="2026-09-13", error=SemanticRuntimeError("semantic query failed"))
+
+        report = hr.rebuild_history(
+            dao, 1, cadence="weekly", start=date(2026, 8, 31), end=date(2026, 9, 20), opportunity_id=10
+        )
+
+        assert [r["action"] for r in report["runs"]] == ["created", "failed", "created"]
+        assert "semantic query failed" in report["runs"][1]["error"]
+        assert len(dao.list_runs(1)) == 2
+
+    def test_an_unexpected_error_still_stops_the_rebuild_but_leaves_no_run_behind(self, monkeypatch):
+        dao = _DAO(_Definition())
+        _stub_build(monkeypatch, fail_on="2026-09-06", error=ValueError("not a build problem"))
+
+        with pytest.raises(ValueError):
+            hr.rebuild_history(
+                dao, 1, cadence="weekly", start=date(2026, 8, 31), end=date(2026, 9, 6), opportunity_id=10
+            )
+
+        assert dao.list_runs(1) == []
+
     def test_one_bad_period_does_not_abandon_the_rest(self, monkeypatch):
         dao = _DAO(_Definition())
         _stub_build(monkeypatch, fail_on="2026-09-13")
