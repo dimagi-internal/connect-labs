@@ -58,6 +58,13 @@ elif sys.platform == "win32":
 
             if GDAL_LIBRARY_PATH:
                 break
+
+else:
+    # Linux: found by name when installed system-wide. A copy in a user's own folder
+    # (tools/cloud_test.sh) is named in the environment.
+    GDAL_LIBRARY_PATH = os.environ.get("GDAL_LIBRARY_PATH")
+    GEOS_LIBRARY_PATH = os.environ.get("GEOS_LIBRARY_PATH")
+
 # connect_labs/
 APPS_DIR = BASE_DIR / "connect_labs"
 
