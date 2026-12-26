@@ -1,5 +1,6 @@
 import contextlib
 import datetime
+import gc
 import itertools
 
 import pytest
@@ -125,6 +126,14 @@ def pytest_sessionstart(session):
     global _COLLECTED_ON, _COLLECTION_DAYS
     _COLLECTED_ON = datetime.date.today()
     _COLLECTION_DAYS = {_COLLECTED_ON, timezone.localdate()}
+
+
+def pytest_collection_finish(session):
+    """What is loaded by now stays for the whole run: Python's cycle collector stops walking it, and
+    looks less often. Each full walk paused whichever test was running for up to a second in CI."""
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 100)
 
 
 @pytest.fixture(autouse=True)
