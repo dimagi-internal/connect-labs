@@ -51,6 +51,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DEFAULT_PROFILE = os.environ.get("LABS_PERF_PROFILE", "labs-observe")
@@ -205,21 +206,26 @@ def templates(ref: str) -> list[str]:
     return sorted(n for n in names if Path(n).name.startswith("labs-") and n.endswith(".yml"))
 
 
+#: Stacks read at once. Each is two AWS CLI starts, which one after another took over two minutes on a busy machine.
+READERS = 6
+
+
+def _stack_state(path: str, ref: str, profile: str, history_limit: int) -> dict:
+    stack = stack_for(path)
+    body = deployed_template(stack, profile)
+    if body is None:
+        res = {"state": "not_deployed", "deployed_sha": None, "undeployed": []}
+        return {"template": path, "stack": stack, **res, "stale_parameters": []}
+    history = git_history(ref, path, history_limit)
+    res = match_history(body, history)
+    stale = stale_parameters(deployed_parameters(stack, profile), history)
+    return {"template": path, "stack": stack, **res, "stale_parameters": stale}
+
+
 def survey(ref: str, profile: str, history_limit: int = 60) -> list[dict]:
-    """Every template on `ref` with the state of its stack: what `main` prints."""
-    results = []
-    for path in templates(ref):
-        stack = stack_for(path)
-        body = deployed_template(stack, profile)
-        if body is None:
-            res = {"state": "not_deployed", "deployed_sha": None, "undeployed": []}
-            results.append({"template": path, "stack": stack, **res, "stale_parameters": []})
-            continue
-        history = git_history(ref, path, history_limit)
-        res = match_history(body, history)
-        stale = stale_parameters(deployed_parameters(stack, profile), history)
-        results.append({"template": path, "stack": stack, **res, "stale_parameters": stale})
-    return results
+    """Every template on `ref` with the state of its stack, in template order: what `main` prints."""
+    with ThreadPoolExecutor(READERS) as pool:
+        return list(pool.map(lambda path: _stack_state(path, ref, profile, history_limit), templates(ref)))
 
 
 def live(result: dict) -> bool:
