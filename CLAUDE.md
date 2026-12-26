@@ -295,6 +295,12 @@ does not name the real cause:
 `make test` resolves all three (linking `.env` from the main checkout rather than
 copying it, so it cannot go stale) and then runs pytest exactly as CI does.
 
+**On a cloud machine** (Linux, no root, no Docker: no Postgres, PostGIS, GDAL or Python 3.13) use
+`tools/cloud_test.sh <pytest arguments>` instead. It installs pinned versions of all of them under
+`~/.cache/connect-labs-tests`, builds the migrated test database once, and reuses both. Start with
+`tools/cloud_test.sh --setup`, which builds in the background; until that is done a run exits 75 and says so.
+Such machines are small and shared: run the files you touched, with at most `-n 2`, and leave the full suite to CI.
+
 Note that `--reuse-db` is on by default (`pyproject.toml`), so a few tests that
 depend on migration-seeded or fixture-created tables can fail locally while
 passing in CI, which builds a fresh database. Before assuming a failure is yours,
@@ -336,6 +342,7 @@ python manage.py runserver          # Django dev server (uses config.settings.lo
 make test                           # Run tests (works from any worktree — preferred)
 pytest                              # Run tests (needs venv + .env + GDAL vars already set)
 pytest connect_labs/audit/      # Run tests for one app
+tools/cloud_test.sh connect_labs/audit -q   # Run tests on a cloud machine without root, Postgres or GDAL
 celery -A config.celery_app worker -l info   # Celery worker (async audit creation, AI tasks)
 pre-commit run --all-files          # Run linters/formatters
 make commit                         # Git commit with correct venv PATH (works in worktrees)
