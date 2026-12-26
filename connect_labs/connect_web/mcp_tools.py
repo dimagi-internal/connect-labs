@@ -624,6 +624,55 @@ def _form_changes(session_id: str, before: list | None, after: list | None, ix: 
     return out
 
 
+#: Each answer is a call to Formplayer, and one tool call has a time limit.
+MAX_ANSWERS = 25
+
+
+def _same_question(meant: dict | None, there: dict | None) -> bool:
+    """Is it the question the caller was shown at this ix? Its caption counts only when the form gives no id: a
+    caption can hold an earlier answer ("How old is Amina?")."""
+
+    def key(q):
+        ids = (q.get("binding"), q.get("question_id"))
+        return ids if any(ids) else q.get("caption")
+
+    return meant is not None and there is not None and key(meant) == key(there)
+
+
+def _answer_in_order(session, session_id: str, answers: list[dict], full_form: bool) -> dict[str, Any]:
+    """Answer several questions, stopping at the first that isn't taken: a refused answer, or an ix that now
+    names another question because an earlier answer added or removed one."""
+    first = tree = _call(engine.form_session, session, session_id).get_tree()
+    applied: list[str] = []
+    errors: dict[str, str] = {}
+    stopped, moved = None, False
+    for item in answers:
+        ix = str(item["ix"])
+        moved = not _same_question(screens.find(first, ix), screens.find(tree, ix))
+        if moved:
+            stopped = {"ix": ix, "error": "This is not the question that had this ix. Read the ix values in `form`."}
+            break
+        try:
+            result, tree = _call(engine.answer, session, session_id, ix, item["answer"])
+        except MCPToolError as exc:
+            if not applied:
+                raise
+            stopped = {"ix": ix, "error": exc.message}
+            break
+        result = result if isinstance(result, dict) else {}
+        if result.get("status") == "validation-error":
+            errors = {ix: screens._text(result.get("reason") or "That answer isn't allowed here.", 300)}
+            stopped = {"ix": ix, "error": errors[ix]}
+            break
+        applied.append(ix)
+    out: dict[str, Any] = {"accepted": stopped is None, "applied": applied}
+    if stopped:
+        out["stopped_at"] = stopped
+    if full_form or moved:
+        return {**out, "form": _form_screen(session_id, tree, errors=errors)}
+    return {**out, **_form_changes(session_id, first, tree, stopped["ix"] if stopped else applied[-1], errors)}
+
+
 @register(
     name="connect_web_form_answer",
     description=(
@@ -631,7 +680,9 @@ def _form_changes(session_id: str, before: list | None, after: list | None, ix: 
         "choice number or its label; a multi-select's list of them; dates 'YYYY-MM-DD'; null clears. "
         "Returns accepted, the answered question, what the answer changed (questions that appeared, "
         "changed -- e.g. a computed score -- or went) and required_unanswered; full_form=true returns "
-        "the whole form instead. A refused answer (a constraint) comes back with its reason."
+        "the whole form instead. A refused answer (a constraint) comes back with its reason. "
+        "To answer several, send `answers` instead of ix and answer: they are applied in order, stopping at the "
+        "first refused one or when an earlier answer moved the questions; `applied` says which are in."
     ),
     input_schema={
         "type": "object",
@@ -640,18 +691,36 @@ def _form_changes(session_id: str, before: list | None, after: list | None, ix: 
             "session_id": _SESSION,
             "ix": {"type": "string", "description": "The question's ix from the form screen."},
             "answer": {"description": "The answer (string, number, list, or null)."},
+            "answers": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ANSWERS,
+                "description": "Several answers, in the form's order, each with its ix from the same form screen.",
+                "items": {
+                    "type": "object",
+                    "properties": {"ix": {"type": "string"}, "answer": {}},
+                    "required": ["ix", "answer"],
+                    "additionalProperties": False,
+                },
+            },
             "full_form": {
                 "type": "boolean",
                 "default": False,
                 "description": "Return the whole form, not just what changed.",
             },
         },
-        "required": ["session_id", "ix"],
+        "required": ["session_id"],
         "additionalProperties": False,
     },
 )
-def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False, checkout=None) -> dict[str, Any]:
+def connect_web_form_answer(
+    user, session_id, ix=None, answer=None, full_form=False, checkout=None, answers=None
+) -> dict[str, Any]:
+    if (answers is None) == (ix is None):
+        raise MCPToolError("INVALID_SCHEMA", "Send either ix with answer, or answers.")
     session = _session(user, checkout)
+    if answers is not None:
+        return _answer_in_order(session, session_id, answers, full_form)
     before = None if full_form else _call(engine.form_session, session, session_id).get_tree()
     result, tree = _call(engine.answer, session, session_id, ix, answer)
     ix = str(ix)
