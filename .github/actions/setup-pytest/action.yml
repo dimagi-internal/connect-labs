@@ -115,8 +115,10 @@ runs:
           # mismatch on ANY of them fails `apt-get update` outright -- twice on
           # one PR from dl.google.com alone (#1664). They are not ours to
           # depend on, so they are dropped before the update, which also retries.
-          sudo grep -lE 'dl\.google\.com|packages\.microsoft\.com' \
-            /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
+          # A machine with none of them (our own burst runners) is the normal case,
+          # not an error: grep's "no match" would end this `-eo pipefail` step.
+          { sudo grep -lE 'dl\.google\.com|packages\.microsoft\.com' \
+            /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           apt_net update
           # A stale cache can fail `dpkg -i` halfway and leave packages
           # unpacked but unconfigured. apt then refuses every install until
