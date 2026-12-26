@@ -12,7 +12,7 @@ amqp==5.3.1
     # via kombu
 annotated-types==0.8.0
     # via pydantic
-anthropic==1.17.0
+anthropic==2.23.0
     # via pydantic-ai-slim
 anyio==4.15.1
     # via
