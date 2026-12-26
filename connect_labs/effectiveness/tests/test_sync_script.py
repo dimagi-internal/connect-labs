@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 
 
 def _run(tmp_path, uv_body, **env):
-    """Run the script with a stand-in `uv`, and a `gh` that fails, so it stops at the clone, right after the environment."""
+    """Run the script with a stand-in `uv`, and a `gh` that fails: it stops at the clone, after the environment."""
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     for name, body in {"uv": uv_body, "gh": "exit 1"}.items():
@@ -39,7 +39,12 @@ def _run(tmp_path, uv_body, **env):
 
 #: `uv venv ... <dir>` makes the interpreter; every call is written down.
 WORKING_UV = """echo "$@" >> "$CALLS"
-if [ "$1" = venv ]; then d="${@: -1}"; mkdir -p "$d/bin"; printf '#!/bin/bash\\n' > "$d/bin/python"; chmod +x "$d/bin/python"; fi"""
+if [ "$1" = venv ]; then
+  d="${@: -1}"
+  mkdir -p "$d/bin"
+  printf '#!/bin/bash\\n' > "$d/bin/python"
+  chmod +x "$d/bin/python"
+fi"""
 
 
 def test_a_missing_environment_is_built(tmp_path):
