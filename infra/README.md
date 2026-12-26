@@ -62,8 +62,13 @@ python3 tools/infra_drift.py        # exit 1 lists every stack BEHIND and the co
 ```
 
 A merge that changes a template also opens an issue, `Deploy <stack>: merged template changes
-are not live on AWS` (`.github/workflows/infra-awaiting-deploy.yml`). Whoever deploys closes it
-once `infra_drift.py` reads `in sync` with no `STALE PARAM` line.
+are not live on AWS` (`.github/workflows/infra-awaiting-deploy.yml`). End every deploy with the
+command that confirms it: it closes the issue of each stack whose merged changes are all live, and
+says what the others still miss.
+
+```bash
+git fetch origin && python3 tools/infra_awaiting_deploy.py --repo dimagi-internal/connect-labs --close-deployed
+```
 
 ```bash
 aws cloudformation deploy \
