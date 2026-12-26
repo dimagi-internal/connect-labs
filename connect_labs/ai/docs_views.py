@@ -9,6 +9,7 @@ import logging
 from functools import cache
 
 import jwt
+from django.db import transaction
 from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -53,6 +54,7 @@ def _is_docs_job(request: HttpRequest) -> bool:
     return all(claims.get(name) == value for name, value in JOB.items())
 
 
+@transaction.non_atomic_requests  # a call can take minutes: no open transaction meanwhile
 @csrf_exempt  # no session: the caller is a GitHub job, checked by its token
 @require_POST
 def ask(request: HttpRequest) -> JsonResponse:
