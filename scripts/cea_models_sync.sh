@@ -16,27 +16,43 @@
 #
 # Run it from a clean checkout of connect-labs main (the caller does `git fetch && git reset --hard origin/main`).
 #
-# Python environment: $CEA_ENV_PY (default ~/work/cea-env/venv/bin/python). effectiveness_vendor needs Django's
-# imports, not a database or Redis. To rebuild it:
-#   python3 -m venv ~/work/cea-env/venv && ~/work/cea-env/venv/bin/pip install -r requirements-dev.txt
-# (run from the connect-labs checkout).
+# Python environment: ~/work/cea-env/venv, built here with uv when it is missing (a cloud runner has neither
+# python3-venv nor GDAL, so GDAL and GEOS come from the rasterio wheel). To rebuild it, delete that folder and run this
+# again. $CEA_ENV_PY names another interpreter to use as it is. effectiveness_vendor needs Django's imports, not a
+# database or Redis.
 #
 # The body is one function called on the last line, so bash has read all of it before the script checks out a branch.
 
 set -uo pipefail
 
 main() {
-  local here repo models py branch data sha short url existing body
+  local here repo models venv py gdal geos branch data sha short url existing body
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   repo="$(cd "$here/.." && pwd)"
   models="${CEA_MODELS_DIR:-$(dirname "$repo")/connect-cea-models}"
-  py="${CEA_ENV_PY:-$HOME/work/cea-env/venv/bin/python}"
+  venv="$HOME/work/cea-env/venv"
+  py="${CEA_ENV_PY:-$venv/bin/python}"
   branch="ace/cea-models-sync"
   data="connect_labs/effectiveness/data"
 
   fail() { echo "SYNC: FAILED $*"; exit 1; }
 
-  [ -x "$py" ] || fail "no Python environment at ${py%/bin/python} (rebuild: python3 -m venv ${py%/bin/python} && ${py%/python}/pip install -r $repo/requirements-dev.txt)"
+  if [ ! -x "$py" ]; then
+    [ -z "${CEA_ENV_PY:-}" ] || fail "no Python at $CEA_ENV_PY (named by CEA_ENV_PY)"
+    command -v uv >/dev/null || fail "no Python environment at $venv, and uv is not installed to build it"
+    # Built whole or not at all: a half-built one would pass the check above tomorrow.
+    if ! { uv venv -q --clear --python 3.13 "$venv" \
+        && uv pip install -q --python "$py" -r "$repo/requirements-dev.txt" rasterio; }; then
+      rm -rf "$venv"
+      fail "could not build the Python environment at $venv with uv"
+    fi
+  fi
+  # Both from one wheel, so GDAL and GEOS agree. Without them (a machine with system GDAL) Django finds its own.
+  gdal="$(compgen -G "$venv/lib/python*/site-packages/rasterio.libs/libgdal-*.so*" | head -1)"
+  geos="$(compgen -G "$venv/lib/python*/site-packages/rasterio.libs/libgeos_c-*.so*" | head -1)"
+  if [ -z "${CEA_ENV_PY:-}" ] && [ -n "$gdal" ] && [ -n "$geos" ]; then
+    export GDAL_LIBRARY_PATH="${GDAL_LIBRARY_PATH:-$gdal}" GEOS_LIBRARY_PATH="${GEOS_LIBRARY_PATH:-$geos}"
+  fi
   command -v gh >/dev/null || fail "gh is not installed"
 
   if [ ! -d "$models/.git" ]; then
