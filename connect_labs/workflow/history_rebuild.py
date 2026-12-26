@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, timedelta
 
+from connect_labs.semantic.runtime import SemanticRuntimeError
 from connect_labs.workflow.snapshot_builders import LAST_CASE_INDEX, PERIODIC_BUILDERS
 from connect_labs.workflow.snapshot_runtime import SnapshotBuildError, build_snapshot_for_run, cache_state
 from connect_labs.workflow.templates import resolve_snapshot_contract
@@ -436,10 +437,12 @@ def rebuild_history(
                 memo=memo,
             )
             completed = data_access.complete_run(run.id, built["payload"], run=run)
-        except SnapshotBuildError as e:
-            # Leave no half-built run behind, then decide whether to carry on.
+        except Exception as e:
+            # Leave no half-built run behind, whatever failed, then decide whether to carry on.
             _discard(data_access, run.id)
-            if e.code == "cache_miss":
+            if not isinstance(e, (SnapshotBuildError, SemanticRuntimeError)):
+                raise
+            if getattr(e, "code", None) == "cache_miss":
                 # Environmental and identical for every period. Reporting it
                 # fifty times would bury the one line that says what to do.
                 raise HistoryRebuildError("cache_miss", e.message) from e
@@ -450,7 +453,7 @@ def rebuild_history(
                     "period_end": key,
                     "run_id": None,
                     "action": "failed",
-                    "error": e.message,
+                    "error": getattr(e, "message", None) or str(e),
                 }
             )
             continue
