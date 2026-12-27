@@ -529,14 +529,49 @@ def _simulated_at(program_id, at, name="at"):
 
 
 def _visits_loader(user, program_id, refresh=False):
-    """Read a Connect opportunity's visits as the caller (their Connect token)."""
-    from connect_labs.microplans.tasks import load_opportunity_visits
+    """Read a Connect opportunity's visits as the caller (their Connect token).
+
+    The loader notes each opportunity's first read in ``reads`` (``_reads``): when the visits were read
+    from Connect, and whether a refresh reused a copy already read in the last few minutes."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from connect_labs.labs.analysis.backends.sql.backend import FORCED_REFRESH_REUSE_MINUTES
+    from connect_labs.microplans.tasks import load_opportunity_visits, opportunity_visits_read_at
 
     def load(opportunity_id):
         token = require_connect_token(user)
-        return load_opportunity_visits(int(opportunity_id), token, user, force_refresh=bool(refresh))
+        asked = timezone.now()
+        visits = load_opportunity_visits(int(opportunity_id), token, user, force_refresh=bool(refresh))
+        if int(opportunity_id) not in load.reads:
+            read_at = opportunity_visits_read_at(int(opportunity_id))
+            reused = read_at is not None and read_at < asked
+            entry = {
+                "opportunity_id": int(opportunity_id),
+                "read_at": read_at.isoformat() if read_at else None,
+                "reused": reused,
+            }
+            if reused:
+                entry["refresh_again_at"] = (read_at + timedelta(minutes=FORCED_REFRESH_REUSE_MINUTES)).isoformat()
+            load.reads[int(opportunity_id)] = entry
+        return visits
 
+    load.reads = {}
     return load
+
+
+def _reads(loader) -> dict:
+    """``{"reads": [...]}`` for a result whose visits came from Connect, else nothing to add."""
+    reads = list(getattr(loader, "reads", {}).values())
+    return {"reads": reads} if reads else {}
+
+
+_READS_DOC = (
+    "`reads` says, per Connect opportunity, when its visits were read (`read_at`) and whether a kept copy was "
+    "`reused`: a refresh reuses one read in the last five minutes, so a newer visit is not in it. To see newer "
+    "visits, refresh once at or after `refresh_again_at`; asking sooner returns the same copy. "
+)
 
 
 @register(
@@ -551,7 +586,8 @@ def _visits_loader(user, program_id, refresh=False):
         "n) and `backchecks` (agreement by original enumerator, per stable question and overall, % agree, "
         "n re-visited, flagged above 10% disagreement). Visits come from the study's Connect opportunities "
         "when set (microplans_followup_set_connect), read as you; `refresh` re-reads them from Connect. "
-        "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/. To keep the "
+        + _READS_DOC
+        + "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/. To keep the "
         "study as it stood at a moment, save a run of a `followup_monitor` workflow then (its saved "
         "runs are frozen and reopen with ?run_id=)."
     ),
@@ -572,10 +608,12 @@ def microplans_followup_monitor(user, *, program_id, plan_id, refresh=False):
     from connect_labs.microplans.followup import service
 
     plan = _followup_plan(user, program_id, plan_id)
+    loader = _visits_loader(user, program_id, refresh)
     try:
-        result = service.owner_monitor(plan, _visits_loader(user, program_id, refresh))
+        result = service.owner_monitor(plan, loader)
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
+    result.update(_reads(loader))
     result["url"] = reverse("microplans:program_followup_monitor", args=[int(program_id), plan.id])
     return result
 
@@ -845,12 +883,13 @@ def microplans_followup_draw_backchecks(
     from connect_labs.microplans.followup import service
 
     plan, block = _recurring_plan(user, program_id, plan_id)
+    loader = _visits_loader(user, program_id, refresh)
     da = _data_access(user, program_id)
     try:
         drawn = service.draw_backchecks(
             da,
             plan,
-            visits_loader=_visits_loader(user, program_id, refresh),
+            visits_loader=loader,
             share=share,
             batch=batch,
             at=_simulated_at(program_id, at),
@@ -865,6 +904,7 @@ def microplans_followup_draw_backchecks(
     )
     out["source"] = drawn["source"]
     out["errors"] = drawn["errors"]
+    out.update(_reads(loader))
     out["redrawn"], out["share"] = drawn["redrawn"], drawn["share"]
     if not drawn["rows"]:
         out["note"] = "No new back checks: every batch has its share and every enumerator was checked this week."
@@ -1148,7 +1188,7 @@ def microplans_followup_action(
         "(weighted shares by group with 95% CIs by linearisation over clusters and design effects; intervention "
         "minus comparison ward with CIs and p-values; the list groups against what the programme recorded). "
         "`closed` says whether fieldwork is closed (else it is interim). `include_csv` adds dataset_csv and "
-        "codebook_csv; the monitor page links the same CSVs."
+        "codebook_csv; the monitor page links the same CSVs. " + _READS_DOC.strip()
     ),
     input_schema={
         "type": "object",
@@ -1172,7 +1212,7 @@ def microplans_followup_dataset(user, *, program_id, plan_id, include_csv=False)
         data = service.final_dataset(block, visits, result.get("fieldwork"))
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
-    out = {"plan_id": int(plan_id), "analysis": result.get("analysis"), "rows": len(data["rows"])}
+    out = {"plan_id": int(plan_id), "analysis": result.get("analysis"), "rows": len(data["rows"]), **_reads(loader)}
     if include_csv:
         out["dataset_csv"] = analysis.dataset_csv(data["rows"])
         out["codebook_csv"] = analysis.codebook_csv(data["codebook"])

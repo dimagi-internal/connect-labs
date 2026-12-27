@@ -70,7 +70,8 @@ def _classify_archetype(approval_rate: float, flag_rate: float) -> str:
 # a story per FLW. Floors stay modest so most visits remain approved.
 _ARCHETYPE_FLAG_FLOOR = {"rockstar": 0.03, "steady": 0.08, "struggling": 0.16, "new_hire": 0.27}
 
-# Connect's metrics spec: valid data is `status IN ('approved','over_limit')`.
+# Connect's metrics spec: valid data is `status IN ('approved','over_limit')`. Valid is not
+# paid: what a worker earns goes by works.PAID_STATUSES.
 VALID_STATUSES = frozenset({"approved", "over_limit"})
 
 
@@ -148,8 +149,8 @@ def _profile_flw_personas(
     personas = []
     for i, (username, visits) in enumerate(sorted(visits_by_flw.items(), key=lambda kv: -len(kv[1]))):
         total = len(visits)
-        # VALID, not "approved": over_limit is legitimate paid work that a budget-cap
-        # accounting glitch mislabels. Counting only status == "approved" pushed every
+        # VALID, not "approved": over_limit is good work (unpaid, because it came after a
+        # claim limit was reached). Counting only status == "approved" pushed every
         # real over_limit visit into the not-approved mass, depressing approval_rate,
         # which then drives archetype classification and the whole generated mix — so a
         # clone faithfully reproduced a distribution that was mismeasured at the source,

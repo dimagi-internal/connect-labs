@@ -99,3 +99,34 @@ def test_the_config_tools_are_on_the_restricted_endpoint():
     from connect_labs.mcp.token_scopes import RESTRICTED_TOOLS
 
     assert {"labs_config_get", "labs_config_set", "labs_config_history", "labs_config_undo"} <= RESTRICTED_TOOLS
+
+
+def test_a_summary_leaves_large_parts_out_and_a_path_reads_one_whole(member, monkeypatch):
+    from connect_labs.scope_config import service
+
+    report = {"fields": ["x" * 100] * 50}
+    value = {"a": 3, "last_generation": {"at": "2026-12-22", "report": report}}
+    full = {
+        "namespace": "t",
+        "version": 4,
+        "data": value,
+        "value": value,
+        "provenance": {"a": "program 7"},
+        "layers": [{"scope": {"type": "program", "key": "7"}, "version": 4, "data": value}],
+    }
+    monkeypatch.setattr(service, "get", lambda *a: full)
+    args = {"namespace": "t", "scope_type": "program", "scope_key": "7"}
+    assert _call("labs_config_get", member, **args) == full
+
+    short = _call("labs_config_get", member, **args, summary=True)
+    assert short["version"] == 4 and short["value"]["a"] == 3
+    assert short["value"]["last_generation"]["at"] == "2026-12-22"
+    left_out = short["value"]["last_generation"]["report"]["fields"]
+    assert left_out["omitted"] == "list" and left_out["items"] == 50
+    assert "data" not in short and "data" not in short["layers"][0]
+
+    one = _call("labs_config_get", member, **args, path="last_generation.report")
+    assert one["value"] == report and one["path"] == "last_generation.report" and one["version"] == 4
+    with pytest.raises(MCPToolError) as err:
+        _call("labs_config_get", member, **args, path="last_generation.nope")
+    assert err.value.code == "NOT_FOUND" and "report" in err.value.message

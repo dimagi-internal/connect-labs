@@ -825,3 +825,46 @@ def test_a_study_with_real_fieldwork_is_never_rewound(recurring_tools, monkeypat
     da.plans[plan.id].data["followup"]["connect"] = {}
     monkeypatch.setattr(lrb, "is_labs_only_program_id", lambda pid: False)
     assert _call(user, "microplans_followup_rewind", args)["isError"]
+
+
+@pytest.mark.django_db
+def test_a_refresh_says_when_the_visits_were_read_and_when_it_reused_them(recurring_tools, monkeypatch):
+    """A refresh reuses a copy read in the last five minutes; an agent once polled it for want of being told."""
+    from datetime import timedelta
+
+    from django.utils import timezone as dj_timezone
+
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.integrations.connect.export_client import ExportAPIClient
+    from connect_labs.mcp.tools import microplans_followup as tools
+
+    da, plan, user = recurring_tools["da"], recurring_tools["plan"], recurring_tools["user"]
+    service.set_connect(da, plan, survey_opportunity_id=5001)
+    monkeypatch.setattr(tools, "require_connect_token", lambda user: "t")
+    walks = []
+
+    def walk(self, *a, **k):
+        walks.append(1)
+        yield [{"id": len(walks), "username": "enum-a", "visit_date": "2027-01-10", "form_json": {"form": {}}}]
+
+    monkeypatch.setattr(ExportAPIClient, "paginate", walk)
+    args = {"program_id": 10242, "plan_id": plan.id, "refresh": True}
+    first = _call(user, "microplans_followup_monitor", args)["structuredContent"]
+    (read,) = first["reads"]
+    assert read["opportunity_id"] == 5001 and read["reused"] is False and "refresh_again_at" not in read
+
+    again = _call(user, "microplans_followup_monitor", args)["structuredContent"]["reads"][0]
+    assert len(walks) == 1  # the copy was reused, and the answer says so
+    assert again["reused"] is True and again["read_at"] == read["read_at"]
+    due = datetime.fromisoformat(read["read_at"]) + timedelta(minutes=5)
+    assert datetime.fromisoformat(again["refresh_again_at"]) == due
+    assert (
+        "refresh_again_at"
+        in _call(user, "microplans_followup_dataset", {k: args[k] for k in ("program_id", "plan_id")})[
+            "structuredContent"
+        ]["reads"][0]
+    )
+
+    RawVisitCache.objects.update(created_at=dj_timezone.now() - timedelta(minutes=6))
+    assert _call(user, "microplans_followup_monitor", args)["structuredContent"]["reads"][0]["reused"] is False
+    assert len(walks) == 2

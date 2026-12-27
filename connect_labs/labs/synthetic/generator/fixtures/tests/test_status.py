@@ -64,7 +64,7 @@ def test_flag_reason_sampled_from_distribution():
 
 
 # --------------------------------------------------------------------------------------
-# over_limit — legitimate paid work a budget-cap accounting glitch mislabels.
+# over_limit — a good visit made after a claim limit was reached: valid data, not paid.
 #
 # Connect's metrics spec defines valid data as `status IN ('approved','over_limit')` and
 # notes that excluding over_limit undercounts visits, started cases and weight series by

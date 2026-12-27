@@ -979,8 +979,13 @@ class SQLCacheManager:
         qs = RawVisitCache.objects.filter(**self._raw_filter(), visit_count__gt=0, expires_at__gt=timezone.now())
         if require_images and not qs.filter(images_fetched=True).exists():
             return False
-        oldest = qs.aggregate(oldest=Min("created_at"))["oldest"]
+        oldest = self.raw_slot_read_at()
         return oldest is not None and oldest >= since
+
+    def raw_slot_read_at(self):
+        """When this slot's live copy was read: its OLDEST row's ``created_at``, or None with no copy."""
+        qs = RawVisitCache.objects.filter(**self._raw_filter(), visit_count__gt=0, expires_at__gt=timezone.now())
+        return qs.aggregate(oldest=Min("created_at"))["oldest"]
 
     def get_raw_visits_queryset(self):
         """Get queryset of cached raw visits (excludes in-progress sentinel rows).

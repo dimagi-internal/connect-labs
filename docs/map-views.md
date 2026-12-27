@@ -109,7 +109,7 @@ The MCP atoms are:
   With `merge: true`, each given layer replaces the one with its id and new ids are appended.
   `remove_layers` drops ids.
 - **`map_view_get`** returns a view's layers as stored, with their outlines only with
-  `geometry: true`.
+  `geometry: true`. `summary: true` gives sizes in place of long lists; `layer` reads one layer.
 - **`map_view_list`**
 
 Each returns the page `url` (and `print_url`).

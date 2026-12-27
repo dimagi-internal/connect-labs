@@ -402,3 +402,20 @@ def test_the_atoms_save_read_and_list_and_withhold_internal_layers(call_with_res
     _, other = mint_token(make_user("other"), name="t")
     refused = call_tool(other, "map_view_set", {"slug": "atoms-map", "title": "Mine"})
     assert refused["result"]["structuredContent"]["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_a_summary_counts_the_large_parts_and_one_layer_reads_in_full(call_with_respondents):
+    _, raw = mint_token(make_user("author"), name="t")
+    many = {**FMS, "note": "kept", "areas": [{**a, "tip": "x" * 500} for a in FMS["areas"][:2]]}
+    layers = [many, _counts_layer(call_with_respondents)]
+    _ok(call_tool(raw, "map_view_set", {"slug": "big-map", "title": "Big", "country": "som", "layers": layers}))
+    whole = _ok(call_tool(raw, "map_view_get", {"slug": "big-map"}))
+    short = _ok(call_tool(raw, "map_view_get", {"slug": "big-map", "summary": True}))
+    fms = short["layers"][0]
+    assert fms["id"] == "fms" and fms["note"] == "kept"
+    assert fms["areas"]["omitted"] == "list" and fms["areas"]["items"] == 2 and fms["areas"]["chars"] > 1000
+    assert short["layers"][1]["withheld"] is True
+    one = _ok(call_tool(raw, "map_view_get", {"slug": "big-map", "layer": "fms"}))
+    assert one["layers"] == [whole["layers"][0]]
+    missing = call_tool(raw, "map_view_get", {"slug": "big-map", "layer": "nope"})["result"]["structuredContent"]
+    assert missing["error"]["code"] == "NOT_FOUND" and "fms" in missing["error"]["message"]

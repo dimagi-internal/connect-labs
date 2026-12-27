@@ -979,8 +979,8 @@ class Manifest(BaseModel):
     geography: Geography | None = None
     temporal: TemporalProfile | None = None
     flag_reason_distribution: dict[str, float] = Field(default_factory=dict)
-    # Share of otherwise-approved visits relabelled `over_limit` (budget-cap accounting
-    # glitch — legitimate paid work). Per-opportunity, because whether a programme hits
+    # Share of otherwise-approved visits relabelled `over_limit` (made after a claim limit
+    # was reached: valid data, not paid). Per-opportunity, because whether a programme hits
     # its cap at all is a property of that programme: many never do, hence a 0.0 default.
     # Capped at 0.5 rather than 1.0: over_limit is an edge condition, and a manifest
     # asking for a majority of visits to be over-cap is a typo, not a scenario.

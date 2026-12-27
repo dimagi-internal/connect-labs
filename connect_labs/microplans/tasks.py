@@ -828,6 +828,13 @@ def load_opportunity_visits(
     )
 
 
+def opportunity_visits_read_at(opportunity_id: int):
+    """When the kept copy of the opportunity's visits was read from Connect (its oldest row), or None."""
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+
+    return SQLCacheManager(int(opportunity_id)).raw_slot_read_at()
+
+
 def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=None, progress=None):
     """Generate (or re-generate) a follow-up study plan in-process.
 
