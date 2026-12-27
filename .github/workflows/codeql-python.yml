@@ -1,0 +1,49 @@
+name: CodeQL (Python)
+
+# CodeQL, one workflow per language, so each runs only when its own files change. It replaces
+# GitHub's default setup, which scanned every language on every PR push and again on main after
+# every merge. A change is scanned on its PR; main is scanned four times a day, which
+# also saves the baseline database that makes PR scans fast.
+on:
+  pull_request:
+    paths:
+      - '**/*.py'
+      - 'requirements/**'
+      - '.github/workflows/codeql-python.yml'
+  schedule:
+    - cron: '23 5,11,17,23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: python
+          build-mode: none
+          # Shipped code only: in canopy-web, all that scanning tests ever found was a fake password.
+          # A real secret in any file is the secret scan's to catch.
+          config: |
+            paths-ignore:
+              - '**/tests/**'
+              - '**/conftest.py'
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: '/language:python'
