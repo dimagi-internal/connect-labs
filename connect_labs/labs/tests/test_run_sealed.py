@@ -117,3 +117,44 @@ def test_workflow_never_prints_raw_task_output():
     assert "run_sealed" in wf and "recipient" in wf
     assert 'echo "${OUT' not in wf and 'cat "$OUT_FILE"' not in wf
     assert "--output text" not in wf.split("get-log-events", 1)[1].split("\n", 3)[0]
+
+
+@pytest.mark.parametrize(
+    "command, runs",
+    [
+        ("load_indicators --iso NGA", True),
+        ('seed_x --name "two words"', True),
+        ('shell -c "print(1)"', False),
+        ("'shell' -c x", False),
+        ("shell_plus", False),
+        ("dbshell", False),
+        ("run_sealed --recipient k -- shell -c x", False),
+        ("--settings=x shell", False),
+        ("", False),
+        ('load "unclosed', False),
+    ],
+)
+def test_workflow_runs_named_commands_only_and_never_prints_the_text(tmp_path, command, runs):
+    """run-labs-command.yml's own check, run as Actions would: free-form code is refused, and
+    the command's arguments reach neither its output nor a step's printed `env:`."""
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+
+    import yaml
+
+    text = (Path(__file__).resolve().parents[3] / ".github/workflows/run-labs-command.yml").read_text()
+    [step] = [s for s in yaml.safe_load(text)["jobs"]["guard"]["steps"] if s["name"] == "Refuse free-form code"]
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"command": command}}))
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={**os.environ, "GITHUB_EVENT_PATH": str(event)},
+        capture_output=True,
+        text=True,
+    )
+    assert (done.returncode == 0) is runs
+    assert ("::error::" in done.stderr) is not runs
+    assert not any(word in done.stdout + done.stderr for word in ("NGA", "two words", "print(1)"))
+    assert "inputs.command" not in text

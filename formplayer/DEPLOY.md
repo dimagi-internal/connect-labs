@@ -19,14 +19,11 @@ NET='awsvpcConfiguration={subnets=[subnet-06646effb09be2f42,subnet-08a18eb47b48a
 - **Redis database 9 is empty** (formplayer's; labs itself is database 0, and canopy-web / ace-web
   name theirs only inside their secrets, so check rather than assume):
 
-  ```bash
-  gh workflow run run-labs-command.yml --repo dimagi-internal/connect-labs --ref main \
-    --field command="shell -c \"import os, redis; print('redis-db9-keys', redis.Redis.from_url(os.environ['REDIS_URL'].rsplit('/', 1)[0] + '/9').dbsize())\""
-  # when the run finishes:
-  aws logs tail /ecs/labs-jj-web --profile labs --since 15m --filter-pattern '"redis-db9-keys"'
-  ```
+  With an approved AWS session (`labs-readwrite`), in a shell on a web task, print
+  `redis.Redis.from_url(os.environ['REDIS_URL'].rsplit('/', 1)[0] + '/9').dbsize()`.
+  (`run-labs-command.yml` runs named commands only, so it cannot do this.)
 
-  Expect `redis-db9-keys 0`. Anything else: pick an empty index and pass `RedisDatabase=<n>` in
+  Expect `0`. Anything else: pick an empty index and pass `RedisDatabase=<n>` in
   steps 2 and 5.
 
 ## 1. Create the secrets (write)
