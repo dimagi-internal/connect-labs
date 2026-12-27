@@ -65,6 +65,20 @@ def contract_error_message(contract: dict) -> str:
     )
 
 
+def _keeps_run_state_only(contract: dict, definition) -> bool:
+    """Whether completing a run of this workflow reads nothing per opportunity: a manifest (no hook, no
+    builder) that says it captures no workers and no supply, and has no pipeline to capture."""
+    inputs = contract.get("snapshot_inputs")
+    if contract["source"] == "template_hook" or not isinstance(inputs, dict):
+        return False
+    no_pipelines = inputs.get("pipelines") == [] or (
+        inputs.get("pipelines") is None and not getattr(definition, "pipeline_sources", None)
+    )
+    return (
+        no_pipelines and inputs.get("workers", True) is False and not (inputs.get("builder") or inputs.get("supply"))
+    )
+
+
 def build_snapshot_for_run(
     data_access,
     run,
@@ -136,17 +150,21 @@ def build_snapshot_for_run(
     # resolving only the singular fields made such a run impossible to conclude
     # (#1182).
     opportunity_id, effective_opp_ids = resolve_snapshot_opp_scope(run, definition, requested_opportunity_id)
-    if not opportunity_id:
+    # A programme's own run may name no opportunity at all: it completes when its workflow reads none.
+    state_only = not opportunity_id and _keeps_run_state_only(contract, definition)
+    if not opportunity_id and not state_only:
         raise SnapshotBuildError(
             "no_opportunity",
             f"run {run.id} has no opportunity: neither the run, the definition, nor its "
-            "opportunity_ids name one, so there is nothing to snapshot against",
+            "opportunity_ids name one, so there is nothing to snapshot against. Set opportunity_ids on the "
+            "workflow definition or, if the run keeps only its own state, declare that with "
+            'snapshot_inputs {"pipelines": [], "workers": false}',
             contract=contract,
         )
 
     contract_inputs = contract.get("snapshot_inputs")
     aliases = None if contract["source"] == "template_hook" else (contract_inputs or {}).get("pipelines")
-    if aliases == []:
+    if aliases == [] or state_only:
         pipelines: dict = {}
     else:
         try:
@@ -277,7 +295,7 @@ def cache_state(opportunity_ids) -> dict[str, Any]:
     }
     with_data = [o for o in requested if o in present]
     missing = [o for o in requested if o not in present]
-    cold = not with_data
+    cold = bool(requested) and not with_data  # a run over no opportunity has no visits to miss
     partial = bool(with_data) and bool(missing)
     if cold:
         hint = (

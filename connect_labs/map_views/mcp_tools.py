@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from django.core.exceptions import PermissionDenied, ValidationError
 
+from connect_labs.mcp.outline import outline
 from connect_labs.mcp.tool_registry import MCPToolError, register
 
 from . import layers, service
@@ -125,21 +126,36 @@ def map_view_set(
     name="map_view_get",
     description=(
         "One saved map view: its layers as stored (without outlines unless `geometry`), and its url. An "
-        "internal layer the caller may not see comes back as {id, kind, title, withheld: true}."
+        "internal layer the caller may not see comes back as {id, kind, title, withheld: true}. A map with many "
+        "areas or coverage days is long: `summary: true` gives every layer with its large parts as {omitted, "
+        "items, chars}, and `layer` then reads one layer in full."
     ),
     input_schema={
         "type": "object",
-        "properties": {"slug": {"type": "string"}, "geometry": {"type": "boolean", "default": False}},
+        "properties": {
+            "slug": {"type": "string"},
+            "geometry": {"type": "boolean", "default": False},
+            "summary": {"type": "boolean", "default": False, "description": "Sizes in place of the large parts."},
+            "layer": {"type": "string", "description": "Only the layer with this id."},
+        },
         "required": ["slug"],
         "additionalProperties": False,
     },
 )
-def map_view_get(user, slug: str, geometry: bool = False) -> dict:
+def map_view_get(user, slug: str, geometry: bool = False, summary: bool = False, layer: str | None = None) -> dict:
     try:
         view = service.get(user, slug)
     except MapView.DoesNotExist as exc:
         raise _error(exc) from exc
-    return service.describe(view, user, geometry=geometry)
+    out = service.describe(view, user, geometry=geometry)
+    if layer:
+        ids = [la["id"] for la in out["layers"]]
+        if layer not in ids:
+            raise MCPToolError("NOT_FOUND", f"No layer {layer} on map view {slug}. Its layers: {', '.join(ids)}.")
+        out["layers"] = [la for la in out["layers"] if la["id"] == layer]
+    if summary:
+        out["layers"] = [outline(la) for la in out["layers"]]
+    return out
 
 
 @register(

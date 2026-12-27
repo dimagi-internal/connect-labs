@@ -17,9 +17,9 @@ from typing import Any, Literal
 
 from .manifest import FlwPersona
 
-# `over_limit` is APPROVED-EQUIVALENT work, not a rejection state: legitimate paid
-# visits that a platform accounting glitch mislabels once an opportunity's budget cap
-# is hit. Connect's own metrics spec therefore defines valid data as
+# `over_limit` is a good visit made after a claim limit was reached, not a rejection state.
+# Connect does not PAY for it (works.PAID_STATUSES), but it is valid DATA: Connect's own
+# metrics spec defines valid data as
 # `status IN ('approved','over_limit')` and excluding it undercounts visits, started
 # cases and weight series by 40-130% depending on the programme. It has to exist in the
 # synthetic vocabulary or a clone cannot express that rule at all — every generated

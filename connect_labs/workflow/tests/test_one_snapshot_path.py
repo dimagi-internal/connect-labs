@@ -126,6 +126,41 @@ class TestBuildSnapshotForRun:
         assert exc.value.code == "definition_not_found"
 
 
+class TestAProgrammeRunWithNoOpportunity:
+    """A run owned by a programme alone has nothing to read per opportunity. One whose workflow declares
+    it captures only run state was created, then could never be completed."""
+
+    def _build(self, inputs):
+        definition = _Definition({"snapshot_inputs": inputs})
+        definition.opportunity_id = None
+        run = _Run()
+        run.opportunity_id = None
+        dao = _DAO(definition)
+        return dao, build_snapshot_for_run(dao, run, program_id=46)
+
+    def test_run_state_alone_is_kept(self):
+        dao, built = self._build({"pipelines": [], "workers": False, "state_keys": ["x"]})
+        assert built["payload"]["state"] == {"x": 1}
+        assert built["opportunity_id"] is None and built["opportunity_ids"] == []
+        assert dao.calls == []
+
+    @pytest.mark.parametrize(
+        "inputs",
+        [
+            {"pipelines": ["a"], "workers": False},
+            {"workers": False},
+            {"pipelines": []},
+            {"pipelines": [], "workers": False, "supply": ["s"]},
+            {"pipelines": [], "workers": False, "builder": "semantic_report"},
+        ],
+    )
+    def test_one_that_reads_opportunities_is_refused_and_told_what_to_declare(self, inputs):
+        with pytest.raises(SnapshotBuildError) as exc:
+            self._build(inputs)
+        assert exc.value.code == "no_opportunity"
+        assert '"workers": false' in exc.value.message and "opportunity_ids" in exc.value.message
+
+
 class TestBothSurfacesUseIt:
     """Neither caller may build by hand again."""
 

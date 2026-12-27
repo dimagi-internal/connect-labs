@@ -12,6 +12,7 @@ from connect_labs.scope_config.namespaces import all_namespaces
 from connect_labs.scope_config.scopes import TYPES, Scope
 
 from ..connect_token import require_connect_token
+from ..outline import outline
 from ..tool_registry import MCPToolError, register
 
 _SCOPE_PROPS = {
@@ -81,12 +82,47 @@ def labs_config_namespaces(user):
     description=(
         "A scope's settings in one namespace: the resolved value (defaults <- organisation <- programme <- "
         "opportunity), which layer set each key (provenance), every layer's own data and version, and this "
-        "scope's own layer (`data`, `version`) -- pass that version to labs_config_set."
+        "scope's own layer (`data`, `version`) -- pass that version to labs_config_set. Some settings are long (a "
+        "synthetic programme's keep the last generation's report): `summary: true` gives the resolved value with "
+        "its large parts as {omitted, items, chars} and leaves the layers' own copies out, and `path` then reads "
+        "one part in full."
     ),
-    input_schema={"type": "object", "properties": _SCOPE_PROPS, "required": _REQUIRED, "additionalProperties": False},
+    input_schema={
+        "type": "object",
+        "properties": {
+            **_SCOPE_PROPS,
+            "summary": {"type": "boolean", "default": False, "description": "Sizes in place of the large parts."},
+            "path": {
+                "type": "string",
+                "description": "Only this part of the resolved value, by dotted keys, e.g. 'last_generation.at'.",
+            },
+        },
+        "required": _REQUIRED,
+        "additionalProperties": False,
+    },
 )
-def labs_config_get(user, namespace, scope_type, scope_key):
-    return _run(service.get, namespace, _scope(scope_type, scope_key), _caller(user))
+def labs_config_get(user, namespace, scope_type, scope_key, summary=False, path=None):
+    full = _run(service.get, namespace, _scope(scope_type, scope_key), _caller(user))
+    if not (summary or path):
+        return full
+    # `data` here and on each layer repeats `value`: the short answers carry the value once.
+    out = {k: v for k, v in full.items() if k != "data"}
+    out["layers"] = [{k: v for k, v in layer.items() if k != "data"} for layer in full["layers"]]
+    if path:
+        out["path"], out["value"] = path, _at(full["value"], path)
+    if summary:
+        out["value"] = outline(out["value"])
+    return out
+
+
+def _at(value, path: str):
+    """The part of ``value`` at dotted ``path``; a miss names the keys that are there."""
+    for key in path.split("."):
+        if not isinstance(value, dict) or key not in value:
+            there = ", ".join(sorted(map(str, value))) if isinstance(value, dict) else "no keys"
+            raise MCPToolError("NOT_FOUND", f"Nothing at {path}: no '{key}'. There: {there or 'no keys'}.")
+        value = value[key]
+    return value
 
 
 @register(
