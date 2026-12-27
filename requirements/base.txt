@@ -103,7 +103,7 @@ crispy-tailwind==1.0.3
     # via -r requirements/base.in
 cron-descriptor==1.4.5
     # via django-celery-beat
-cryptography==50.0.1
+cryptography==51.0.1
     # via
     #   -r requirements/base.in
     #   authlib
