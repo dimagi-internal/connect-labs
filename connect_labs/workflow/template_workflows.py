@@ -63,6 +63,8 @@ import difflib
 import logging
 from datetime import UTC, datetime
 
+from connect_labs.workflow.render_code_edits import apply_edits
+
 logger = logging.getLogger(__name__)
 
 EXPERIMENT = "workflow"
@@ -624,16 +626,10 @@ def update_draft(
         if not render_code.strip():
             raise TemplateWorkflowError("INVALID_SCHEMA", "render_code is empty")
         code = render_code
-    for i, edit in enumerate(edits or []):
-        old, new = edit.get("old"), edit.get("new")
-        if not isinstance(old, str) or not isinstance(new, str) or not old:
-            raise TemplateWorkflowError("INVALID_SCHEMA", f"edit {i}: needs non-empty 'old' and a 'new' string")
-        hits = code.count(old)
-        if hits != 1:
-            raise TemplateWorkflowError(
-                "INVALID_SCHEMA", f"edit {i}: 'old' must match exactly once in the draft, matched {hits} times"
-            )
-        code = code.replace(old, new)
+    try:
+        code = apply_edits(code, edits or [])
+    except ValueError as exc:
+        raise TemplateWorkflowError("INVALID_SCHEMA", str(exc)) from None
     if len(code.encode()) > 512 * 1024:
         raise TemplateWorkflowError("INVALID_SCHEMA", "render code over 512 KB")
     d["render_code"] = code

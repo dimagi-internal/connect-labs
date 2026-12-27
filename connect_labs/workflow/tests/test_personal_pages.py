@@ -289,6 +289,44 @@ def test_the_mcp_tools_make_share_and_read_a_page(owner, monkeypatch):
     assert pp.find("amina", "demo") is None
 
 
+def test_a_page_is_changed_by_find_and_replace_edits(owner, monkeypatch):
+    """A small change sends only its edits: applied in order, each to exactly one place, or nothing is saved."""
+    import connect_labs.mcp.tools.personal_pages as tools
+    from connect_labs.mcp.tool_registry import MCPToolError
+
+    monkeypatch.setattr(tools, "_token", lambda user: None)
+    code = "function WorkflowUI() { return <div><b>Save it</b><i>a</i><i>b</i></div>; }"
+    tools.personal_page_create(owner, slug="demo", name="Demo", render_code=code, people=["bilal"])
+
+    def saved():
+        return tools.personal_page_get(owner, slug="demo")["render_code"]
+
+    tools.personal_page_update(
+        owner, slug="demo", edits=[{"old": "Save it", "new": "Save"}, {"old": "<b>Save</b>", "new": "<b>Go</b>"}]
+    )
+    assert saved() == code.replace("Save it", "Go")
+    before = saved()
+    history = tools.personal_page_history(owner, slug="demo")
+    assert history["current_version"] == 2
+
+    for bad, said in (
+        ({"edits": [{"old": "Go", "new": "Stop"}, {"old": "<i>", "new": "<u>"}]}, "matched 2 times"),
+        ({"edits": [{"old": "not there", "new": "x"}]}, "matched 0 times"),
+        ({"edits": [{"old": "", "new": "x"}]}, "non-empty 'old'"),
+        ({"edits": []}, "at least one"),
+        ({"edits": [{"old": "Go", "new": "Stop"}], "render_code": code}, "not both"),
+        ({"edits": [{"old": "Go", "new": "Stop"}], "expected_version": 1}, "version"),
+    ):
+        with pytest.raises(MCPToolError) as refused:
+            tools.personal_page_update(owner, slug="demo", **bad)
+        assert refused.value.code == "INVALID_SCHEMA" and said in str(refused.value), bad
+    with pytest.raises(MCPToolError) as refused:
+        tools.personal_page_update(_user("bilal"), slug="demo", owner="amina", edits=[{"old": "Go", "new": "No"}])
+    assert refused.value.code == "PERMISSION_DENIED"
+    assert saved() == before
+    assert tools.personal_page_history(owner, slug="demo")["current_version"] == 2
+
+
 # -- render code versions (workflow/render_code_versions.py) ------------------------------------------
 
 

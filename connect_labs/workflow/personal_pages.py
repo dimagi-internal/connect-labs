@@ -389,16 +389,22 @@ def update(
     description=None,
     slug=None,
     render_code=None,
+    edits=None,
     note="",
     expected_version=None,
     request=None,
     access_token=None,
 ):
     """Change a page's title, description, address or render code. ``None`` leaves a field alone.
+    ``edits`` changes the code by find and replace instead of sending all of it (workflow/render_code_edits.py).
 
     A render code change is a new version (workflow/render_code_versions.py); ``expected_version``,
     when given, refuses it if the page's code has moved on since it was read."""
     _require_edit(user, page)
+    if edits is not None and render_code is not None:
+        raise PageProblem("pass render_code or edits, not both")
+    if edits is not None and not edits:
+        raise PageProblem("edits needs at least one {old, new}")
     name = _clean_name(name) if name is not None else None
     slug = _clean_slug(page.owner, slug, page=page) if slug is not None else None
     code = _check_render_code(render_code) if render_code is not None else None
@@ -410,6 +416,22 @@ def update(
             definition = dao.get_definition(page.definition_id)
             if definition is None:
                 raise PageNotFound("This page has no definition.")
+            if edits is not None:
+                from connect_labs.workflow.render_code_edits import apply_edits
+                from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
+
+                head = dao.get_render_code(definition.id)
+                if head is None:
+                    raise PageNotFound("This page has no render code.")
+                current = head.version or 0
+                if expected_version is not None and int(expected_version) != current:
+                    raise PageProblem(str(RenderCodeVersionConflict(current, int(expected_version))))
+                expected_version = current  # the save is refused if the code moves on meanwhile
+                try:
+                    edited = apply_edits(head.component_code or "", edits)
+                except ValueError as exc:
+                    raise PageProblem(str(exc)) from None
+                code = _check_render_code(edited)
             data = dict(definition.data or {})
             if name is not None:
                 data["name"] = name
