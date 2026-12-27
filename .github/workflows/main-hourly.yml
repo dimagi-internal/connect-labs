@@ -1,0 +1,37 @@
+name: Test main hourly
+
+# Starts CI on main once an hour, when main has a commit CI has not tested. The rule and the
+# reasons are in ci.yml, above its `push` trigger. By hand: run ci.yml on main.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # start ci.yml
+
+concurrency:
+  group: main-hourly
+  cancel-in-progress: false
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start CI on main unless this commit was tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          # A cancelled run tested nothing. A failed one did: the same code would fail again.
+          tested=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&head_sha=$sha&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")] | length')
+          if [ "$tested" -gt 0 ]; then
+            echo "main is at $sha, which CI has already run on."
+          else
+            echo "main is at $sha, not tested yet: starting CI."
+            gh workflow run ci.yml --repo "$REPO" --ref main
+          fi

@@ -5,7 +5,7 @@ Every `pytest (K/N)` slice in ci.yml uploads `shard-durations-K`: each test
 file it ran and that file's total test time. This merges one run's slices into
 the table `--shard` balances on, and prints how the next run would split.
 
-    python3 tools/refresh_shard_durations.py            # latest green push run on main
+    python3 tools/refresh_shard_durations.py            # latest green run on main
     python3 tools/refresh_shard_durations.py --run 4212...
 
 Refresh when the slices' `passed ... in Ns` lines drift apart by more than a
@@ -39,8 +39,6 @@ def latest_run() -> str:
             "ci.yml",
             "--branch",
             "main",
-            "--event",
-            "push",
             "--status",
             "success",
             "--limit",
@@ -53,13 +51,13 @@ def latest_run() -> str:
         text=True,
     ).strip()
     if not out:
-        sys.exit("no green push run of ci.yml on main to read timings from")
+        sys.exit("no green run of ci.yml on main to read timings from")
     return out
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--run", help="ci.yml run id (default: the latest green push run on main)")
+    parser.add_argument("--run", help="ci.yml run id (default: the latest green run on main)")
     args = parser.parse_args()
     run = args.run or latest_run()
 

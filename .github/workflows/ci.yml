@@ -20,29 +20,33 @@ on:
   pull_request:
     branches: ['main']
 
-  # THE FULL SUITE RUNS ON EVERY PUSH TO MAIN, AFTER THE FACT. This is the
-  # trade made on 2026-09-10 when the merge queue was switched off: a green PR
-  # merges the moment its own checks pass, against whatever main is by then,
-  # and the commit that actually landed is tested HERE, asynchronously, with
-  # nobody waiting on it. The queue's re-run of the same suite against the
-  # queued merge result was a median 4.3 minutes of every merge's wall-clock
-  # (measured over the 30 merges before the switch), spent almost always
-  # confirming that two independently green PRs were also green together.
-  # When they are not, this run goes red within ~3 minutes of the merge and
-  # the fix is a forward commit -- the accepted cost, in exchange for those
-  # minutes back on every one of the ~100 merges a week.
+  # MAIN IS TESTED ONCE AN HOUR, AFTER THE FACT, IF SOMETHING MERGED. There is no
+  # merge queue (switched off 2026-09-10: it added a median 4.3 minutes to every
+  # merge): a green PR merges against whatever main is by then, and main-hourly.yml
+  # starts this workflow (`workflow_dispatch`) when main has a commit it has not run on.
+  # It used to run on every push. Of 296 such runs in December 2026 seven failed on
+  # their own: two on GitHub's network, five on unreliable tests, none because two
+  # green PRs broke each other. On a busy day that was 50 runs to learn nothing.
+  # The cost: such a break can go unnoticed for up to an hour. The fix is a forward commit.
   #
-  # Two things this run also does that nothing else would:
-  # - It is the only run that writes this workflow's caches under `main`, the
-  #   one scope every PR run can restore from. A PR run's caches live on
-  #   `refs/pull/N/merge` and are invisible to the next PR. Measured 2026-09-10
-  #   after a spell with no push run: zero venv / geo-deb / JSX caches on main
-  #   and every pytest job paying the full 60-70s install the caches exist to
-  #   skip.
-  # - It catches main going red from something outside the repo (a moved
-  #   dependency, an expired fixture), which a PR run would attribute to the PR.
+  # Two kinds of merge are still tested at once:
+  # - A migration. Two PRs that each add `00NN_*` are green alone and red together.
+  # - A dependency change. The runs on main are the only ones that write this workflow's
+  #   caches where every PR can restore them (a PR's own caches are invisible to the
+  #   next PR), and without them each pytest job pays a 60-70s install.
+  #
+  # A red run on main opens the issue "CI is failing on main" (`report-main`, below).
   push:
     branches: ['main']
+    paths:
+      - '**/migrations/**'
+      - 'requirements/**'
+      - 'package-lock.json'
+      - '.pre-commit-config.yaml'
+      - '.github/workflows/ci.yml'
+      - '.github/actions/setup-pytest/**'
+
+  workflow_dispatch:
 
   schedule:
     - cron: '0 7 * * *' # 07:00 UTC daily, against whatever main is by then
@@ -58,7 +62,7 @@ on:
   merge_group:
 
 concurrency:
-  # `head_ref` is empty for `merge_group` (and for `schedule` and `push`), so the group
+  # `head_ref` is empty for every event but `pull_request`, so the group
   # falls back to the unique `run_id` and a queued build is never cancelled by a
   # sibling. That is the behaviour the queue needs — a cancelled required check
   # is a check that never reports — and it is why this expression is left alone
@@ -101,16 +105,16 @@ jobs:
           key: pre-commit-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # Only the files this change touches: black over the whole tree was about half of
       # this job, and it could turn a pull request red for a file nobody on it had edited.
-      # HEAD^1 is main for a pull request (HEAD is GitHub's merge of the two) and the
-      # previous main for a push. Every file is still checked nightly, and whenever the
-      # hooks or their settings change, which can newly fail a file nobody touched.
+      # HEAD^1 is main for a pull request (HEAD is GitHub's merge of the two). Every run
+      # on main checks every file, and so does a change to the hooks or their settings,
+      # which can newly fail a file nobody touched.
       - name: Run pre-commit
         env:
           EVENT: ${{ github.event_name }}
         run: |
           python -m pip install pre-commit
           scope=(--from-ref HEAD^1 --to-ref HEAD)
-          if [ "$EVENT" = schedule ] || [ "$EVENT" = merge_group ] ||
+          if [ "$EVENT" != pull_request ] ||
             ! git diff --quiet HEAD^1 HEAD -- .pre-commit-config.yaml pyproject.toml setup.cfg .prettierrc .prettierignore; then
             scope=(--all-files)
           fi
@@ -585,3 +589,39 @@ jobs:
         run: |
           .venv/bin/pytest connect_labs/ -n logical --clock-shift=+${{ steps.shift.outputs.days }}d --advisory-warn \
             -o faulthandler_timeout=300
+
+  # Nobody is waiting on a run on main, so a red one has to say so: one open issue, a comment
+  # for each further red run, closed by the next green one.
+  report-main:
+    needs: [linter, render-tests, pytest, pytest-shifted-clock]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # The nightly checks more (random order, another day), so only it can say its failure is fixed.
+          TITLE: ${{ github.event_name == 'schedule' && 'The nightly CI run is failing on main' || 'CI is failing on main' }}
+          RESULTS: ${{ toJSON(needs) }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failed=$(jq -r 'to_entries | map(select(.value.result == "failure") | .key) | join(", ")' <<<"$RESULTS")
+          # Listed, never searched: the search index lags an issue just opened.
+          open=$(gh issue list --state open --limit 1000 --json number,title |
+            jq -r --arg t "$TITLE" '[.[] | select(.title == $t) | .number] | min // empty')
+          if [ -z "$failed" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Green at ${GITHUB_SHA:0:9}: $RUN"; fi
+            exit 0
+          fi
+          said="Failed at ${GITHUB_SHA:0:9}: $failed. $RUN"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$said"
+          else
+            gh issue create --title "$TITLE" --body "$said
+
+          The cause is any commit since the last green run. Fix forward: a PR, not a revert. The next green run of the same kind closes this issue."
+          fi
