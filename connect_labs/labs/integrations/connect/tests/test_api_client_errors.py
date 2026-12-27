@@ -153,3 +153,19 @@ class TestAReadConnectFailsBriefly:
             with pytest.raises(LabsAPIError):
                 client.create_record(experiment="22", type="t", data={"k": "v"})
         assert post.call_count == 1
+
+
+@pytest.mark.parametrize("scope", [{"opportunity_id": 10034}, {"program_id": 10034}])
+def test_a_labs_only_organisation_beside_another_scope_is_left_out(scope):
+    """Its id is its slug, which Connect does not know: the opportunity or programme finds the records."""
+    client = LabsRecordAPIClient(access_token="t", organization_id="labs-synthetic", **scope)
+    assert client.organization_id is None
+
+
+def test_a_labs_only_organisation_alone_says_what_to_pick():
+    with pytest.raises(LabsAPIError, match="exists only in Labs. Pick one of its programs"):
+        LabsRecordAPIClient(access_token="t", organization_id="labs-synthetic")
+
+
+def test_an_organisation_number_sent_as_text_is_a_number():
+    assert LabsRecordAPIClient(access_token="t", organization_id="42").organization_id == 42

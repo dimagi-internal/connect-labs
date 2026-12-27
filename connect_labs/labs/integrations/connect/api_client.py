@@ -186,6 +186,26 @@ def _wrap_http_error(message: str, exc: httpx.HTTPError) -> LabsAPIError:
     )
 
 
+def _connect_organization_id(organization_id, *, other_scope: bool) -> int | None:
+    """The organisation's number on Connect, or None for one Connect does not have.
+
+    A labs-only organisation's id is its slug (``labs.context._merge_labs_only_opps``), so picking one puts text
+    here. Its records are found by opportunity or programme; with neither, a request without the organisation
+    would ask Connect for something else, so it is refused.
+    """
+    if organization_id is None:
+        return None
+    try:
+        return int(organization_id)
+    except ValueError:
+        if other_scope:
+            return None
+        raise LabsAPIError(
+            f"The organisation '{organization_id}' exists only in Labs. Pick one of its programs or opportunities.",
+            status_code=400,
+        ) from None
+
+
 class LabsRecordAPIClient:
     """API client for production LabsRecord endpoints.
 
@@ -215,7 +235,9 @@ class LabsRecordAPIClient:
         # strings, and downstream int comparisons (e.g. is_labs_only_program_id's
         # `program_id < LABS_ONLY_OPP_ID_FLOOR`) raise TypeError on a str.
         self.opportunity_id = int(opportunity_id) if opportunity_id is not None else None
-        self.organization_id = int(organization_id) if organization_id is not None else None
+        self.organization_id = _connect_organization_id(
+            organization_id, other_scope=opportunity_id is not None or program_id is not None
+        )
         self.program_id = int(program_id) if program_id is not None else None
         self.base_url = settings.CONNECT_PRODUCTION_URL.rstrip("/")
         self.http_client = httpx.Client(
