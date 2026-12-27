@@ -1,4 +1,8 @@
-"""A short form of a large tool answer: what is there and how big, for a caller that then asks for one part."""
+"""A short form of a large tool answer: what is there and how big, for a caller that then asks for one part.
+
+A tool may offer it itself (``summary`` on map_view_get and labs_config_get). For every tool that only reads, the
+server does it when the answer is longer than the agent that asked can receive (``cut``), and the tool's
+``answer_path`` argument (``tool_registry.ANSWER_PATH_PARAM``) reads one part (``part_at``)."""
 
 from __future__ import annotations
 
@@ -9,16 +13,123 @@ from typing import Any
 KEEP_CHARS = 1_000
 #: An object with more keys than this is counted, not listed.
 MAX_KEYS = 60
+#: The longest answer sent to Claude Code. It refuses an MCP answer over 25,000 tokens by default (the agent gets
+#: the name of a saved file instead). JSON full of ids and numbers runs at about 2.5 characters a token, and the
+#: text block repeats the answer as JSON inside JSON, whose extra escapes add up to a fifth.
+AGENT_ANSWER_CHARS = 50_000
+#: ``answer_path`` for the whole answer however long it is.
+WHOLE = "*"
 
 
-def outline(value: Any) -> Any:
+def _chars(value: Any) -> int:
+    return len(json.dumps(value, default=str))
+
+
+def outline(value: Any, keep: int = KEEP_CHARS) -> Any:
     """``value`` with each large list, text or many-keyed object replaced by ``{omitted, items, chars}``.
 
     An object keeps its keys, so the caller can see what to ask for."""
-    chars = len(json.dumps(value, default=str))
-    if chars <= KEEP_CHARS:
+    chars = _chars(value)
+    if chars <= keep:
         return value
     if isinstance(value, dict) and len(value) <= MAX_KEYS:
-        return {k: outline(v) for k, v in value.items()}
-    kind = {dict: "object", list: "list", str: "text"}.get(type(value), type(value).__name__)
-    return {"omitted": kind, "items": len(value), "chars": chars}
+        return {k: outline(v, keep) for k, v in value.items()}
+    return _omitted(value, chars)
+
+
+def _omitted(value: Any, chars: int) -> Any:
+    kind = {dict: "object", list: "list", tuple: "list", str: "text"}.get(type(value))
+    return {"omitted": kind, "items": len(value), "chars": chars} if kind else value
+
+
+def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
+    """``answer`` as it is when it fits ``limit`` characters, else its outline and how to read each part.
+
+    ``within``: the ``answer_path`` this answer is already the part at (its ``value``)."""
+    chars = _chars(answer)
+    if chars <= limit:
+        return answer
+    room = limit - 2_000  # for the note
+    for keep in (KEEP_CHARS, 200, 50):
+        short = {k: outline(v, keep) for k, v in answer.items()}
+        if _chars(short) <= room:
+            break
+    else:
+        short = {k: _omitted(v, _chars(v)) if _chars(v) > 50 else v for k, v in answer.items()}
+        if _chars(short) > room:
+            short = {"answer": _omitted(answer, chars)}
+    example = _first_omitted(short["value"], within) if within and "value" in short else _first_omitted(short)
+    return {
+        "answer_cut": {
+            "chars": chars,
+            "limit": limit,
+            "how": (
+                f"This answer is {chars:,} characters, more than you can receive at once, so each large part is "
+                "shown only as {omitted, items, chars}. Do not work from this as if it were the whole answer. "
+                f"To read a part, call {tool} again with the same arguments and `answer_path`: the keys from the "
+                f"top of the whole answer joined by dots, and start:end for some of a list, object or text, e.g. "
+                f"'{example}'. `answer_path: \"{WHOLE}\"` sends it whole (your client then saves it to a file)."
+            ),
+        },
+        **short,
+    }
+
+
+def _first_omitted(short: Any, path: str = "") -> str:
+    """The path of the first part left out of ``short``, with a slice that is likely to fit."""
+    if not isinstance(short, dict):
+        return ""
+    if "omitted" in short and "chars" in short:
+        fits = max(1, short["items"] * 30_000 // short["chars"])
+        some = f"0:{min(short['items'], fits)}"
+        return f"{path}.{some}" if path else some
+    for key, value in short.items():
+        found = _first_omitted(value, f"{path}.{key}" if path else str(key))
+        if found:
+            return found
+    return ""
+
+
+def part_at(value: Any, path: str) -> Any:
+    """The part of ``value`` at dotted ``path``: object keys, list positions, and ``start:end`` for some of a list,
+    an object or a text. Raises ``MCPToolError`` (NOT_FOUND) naming what is there."""
+    from .tool_registry import MCPToolError
+
+    steps = path.split(".")
+    while steps:
+        # A key may hold dots itself: take the shortest run of steps that is a key.
+        run = next((n for n in range(1, len(steps) + 1) if _has(value, ".".join(steps[:n]))), 0)
+        if not run:
+            raise MCPToolError("NOT_FOUND", f"Nothing at {path}: no '{steps[0]}'. There: {_what_is_in(value)}.")
+        value, steps = _take(value, ".".join(steps[:run])), steps[run:]
+    return value
+
+
+def _slice(step: str) -> slice | None:
+    start, colon, end = step.partition(":")
+    if not colon or not all(p == "" or p.isdecimal() for p in (start, end)):
+        return None
+    return slice(int(start) if start else None, int(end) if end else None)
+
+
+def _has(value: Any, step: str) -> bool:
+    if isinstance(value, dict) and step in value:
+        return True
+    if isinstance(value, dict | list | str) and _slice(step) is not None:
+        return True
+    return isinstance(value, list) and step.isdecimal() and int(step) < len(value)
+
+
+def _take(value: Any, step: str) -> Any:
+    if isinstance(value, dict):
+        return value[step] if step in value else dict(list(value.items())[_slice(step)])
+    some = _slice(step)
+    return value[some] if some is not None else value[int(step)]
+
+
+def _what_is_in(value: Any) -> str:
+    if isinstance(value, dict):
+        return ", ".join(sorted(map(str, value))[:MAX_KEYS]) or "no keys"
+    if isinstance(value, list | str):
+        return f"a {'list' if isinstance(value, list) else 'text'} of {len(value)}"
+    return "no keys"

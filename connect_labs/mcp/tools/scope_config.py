@@ -12,7 +12,7 @@ from connect_labs.scope_config.namespaces import all_namespaces
 from connect_labs.scope_config.scopes import TYPES, Scope
 
 from ..connect_token import require_connect_token
-from ..outline import outline
+from ..outline import outline, part_at
 from ..tool_registry import MCPToolError, register
 
 _SCOPE_PROPS = {
@@ -109,20 +109,10 @@ def labs_config_get(user, namespace, scope_type, scope_key, summary=False, path=
     out = {k: v for k, v in full.items() if k != "data"}
     out["layers"] = [{k: v for k, v in layer.items() if k != "data"} for layer in full["layers"]]
     if path:
-        out["path"], out["value"] = path, _at(full["value"], path)
+        out["path"], out["value"] = path, part_at(full["value"], path)
     if summary:
         out["value"] = outline(out["value"])
     return out
-
-
-def _at(value, path: str):
-    """The part of ``value`` at dotted ``path``; a miss names the keys that are there."""
-    for key in path.split("."):
-        if not isinstance(value, dict) or key not in value:
-            there = ", ".join(sorted(map(str, value))) if isinstance(value, dict) else "no keys"
-            raise MCPToolError("NOT_FOUND", f"Nothing at {path}: no '{key}'. There: {there or 'no keys'}.")
-        value = value[key]
-    return value
 
 
 @register(

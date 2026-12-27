@@ -73,6 +73,7 @@ def test_mcp_schemas_add_only_the_two_scope_properties():
     tool schema is the operation schema PLUS exactly those two properties,
     unchanged otherwise -- which still catches the injection mangling a
     property, dropping a required field, or adding a third undeclared key.
+    `register` itself gives every tool that only reads `answer_path`.
     """
     import connect_labs.supply_chain.mcp_tools  # noqa: F401
 
@@ -85,9 +86,9 @@ def test_mcp_schemas_add_only_the_two_scope_properties():
         for prop_name, prop_schema in op_schema["properties"].items():
             assert tool_schema["properties"].get(prop_name) == prop_schema, (name, prop_name)
 
-        # The only properties added are the two scope fields -- nothing else leaked in.
+        # The only properties added are the two scope fields and the registry's own -- nothing else leaked in.
         added = set(tool_schema["properties"]) - set(op_schema["properties"])
-        assert added == {"organization_id", "program_id"}, name
+        assert added == {"organization_id", "program_id"} | (set() if tool.is_write else {"answer_path"}), name
 
         # Scope is never required -- required carries through unchanged.
         assert tool_schema["required"] == op_schema["required"], name

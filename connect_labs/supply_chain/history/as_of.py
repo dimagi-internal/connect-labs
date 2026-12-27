@@ -54,6 +54,12 @@ STATEMENT_TIMEOUT = "15s"
 # Without it one past view of a large program held them for over nine minutes
 # (2026-12-22) and every other past view of it answered "busy" meanwhile.
 TOTAL_SECONDS = 30
+# Two past views of one program undo the same rows, so the second used to give
+# up after LOCK_TIMEOUT and answer "busy" whenever pages were opened together.
+# They take turns instead: one waits up to this long for the others, holding
+# nothing a live write needs, before its own rewind (and its clock) starts.
+TURN_TIMEOUT = "20s"
+_TURN_LOCK = 74_301  # first key of the advisory lock; the program id is the second
 
 
 class PastViewLocked(Exception):
@@ -126,7 +132,8 @@ def as_of_view(view_func, *, rewind=True):
       atomic block that is always rolled back, including when the view raises.
       With ATOMIC_REQUESTS on, that block is a savepoint inside the request's
       transaction, and rolling it back undoes exactly the rewind. On Postgres
-      the block sets a lock and a statement timeout (rolled back with it); a
+      past views of one program take turns (TURN_TIMEOUT), and the block sets
+      a lock and a statement timeout (rolled back with it); a
       rewind or render that hits either is answered 503 "busy", and one that
       runs past TOTAL_SECONDS in all is stopped and answered 503 "too long".
       Each 503 is logged and counted with its reason (`_unavailable`); "busy" on
@@ -248,6 +255,9 @@ def _rewound(request, view_func, program_id, as_of, args, kwargs):
         try:
             if connection.vendor == "postgresql":
                 with connection.cursor() as cursor:
+                    cursor.execute(f"SET LOCAL lock_timeout = '{TURN_TIMEOUT}'")
+                    # Released with the rollback below.
+                    cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [_TURN_LOCK, program_id])
                     cursor.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
                     cursor.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
             with connection.execute_wrapper(_stop_after(TOTAL_SECONDS)):

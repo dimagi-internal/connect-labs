@@ -23,7 +23,12 @@ from connect_labs.labs.analysis.backends.sql.models import (
     ComputedVisitCache,
     RawVisitCache,
 )
-from connect_labs.labs.analysis.config import USER_VISITS_SOURCE, AnalysisPipelineConfig, raw_cache_slot
+from connect_labs.labs.analysis.config import (
+    USER_VISITS_RAW_SLOT,
+    USER_VISITS_SOURCE,
+    AnalysisPipelineConfig,
+    raw_cache_slot,
+)
 from connect_labs.labs.analysis.utils import get_config_hash
 
 logger = logging.getLogger(__name__)
@@ -274,11 +279,33 @@ def note_replaced(opportunity_id: int, slot_id: int | None) -> None:
 
     from connect_labs.labs.analysis.backends.sql.models import RawSlotState
 
+    note_visits_read(opportunity_id, slot_id)
     if slot_id is None:
         return
     RawSlotState.objects.filter(opportunity_id=opportunity_id, slot_id=slot_id).update(
         changed_through=timezone.now(), source_cursor={}, generation=F("generation") + 1
     )
+
+
+#: How long the time of an opportunity's last visit load is remembered. The rows live an hour; this outlives them.
+_LAST_READ_SECONDS = 30 * 24 * 60 * 60
+
+
+def _last_read_key(opportunity_id: int) -> str:
+    return f"raw_visits_last_read:{opportunity_id}"
+
+
+def note_visits_read(opportunity_id: int, slot_id: int | None) -> None:
+    """The opportunity's visits were just stored: remember when, past the rows' own deletion."""
+    if slot_id == USER_VISITS_RAW_SLOT:
+        key, now = _last_read_key(opportunity_id), timezone.now().isoformat()
+        transaction.on_commit(lambda: cache.set(key, now, timeout=_LAST_READ_SECONDS), robust=True)
+
+
+def visits_last_read(opportunity_ids) -> dict[int, str]:
+    """When each opportunity's visits were last stored (ISO), though the rows may since be gone. Those known only."""
+    found = cache.get_many([_last_read_key(o) for o in opportunity_ids])
+    return {o: found[_last_read_key(o)] for o in opportunity_ids if _last_read_key(o) in found}
 
 
 def forget_progress(opportunity_id: int, *, config_hash: str | None = None) -> None:
@@ -768,6 +795,7 @@ class SQLCacheManager:
             )
             return 0
 
+        note_visits_read(self.opportunity_id, self.raw_slot_id)
         logger.info(
             "[SQLCache] appended %s visits to opp %s pipeline %s (%s -> %s)",
             promoted_new,

@@ -287,3 +287,75 @@ class TestTheHeaderOnTheDataPage:
             page = client.get(f"/labs/data/?opps={OPP.id}")
         assert page.status_code == 200
         assert b'data-testid="context-not-used"' in page.content
+
+
+def _count(*opps):
+    space = spaces.generate(_caller(), [o.id for o in opps])
+    return service.query(_caller(), space, "SELECT COUNT(*) FROM visits")
+
+
+@pytest.fixture
+def two_held():
+    other = Opportunity(id=912, name="Opp G", llo="LLO G")
+    names = {o.id: o for o in (OPP, other)}
+    with (
+        mock.patch.object(scopes, "opportunity_ids", return_value=set(names)),
+        mock.patch.object(scope, "directory", return_value=names),
+    ):
+        yield OPP, other
+
+
+def _store(opp, n, django_capture_on_commit_callbacks):
+    """Store ``n`` visits as a load from Connect does."""
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+    from connect_labs.labs.analysis.config import AnalysisPipelineConfig
+
+    manager = SQLCacheManager(opp.id, AnalysisPipelineConfig(grouping_key="username", fields=[]))
+    with django_capture_on_commit_callbacks(execute=True):
+        manager.store_raw_visits([{"id": i, "username": "flw"} for i in range(n)], n)
+
+
+def test_a_query_says_when_the_visits_it_read_are_not_there(two_held, django_capture_on_commit_callbacks):
+    """Editing generated visits clears the stored copy: the 0 that follows is not a count."""
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+
+    for opp in two_held:
+        _store(opp, 3, django_capture_on_commit_callbacks)
+    whole = _count(*two_held)
+    assert whole["rows"] == [[6]] and [r["state"] for r in whole["reads"]] == ["loaded", "loaded"]
+    assert not any("INCOMPLETE" in n for n in whole.get("notes", []))
+    loaded_at = whole["reads"][0]["read_at"]
+
+    SQLCacheManager.delete_all_cache(OPP.id)
+    part = _count(*two_held)
+    assert part["rows"] == [[3]]
+    gone, held = part["reads"]
+    assert gone["opportunity_id"] == OPP.id and gone["state"] == "not_loaded" and gone["read_at"] is None
+    assert gone["last_read_at"][:16] == loaded_at[:16]
+    assert held["state"] == "loaded"
+    note = part["notes"][0]
+    assert note.startswith("INCOMPLETE") and "1 of 2" in note and str(OPP.id) in note and gone["last_read_at"] in note
+    assert "load_missing" in note
+
+
+def test_a_query_that_reads_no_visits_is_not_called_incomplete(two_held):
+    out = service.query(_caller(), spaces.generate(_caller(), [OPP.id]), "SELECT 1")
+    assert out["reads"][0]["state"] == "not_loaded" and out["reads"][0]["last_read_at"] is None
+    assert not any("INCOMPLETE" in n for n in out.get("notes", []))
+
+
+def test_a_copy_that_lost_rows_is_partial(forms, two_held):
+    out = _count(OPP)
+    assert out["reads"][0]["state"] == "partial" and "stored only in part" in out["notes"][0]
+
+
+def test_a_copy_being_read_now_is_reloading(two_held):
+    from django.db import connection
+
+    from connect_labs.labs.analysis.backends.sql.single_flight import raw_rebuild_lock_key
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [raw_rebuild_lock_key(OPP.id, USER_VISITS_RAW_SLOT)])
+    out = _count(*two_held)
+    assert [r["state"] for r in out["reads"]] == ["reloading", "not_loaded"]
+    assert "being reloaded now" in out["notes"][0]

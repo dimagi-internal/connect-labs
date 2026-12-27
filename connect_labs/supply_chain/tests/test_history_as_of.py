@@ -532,6 +532,53 @@ class TestTheRewindIsBounded:
                 client_in_program.get(url, {"as_of": BETWEEN_T0_T1})
 
 
+@pytest.mark.django_db(transaction=True)
+def test_past_views_of_one_program_opened_together_all_answer(world, django_user_model, monkeypatch):
+    """The second undoes the same rows as the first: it waits its turn, longer than it would wait for a live write."""
+    import threading
+
+    from django.db import connection
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from connect_labs.supply_chain.history import as_of
+
+    monkeypatch.setattr(as_of, "authorise", lambda request: None)
+    monkeypatch.setattr(as_of, "LOCK_TIMEOUT", "200ms")
+    monkeypatch.setattr("connect_labs.supply_chain.navigation._pinned", lambda request: [])
+    user = django_user_model.objects.create_user(username="together", password="x")
+    rewound = threading.Event()
+
+    @as_of.as_of_view
+    def view(request):
+        reference = Contract.objects.get(pk=world["order"]["id"]).reference
+        if not rewound.is_set():  # the first one: still rendering when the second arrives
+            rewound.set()
+            time.sleep(1)
+        return HttpResponse(reference)
+
+    def ask(answers):
+        request = RequestFactory().get("/supply/", {"as_of": BETWEEN_T0_T1})
+        request.labs_context, request.user = {"program_id": PROGRAM}, user
+        response = view(request)
+        answers.append((response.status_code, response.content.decode()))
+
+    def first():
+        try:
+            ask(answers)
+        finally:
+            connection.close()
+
+    answers = []
+    thread = threading.Thread(target=first)
+    thread.start()
+    assert rewound.wait(10)
+    ask(answers)
+    thread.join(10)
+    assert answers == [(200, "PO-OLD")] * 2
+    assert Contract.objects.get(pk=world["order"]["id"]).reference == "PO-NEW"
+
+
 def _strip_tokens(html):
     """CSRF tokens are masked afresh on every response; nothing else may differ."""
     html = re.sub(r'name="csrfmiddlewaretoken" value="[^"]*"', "", html)

@@ -61,6 +61,11 @@ WAIT_PARAM = {
     ),
 }
 
+#: The argument every tool that only reads takes, added to its schema by ``register`` and handled by the server
+#: (``server._answer``): one part of an answer too long to receive whole. See ``outline.cut``.
+ANSWER_PATH = "answer_path"
+ANSWER_PATH_PARAM = {"type": "string", "description": "Only this part of a long answer, e.g. 'rows.0:50'."}
+
 
 _REGISTRY: dict[str, Tool] = {}
 
@@ -119,6 +124,12 @@ def register(
         schema = input_schema
         if long_running:
             schema = {**input_schema, "properties": {**input_schema.get("properties", {}), "wait": WAIT_PARAM}}
+        elif not is_write:
+            # Not a write or a job: asking again for a part of its answer would do the work twice.
+            schema = {
+                **input_schema,
+                "properties": {**input_schema.get("properties", {}), ANSWER_PATH: ANSWER_PATH_PARAM},
+            }
         _REGISTRY[name] = Tool(
             name=name,
             description=description,
