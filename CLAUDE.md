@@ -248,7 +248,7 @@ The `## Product Description` section drives automated documentation updates and 
 `main` is protected by a repo ruleset: no direct pushes, no deletion, no non-fast-forward, `linter` + `pytest` required on the PR, **squash merges only** (the repository allows no other method). There is **no merge queue**: it re-ran the whole suite against the queued merge result and cost a median 4.3 minutes per merge, nearly always to confirm that two independently green PRs were also green together. Jonathan took that trade for iteration speed. Consequences:
 
 - `gh pr merge <N> --squash` (or with no flag — squash is the only allowed method) **lands the commit immediately** once the PR's own checks are green. The branch does not have to be up to date with `main`.
-- **`main` is tested after the fact.** CI runs the full suite on every push to `main`. If a merge that was green on its PR goes red on `main` (a semantic conflict with something that merged in between), that push run is the signal, within ~3 minutes. **Fix forward**: a follow-up PR, not a revert-and-wait.
+- **`main` is tested after the fact, once an hour, if something merged** (`main-hourly.yml` starts `ci.yml`). A merge that touches a migration or a dependency is tested at once. A red run opens the issue "CI is failing on main", and the next green one closes it. **Fix forward**: a follow-up PR, not a revert-and-wait. To test `main` now: `gh workflow run ci.yml --ref main`.
 - **Migration numbers race.** Two branches cut from the same `main` both add `00NN_*`; each is green alone and `main` goes red with conflicting leaf migrations once both land. Right before opening a migration PR, check `git fetch origin main && git ls-tree --name-only origin/main <app>/migrations/` and renumber if your number is taken.
 - **If the required checks never appear, the branch is conflicting.** GitHub does not run `pull_request` workflows on an unmergeable branch, so a PR in conflict with `main` shows no `linter`/`pytest` at all and `gh pr merge` refuses in a way that reads like a permissions problem. Check `gh pr view <N> --json mergeable` first (`CONFLICTING`) and rebase, rather than re-pushing or recreating the PR.
 - Confirm a merge actually landed before deploying: `git fetch origin main && git log origin/main --oneline -5`. "Deploy only from `main`" (above) depends on this.
@@ -317,7 +317,7 @@ More ways a red check is not what it looks like:
   tooling's own tests (`tools/tests`, `automation/tests`, `tools/data_chat_eval/tests`,
   `tools/walkthrough/tests`); a test directory anywhere else never runs in CI until
   `ci.yml` names it (#1391, #1431).
-- **The linter checks the files a PR changes**, and every file nightly or when the
+- **The linter checks the files a PR changes**, and every file on `main` or when the
   hook settings change. So a file on `main` can fail a hook for a while and turn red
   on the next PR that touches it.
 - **`pytest-shifted-clock`** (nightly, or a PR labelled
