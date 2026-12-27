@@ -9,9 +9,9 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from connect_labs.mcp import server
-from connect_labs.mcp.outline import AGENT_ANSWER_CHARS, cut
+from connect_labs.mcp.outline import AGENT_ANSWER_CHARS, cut, part_at
 from connect_labs.mcp.testing import call_tool, mint_token
-from connect_labs.mcp.tool_registry import _REGISTRY, get_tool, register
+from connect_labs.mcp.tool_registry import _REGISTRY, MCPToolError, get_tool, register
 from connect_labs.users.models import User
 
 LONG = "test_long_answer"
@@ -90,6 +90,38 @@ def test_an_answer_that_fits_and_a_writes_answer_are_left_alone(monkeypatch):
 def test_whatever_its_shape_the_outline_fits(answer):
     short = cut(answer, "t", AGENT_ANSWER_CHARS)
     assert len(json.dumps(short)) <= AGENT_ANSWER_CHARS and "answer_cut" in short
+
+
+def _offered(short):
+    return short["answer_cut"]["how"].split("e.g. '")[1].split("'")[0]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {f"k{i}": "x" * 900 for i in range(5_000)},  # its keys are counted, under a name that is not in the answer
+        {"last": {"omitted": "custom", "chars": 1, "report": "x" * 60_000}},  # stored data that looks like a marker
+    ],
+)
+def test_the_path_offered_is_in_the_answer(answer):
+    assert part_at(answer, _offered(cut(answer, "t", AGENT_ANSWER_CHARS)))
+
+
+@pytest.mark.django_db
+def test_what_an_answer_says_about_itself_is_never_cut(monkeypatch):
+    notes = ["INCOMPLETE: do not compute from it. " + "y" * 1_200, "z" * 5_000]
+    for shape in ({"rows": [[1] * 9] * 9_000}, {f"k{i}": "x" * 900 for i in range(5_000)}):
+        monkeypatch.setattr(get_tool(LONG), "handler", lambda user, shape=shape: {**shape, "notes": notes})
+        short = _ask(monkeypatch)
+        assert "answer_cut" in short and short["notes"][0] == notes[0]
+        assert len(json.dumps(short)) <= AGENT_ANSWER_CHARS
+        assert _ask(monkeypatch, answer_path=_offered(short))["notes"][0] == notes[0]
+
+
+def test_a_path_with_dotted_keys_and_one_too_long():
+    assert part_at({"a": {"x": 1}, "a.b": {"c": 2}}, "a.b.c") == 2
+    with pytest.raises(MCPToolError, match="over 1000 characters"):
+        part_at({"a": 1}, "x." * 40_000)
 
 
 @pytest.mark.django_db

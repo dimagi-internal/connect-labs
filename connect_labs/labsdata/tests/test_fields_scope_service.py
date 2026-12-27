@@ -349,6 +349,53 @@ def test_a_copy_that_lost_rows_is_partial(forms, two_held):
     assert out["reads"][0]["state"] == "partial" and "stored only in part" in out["notes"][0]
 
 
+def test_an_opportunity_loaded_with_no_visits_is_whole_until_that_is_cleared(
+    two_held, django_capture_on_commit_callbacks
+):
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+
+    _store(OPP, 0, django_capture_on_commit_callbacks)
+    out = _count(OPP)
+    assert out["rows"] == [[0]] and out["reads"][0]["state"] == "loaded" and out["reads"][0]["read_at"]
+    assert not any("INCOMPLETE" in n for n in out.get("notes", []))
+    SQLCacheManager.delete_all_cache(OPP.id)
+    assert _count(OPP)["reads"][0]["state"] == "not_loaded"
+
+
+@pytest.mark.parametrize("reloaded, state", [(False, "not_loaded"), (True, "reloading")])
+def test_a_copy_cleared_while_the_query_runs_is_not_called_loaded(
+    two_held, django_capture_on_commit_callbacks, reloaded, state
+):
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+
+    _store(OPP, 3, django_capture_on_commit_callbacks)
+    run = service.engine.run_query
+
+    def cleared_first(*args, **kwargs):
+        SQLCacheManager.delete_all_cache(OPP.id)
+        result = run(*args, **kwargs)
+        if reloaded:
+            _store(OPP, 3, django_capture_on_commit_callbacks)
+        return result
+
+    with mock.patch.object(service.engine, "run_query", cleared_first):
+        out = _count(OPP)
+    assert out["rows"] == [[0]] and out["reads"][0]["state"] == state
+    assert out["notes"][0].startswith("INCOMPLETE")
+
+
+def test_a_cte_named_visits_still_reads_visits(two_held):
+    sql = "WITH visits AS (SELECT * FROM visits WHERE username = 'flw') SELECT COUNT(*) FROM visits"
+    out = service.query(_caller(), spaces.generate(_caller(), [OPP.id]), sql)
+    assert out["notes"][0].startswith("INCOMPLETE")
+
+
+def test_the_missing_note_stays_short_over_many_opportunities():
+    reads = [{"opportunity_id": i, "state": "not_loaded", "last_read_at": None} for i in range(100)]
+    note = service._visits_missing_note(reads, ["visits"])
+    assert "100 of 100" in note and "and 90 more" in note and "load_missing" in note and len(note) < 2_000
+
+
 def test_a_copy_being_read_now_is_reloading(two_held):
     from django.db import connection
 

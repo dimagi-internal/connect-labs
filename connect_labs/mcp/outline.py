@@ -19,6 +19,14 @@ MAX_KEYS = 60
 AGENT_ANSWER_CHARS = 50_000
 #: ``answer_path`` for the whole answer however long it is.
 WHOLE = "*"
+#: The longest ``answer_path`` that is looked up.
+MAX_PATH_CHARS = 1_000
+#: A cut answer keeps this many of its ``notes``, each to this length: they say what the answer cannot be used for.
+KEEP_NOTES, NOTE_CHARS = 5, 2_000
+
+
+class _Omitted(dict):
+    """The ``{omitted, items, chars}`` put in place of a part; its type tells it from stored data with those keys."""
 
 
 def _chars(value: Any) -> int:
@@ -39,7 +47,15 @@ def outline(value: Any, keep: int = KEEP_CHARS) -> Any:
 
 def _omitted(value: Any, chars: int) -> Any:
     kind = {dict: "object", list: "list", tuple: "list", str: "text"}.get(type(value))
-    return {"omitted": kind, "items": len(value), "chars": chars} if kind else value
+    return _Omitted(omitted=kind, items=len(value), chars=chars) if kind else value
+
+
+def notes_of(answer: dict) -> dict:
+    """``{"notes": …}`` with the answer's own notes, shortened to fit beside a cut answer or one part; else ``{}``."""
+    notes = answer.get("notes")
+    if not isinstance(notes, list) or not notes:
+        return {}
+    return {"notes": [str(n)[:NOTE_CHARS] for n in notes[:KEEP_NOTES]]}
 
 
 def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
@@ -49,7 +65,9 @@ def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
     chars = _chars(answer)
     if chars <= limit:
         return answer
-    room = limit - 2_000  # for the note
+    notes = notes_of(answer)
+    room = limit - 2_000 - _chars(notes)  # for what is said beside the outline
+    example = ""
     for keep in (KEEP_CHARS, 200, 50):
         short = {k: outline(v, keep) for k, v in answer.items()}
         if _chars(short) <= room:
@@ -57,8 +75,13 @@ def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
     else:
         short = {k: _omitted(v, _chars(v)) if _chars(v) > 50 else v for k, v in answer.items()}
         if _chars(short) > room:
-            short = {"answer": _omitted(answer, chars)}
-    example = _first_omitted(short["value"], within) if within and "value" in short else _first_omitted(short)
+            whole = _omitted(answer, chars)
+            short = {"answer": whole}
+            example = _first_omitted(whole)  # "answer" is not a key of the answer itself
+    if not example:
+        example = _first_omitted(short["value"], within) if within and "value" in short else _first_omitted(short)
+    if notes:
+        short["notes"] = notes["notes"]
     return {
         "answer_cut": {
             "chars": chars,
@@ -68,7 +91,8 @@ def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
                 "shown only as {omitted, items, chars}. Do not work from this as if it were the whole answer. "
                 f"To read a part, call {tool} again with the same arguments and `answer_path`: the keys from the "
                 f"top of the whole answer joined by dots, and start:end for some of a list, object or text, e.g. "
-                f"'{example}'. `answer_path: \"{WHOLE}\"` sends it whole (your client then saves it to a file)."
+                f"'{example}'. Each call runs the tool again, so give a query an ORDER BY before reading its rows in "
+                f'parts. `answer_path: "{WHOLE}"` sends it whole (your client then saves it to a file).'
             ),
         },
         **short,
@@ -79,7 +103,7 @@ def _first_omitted(short: Any, path: str = "") -> str:
     """The path of the first part left out of ``short``, with a slice that is likely to fit."""
     if not isinstance(short, dict):
         return ""
-    if "omitted" in short and "chars" in short:
+    if isinstance(short, _Omitted):
         fits = max(1, short["items"] * 30_000 // short["chars"])
         some = f"0:{min(short['items'], fits)}"
         return f"{path}.{some}" if path else some
@@ -95,14 +119,26 @@ def part_at(value: Any, path: str) -> Any:
     an object or a text. Raises ``MCPToolError`` (NOT_FOUND) naming what is there."""
     from .tool_registry import MCPToolError
 
-    steps = path.split(".")
-    while steps:
-        # A key may hold dots itself: take the shortest run of steps that is a key.
-        run = next((n for n in range(1, len(steps) + 1) if _has(value, ".".join(steps[:n]))), 0)
-        if not run:
-            raise MCPToolError("NOT_FOUND", f"Nothing at {path}: no '{steps[0]}'. There: {_what_is_in(value)}.")
-        value, steps = _take(value, ".".join(steps[:run])), steps[run:]
-    return value
+    if len(path) > MAX_PATH_CHARS:
+        raise MCPToolError("NOT_FOUND", f"answer_path is over {MAX_PATH_CHARS} characters.")
+    return _at(value, path.split("."), path)
+
+
+def _at(value: Any, steps: list[str], path: str) -> Any:
+    from .tool_registry import MCPToolError
+
+    if not steps:
+        return value
+    missing = None
+    # A key may hold dots itself: try the shortest run of steps that is a key, then longer ones.
+    for n in range(1, len(steps) + 1):
+        step = ".".join(steps[:n])
+        if _has(value, step):
+            try:
+                return _at(_take(value, step), steps[n:], path)
+            except MCPToolError as e:
+                missing = missing or e
+    raise missing or MCPToolError("NOT_FOUND", f"Nothing at {path}: no '{steps[0]}'. There: {_what_is_in(value)}.")
 
 
 def _slice(step: str) -> slice | None:

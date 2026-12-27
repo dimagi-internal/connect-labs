@@ -500,10 +500,18 @@ def _stale_relations_read(sql: str, selection) -> dict | None:
     return {"stale": stale, "note": note}
 
 
+#: The opportunities ``_visits_missing_note`` lists; ``reads`` has them all.
+_MISSING_LISTED = 10
+
+
+def _reads_visits(named) -> bool:
+    return any(n == "visits" or n.startswith("sem_") for n in named)
+
+
 def _visits_missing_note(reads: list[dict], named) -> str | None:
     """What to say when a query reads visits that are not all stored, else None: the SQL ran, so
     without this an opportunity whose copy was cleared reads as one with no visits."""
-    if not any(n == "visits" or n.startswith("sem_") for n in named):
+    if not _reads_visits(named):
         return None
     missing = [r for r in reads if r["state"] != "loaded"]
     if not missing:
@@ -516,8 +524,10 @@ def _visits_missing_note(reads: list[dict], named) -> str | None:
     each = "; ".join(
         f"{r['opportunity_id']} {words[r['state']]} "
         + (f"(last loaded {r['last_read_at']})" if r["last_read_at"] else "(no recent load on record)")
-        for r in missing
+        for r in missing[:_MISSING_LISTED]
     )
+    if len(missing) > _MISSING_LISTED:
+        each += f"; and {len(missing) - _MISSING_LISTED} more (`reads` has each)"
     return (
         f"INCOMPLETE: the visits of {len(missing)} of {len(reads)} opportunities are not all stored in Labs: {each}. "
         "This result leaves them out, so a zero or a missing row is not a finding: do not compute or write anything "
@@ -703,7 +713,8 @@ def query(
         "statement_timeout_ms": space.statement_timeout_ms,
         **_cost_signal(text, selection, kept_tables),
     }
-    # Before the query, so a load that ends while it runs is not reported as read by it.
+    # Before the query and again after it, so neither a load that ends nor a copy cleared while it runs is
+    # reported as read by it.
     reads = fields.reads(opps)
     started = time.monotonic()
     try:
@@ -732,6 +743,8 @@ def query(
             if hints:
                 raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
+    if _reads_visits(meta["relations"]):
+        reads = fields.reads_during(reads, fields.reads(opps))
     meta["elapsed_ms"] = result.elapsed_ms
     for o in opps:
         record(

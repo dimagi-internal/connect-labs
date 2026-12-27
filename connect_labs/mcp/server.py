@@ -600,7 +600,7 @@ def _answer(spec, structured: dict, path: str | None, limit: int | None) -> dict
     if path == outline.WHOLE:
         return structured
     if path:
-        structured = {ANSWER_PATH: path, "value": outline.part_at(structured, path)}
+        structured = {ANSWER_PATH: path, "value": outline.part_at(structured, path), **outline.notes_of(structured)}
     return outline.cut(structured, spec.name, limit, within=path or "") if limit else structured
 
 
