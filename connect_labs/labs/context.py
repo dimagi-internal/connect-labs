@@ -6,6 +6,7 @@ across all labs projects. Context is represented as URL parameters and backed by
 """
 
 import logging
+import re
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from django.core.cache import cache
@@ -699,6 +700,10 @@ CONTEXT_FREE_PREFIXES = ("/labs/sandbox/render/", "/labs/workflow/shared/", "/st
 #: the URL, so the page it lands on can name it. Cleared the moment any context
 #: validates, so it never describes an older failure.
 DENIED_CONTEXT_SESSION_KEY = "labs_denied_context"
+#: The path that link was for: the refusal is said there and nowhere else.
+DENIED_CONTEXT_PATH_SESSION_KEY = "labs_denied_context_path"
+
+_RUN_PAGE = re.compile(r"^/labs/workflow/\d+/run/$")
 
 
 def remember_denied_context(request, context: dict) -> None:
@@ -711,6 +716,7 @@ def remember_denied_context(request, context: dict) -> None:
         return
     try:
         session[DENIED_CONTEXT_SESSION_KEY] = refused
+        session[DENIED_CONTEXT_PATH_SESSION_KEY] = request.path
     except Exception:  # noqa: BLE001 -- a session stand-in that refuses writes
         pass
 
@@ -723,16 +729,20 @@ def forget_denied_context(request) -> None:
     try:
         if DENIED_CONTEXT_SESSION_KEY in session:
             del session[DENIED_CONTEXT_SESSION_KEY]
+        if DENIED_CONTEXT_PATH_SESSION_KEY in session:
+            del session[DENIED_CONTEXT_PATH_SESSION_KEY]
     except Exception:  # noqa: BLE001 -- a session stand-in that refuses writes
         pass
 
 
 def denied_context(request) -> dict:
-    """The context a link asked for and did not get, or ``{}``."""
+    """The context a link to this page asked for and did not get, or ``{}``."""
     session = getattr(request, "session", None)
     if session is None:
         return {}
     try:
+        if session.get(DENIED_CONTEXT_PATH_SESSION_KEY) != request.path:
+            return {}
         return session.get(DENIED_CONTEXT_SESSION_KEY) or {}
     except Exception:  # noqa: BLE001 -- a session stand-in that refuses reads
         return {}
@@ -837,8 +847,10 @@ class LabsContextMiddleware(MiddlewareMixin):
                     if request.session.get(AUTO_SELECTED_KEY) not in (None, url_context):
                         request.session.pop(AUTO_SELECTED_KEY, None)
         else:
-            # No context set - check for auto-selection
-            auto_selected_context = try_auto_select_context(request)
+            # No context set - check for auto-selection. Not for a run link whose own scope was just
+            # refused: the page says so, and another opportunity would replace that with "not found".
+            refused_run_link = bool(_RUN_PAGE.match(request.path) and denied_context(request))
+            auto_selected_context = None if refused_run_link else try_auto_select_context(request)
             if auto_selected_context:
                 # Redirect to add auto-selected context to URL
                 redirect_url = add_context_to_url(request.get_full_path(), auto_selected_context)

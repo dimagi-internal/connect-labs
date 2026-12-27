@@ -26,6 +26,7 @@ class _Request:
             "labs_oauth": {"organization_data": {"programs": list(programs), "opportunities": list(opportunities)}}
         }
         self.user = None
+        self.GET = {}
 
 
 def test_program_the_viewer_cannot_reach_is_named_as_access():

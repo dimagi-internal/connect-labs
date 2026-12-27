@@ -54,6 +54,7 @@ def test_bare_run_url_redirects_to_list_with_highlight(rf):
     assert resp.url == "/labs/workflow/?opportunity_id=10001&highlight=47#workflow-47"
 
 
+@pytest.mark.django_db  # looks the run up in the labs database first
 def test_run_url_with_run_id_is_not_redirected_to_list(rf):
     """A run URL WITH a run_id is unaffected by the deprecation — it falls
     through to the normal render path (super().get), not the list redirect."""

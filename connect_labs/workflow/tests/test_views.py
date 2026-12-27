@@ -1063,6 +1063,7 @@ class TestWorkflowRunOpportunityRecovery:
             MockWDA.return_value.get_definition.return_value = MagicMock(opportunity_id=1251)
             assert view._recover_opportunity_id(3962) == 1251
 
+    @pytest.mark.django_db  # looks the run up in the labs database first
     def test_get_redirects_to_canonical_url_for_malformed_link(self, rf):
         """Whole flow: a malformed link 302s to a clean integer param so the
         middleware re-seeds context on the redirect — and the junk is gone."""
@@ -1080,6 +1081,7 @@ class TestWorkflowRunOpportunityRecovery:
         assert "stacked" not in response.url
         assert "run_id=4259" in response.url
 
+    @pytest.mark.django_db  # looks the run up in the labs database first
     def test_get_does_not_redirect_when_context_present(self, rf):
         """Normal path: a resolved labs context never triggers a recovery
         redirect — it falls through to the normal render."""
