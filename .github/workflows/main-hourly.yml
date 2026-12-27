@@ -1,8 +1,14 @@
 name: Test main hourly
 
-# Starts CI on main once an hour, when main has a commit CI has not tested. The rule and the
-# reasons are in ci.yml, above its `push` trigger. By hand: run ci.yml on main.
+# Starts CI on main at most once an hour, when main has a commit CI has not tested. The rule and
+# the reasons are in ci.yml, above its `push` trigger. By hand: run ci.yml on main.
+#
+# A merge asks, not only the clock: GitHub starts this repository's scheduled runs hours late (the
+# 07:00 nightly at about 14:00). The clock is for the last merges of a busy hour, when no other follows:
+# until it runs or something else merges, those are untested on main.
 on:
+  push:
+    branches: ['main']
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
@@ -29,8 +35,12 @@ jobs:
           # A cancelled run tested nothing. A failed one did: the same code would fail again.
           tested=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&head_sha=$sha&per_page=100" \
             --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")] | length')
+          recent=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&created=>=$(date -u -d '1 hour ago' +%FT%TZ)&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")] | length')
           if [ "$tested" -gt 0 ]; then
             echo "main is at $sha, which CI has already run on."
+          elif [ "$recent" -gt 0 ]; then
+            echo "main is at $sha, not tested yet, but CI ran on main within the hour: the next merge after that starts it."
           else
             echo "main is at $sha, not tested yet: starting CI."
             gh workflow run ci.yml --repo "$REPO" --ref main
