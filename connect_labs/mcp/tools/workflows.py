@@ -1968,6 +1968,75 @@ def workflow_update_render_code(
 
 
 @register(
+    name="workflow_schedules",
+    description=(
+        "A workflow's schedules, read from labs' own table: on or off, how often (hours in UTC, day_of_week "
+        "0=Monday), next run, last run and how it ended (last_status: ok, failed, auth_expired, running; null = "
+        "has not run). One per person who scheduled it; `yours` marks the caller's, the only ones that carry "
+        "last_error. An empty list means nobody has scheduled it in this scope. Read-only. Needs the same access "
+        "as workflow_get."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "workflow_id": {"type": "integer"},
+            "opportunity_id": {
+                "type": "integer",
+                "description": "Scope by the owning opportunity (per-opp workflow). Provide this OR program_id.",
+            },
+            "program_id": {
+                "type": "integer",
+                "description": "Scope by the owning program (program-owned workflow). Provide this OR opportunity_id.",
+            },
+        },
+        "required": ["workflow_id"],
+        "additionalProperties": False,
+    },
+)
+def workflow_schedules(user, workflow_id: int, opportunity_id: int = None, program_id: int = None):
+    from connect_labs.labs.models import WorkflowSchedule
+
+    if (opportunity_id is None) == (program_id is None):
+        raise MCPToolError("INVALID_SCHEMA", "Provide exactly one of opportunity_id / program_id.")
+    # The access check is workflow_get's: the caller's own Connect token must be able to read the
+    # definition in this scope. Nothing is read from the schedule table before it has.
+    wda = _data_access(user, opportunity_id=opportunity_id, program_id=program_id)
+    try:
+        definition = wda.get_definition(workflow_id)
+    finally:
+        wda.close()
+    if definition is None:
+        raise MCPToolError("NOT_FOUND", f"No workflow with id {workflow_id}")
+
+    rows = WorkflowSchedule.objects.filter(definition_id=workflow_id)
+    rows = rows.filter(program_id=program_id) if opportunity_id is None else rows.filter(opportunity_id=opportunity_id)
+
+    def iso(when):
+        return when.isoformat() if when else None
+
+    return {
+        "workflow_id": workflow_id,
+        "schedules": [
+            {
+                "yours": s.owner_id == user.pk,
+                "enabled": s.enabled,
+                "cadence": s.cadence,
+                "hour": s.hour,
+                "day_of_week": s.day_of_week,
+                "day_of_month": s.day_of_month,
+                "interval_hours": s.interval_hours,
+                "next_run_at": iso(s.next_run_at),
+                "last_run_at": iso(s.last_run_at),
+                "last_status": s.last_status,
+                # The web page shows other readers the status and never the error text.
+                **({"last_error": s.last_error} if s.owner_id == user.pk else {}),
+            }
+            for s in rows.order_by("pk")
+        ],
+    }
+
+
+@register(
     name="workflow_patch_render_code",
     description=(
         "Apply a search/replace patch to a workflow's render_code without "

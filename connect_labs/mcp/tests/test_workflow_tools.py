@@ -2336,3 +2336,53 @@ def test_workflow_clone_unlinked_still_forks_the_render_code(mock_wda_cls, clien
     assert content["render_code_version"] == 1
     assert content["render_source"] is None
     dst.save_render_code.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("connect_labs.mcp.tools.workflows.WorkflowDataAccess")
+def test_workflow_schedules_shows_every_schedule_in_the_scope(mock_wda, client, auth_user):
+    from connect_labs.labs.models import WorkflowSchedule
+
+    user, raw = auth_user
+    other = User.objects.create(username="colleague")
+    ran = timezone.now() - timedelta(hours=2)
+    common = {"definition_id": 42, "opportunity_id": 100, "cadence": "daily", "last_run_at": ran}
+    WorkflowSchedule.objects.create(owner=user, last_status="failed", last_error="my reason", **common)
+    WorkflowSchedule.objects.create(owner=other, enabled=False, last_status="failed", last_error="theirs", **common)
+    # Not this workflow in this scope: another opportunity's, and another workflow's.
+    WorkflowSchedule.objects.create(owner=user, definition_id=42, opportunity_id=101, cadence="daily")
+    WorkflowSchedule.objects.create(owner=user, definition_id=43, opportunity_id=100, cadence="daily")
+
+    data = _call_tool(client, raw, "workflow_schedules", {"workflow_id": 42, "opportunity_id": 100})
+    assert data["result"]["isError"] is False, data
+    schedules = data["result"]["structuredContent"]["schedules"]
+    assert [(s["yours"], s["enabled"], s["last_status"]) for s in schedules] == [
+        (True, True, "failed"),
+        (False, False, "failed"),
+    ]
+    assert schedules[0]["last_run_at"] == ran.isoformat()
+    # The error text is its owner's: the web page shows other readers only the status.
+    assert schedules[0]["last_error"] == "my reason"
+    assert "last_error" not in schedules[1] and "theirs" not in str(data)
+
+
+@pytest.mark.django_db
+@patch("connect_labs.mcp.tools.workflows.WorkflowDataAccess")
+def test_workflow_schedules_needs_the_same_access_as_workflow_get(mock_wda, client, auth_user):
+    """A workflow the caller cannot read is NOT_FOUND, whatever schedules labs holds for it."""
+    from connect_labs.labs.models import WorkflowSchedule
+
+    user, raw = auth_user
+    WorkflowSchedule.objects.create(owner=user, definition_id=42, opportunity_id=100, cadence="daily")
+    mock_wda.return_value.get_definition.return_value = None
+
+    for tool in ("workflow_get", "workflow_schedules"):
+        mock_wda.reset_mock()
+        data = _call_tool(client, raw, tool, {"workflow_id": 42, "opportunity_id": 100})
+        assert data["result"]["structuredContent"]["error"]["code"] == "NOT_FOUND"
+        assert mock_wda.call_args.kwargs == {"access_token": "connect-tok", "opportunity_id": 100} | {
+            "program_id": None,
+            **({} if tool == "workflow_get" else {"organization_id": None}),
+        }
+        both = _call_tool(client, raw, tool, {"workflow_id": 42, "opportunity_id": 100, "program_id": 5})
+        assert both["result"]["structuredContent"]["error"]["code"] == "INVALID_SCHEMA"

@@ -158,7 +158,7 @@ def personal_page_get(user, slug=None, owner=None):
     name="personal_page_update",
     description=(
         "Change a personal page you own. Send only what changes: name, description, new_slug (moves its address), "
-        "render_code (replaces the JSX)."
+        "render_code (replaces the JSX), or edits (find and replace in the current JSX: for a small change)."
     ),
     input_schema={
         "type": "object",
@@ -169,6 +169,19 @@ def personal_page_get(user, slug=None, owner=None):
             "description": {"type": "string"},
             "new_slug": {"type": "string"},
             "render_code": {"type": "string"},
+            "edits": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                    "required": ["old", "new"],
+                    "additionalProperties": False,
+                },
+                "description": (
+                    "Changes to the current code, applied in order, each `old` matching exactly once "
+                    "(else nothing is saved). Instead of render_code."
+                ),
+            },
             "note": {"type": "string", "description": "Why the render_code changed: kept in its version history."},
             "expected_version": {
                 "type": "integer",
@@ -188,6 +201,7 @@ def personal_page_update(
     description=None,
     new_slug=None,
     render_code=None,
+    edits=None,
     note="",
     expected_version=None,
 ):
@@ -202,6 +216,7 @@ def personal_page_update(
             description=description,
             slug=new_slug,
             render_code=render_code,
+            edits=edits,
             note=note,
             expected_version=expected_version,
             access_token=token,
