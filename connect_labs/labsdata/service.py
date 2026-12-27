@@ -500,6 +500,42 @@ def _stale_relations_read(sql: str, selection) -> dict | None:
     return {"stale": stale, "note": note}
 
 
+#: The opportunities ``_visits_missing_note`` lists; ``reads`` has them all.
+_MISSING_LISTED = 10
+
+
+def _reads_visits(named) -> bool:
+    return any(n == "visits" or n.startswith("sem_") for n in named)
+
+
+def _visits_missing_note(reads: list[dict], named) -> str | None:
+    """What to say when a query reads visits that are not all stored, else None: the SQL ran, so
+    without this an opportunity whose copy was cleared reads as one with no visits."""
+    if not _reads_visits(named):
+        return None
+    missing = [r for r in reads if r["state"] != "loaded"]
+    if not missing:
+        return None
+    words = {
+        "not_loaded": "not loaded",
+        "reloading": "being reloaded now",
+        "partial": "stored only in part",
+    }
+    each = "; ".join(
+        f"{r['opportunity_id']} {words[r['state']]} "
+        + (f"(last loaded {r['last_read_at']})" if r["last_read_at"] else "(no recent load on record)")
+        for r in missing[:_MISSING_LISTED]
+    )
+    if len(missing) > _MISSING_LISTED:
+        each += f"; and {len(missing) - _MISSING_LISTED} more (`reads` has each)"
+    return (
+        f"INCOMPLETE: the visits of {len(missing)} of {len(reads)} opportunities are not all stored in Labs: {each}. "
+        "This result leaves them out, so a zero or a missing row is not a finding: do not compute or write anything "
+        "from it. To load them, call data_describe with load_missing: true (it reads them from Connect as you), "
+        "then run this query again."
+    )
+
+
 def _mark_held(caller: Caller, space: OpenSpace) -> None:
     """A read of a saved space: keep it ready for the working day, as this person
     (``spaces.mark_held``, ``upkeep``). Never fails the read."""
@@ -677,6 +713,9 @@ def query(
         "statement_timeout_ms": space.statement_timeout_ms,
         **_cost_signal(text, selection, kept_tables),
     }
+    # Before the query and again after it, so neither a load that ends nor a copy cleared while it runs is
+    # reported as read by it.
+    reads = fields.reads(opps)
     started = time.monotonic()
     try:
         _refuse_unbuilt_tables(sql, space)
@@ -704,6 +743,8 @@ def query(
             if hints:
                 raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
+    if _reads_visits(meta["relations"]):
+        reads = fields.reads_during(reads, fields.reads(opps))
     meta["elapsed_ms"] = result.elapsed_ms
     for o in opps:
         record(
@@ -733,6 +774,8 @@ def query(
         **selection.as_dict(),
         # When each opportunity's visits were loaded from Connect: how fresh the answer is.
         "opportunities": [{"id": o.id, "name": o.name, "llo": o.llo, "cached_at": freshness.get(o.id)} for o in opps],
+        # Whether each one's visits were there to read (``_visits_missing_note``).
+        "reads": reads,
         # The SQL laid out to read (the card's SQL tab); `sql_executed` stays as it ran.
         "sql_formatted": format_sql(result.sql_executed),
         "drill": drillable(sql),
@@ -757,6 +800,9 @@ def query(
             if kept_note["note"]:
                 out["stale_tables"] = kept_note["stale"]
                 out["notes"] = [kept_note["note"], *out.get("notes", [])]
+    missing_note = _visits_missing_note(reads, meta["relations"])
+    if missing_note:
+        out["notes"] = [missing_note, *out.get("notes", [])]
     # A query that used more than half its limit is one more field away from timing out:
     # say why now, while it still runs (query_advice reads the SQL, never the data).
     if result.elapsed_ms * 2 >= space.statement_timeout_ms:

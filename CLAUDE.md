@@ -426,6 +426,11 @@ handler must be safe to RERUN from the start. Work of an hour or more adds
 `job_runner="standalone"` and runs on a Fargate task of its own (`labs/ecs_tasks.py`,
 shared with synthetic jobs). Today: `workflow_preview_as_of`, `workflow_rebuild_history`.
 
+**Long answers.** Claude Code refuses an MCP answer over 25,000 tokens, so the server sends it an outline of any
+read tool's answer over `outline.AGENT_ANSWER_CHARS` (`mcp/outline.py`), saying how to read each part with
+`answer_path` (`rows.0:50`; `*` for the whole). `register` adds that argument to every read tool. Scripts, Views and
+canopy get the whole answer as before; a new read tool needs nothing of its own.
+
 **Auth:** two ways in for people and scripts (plus a third, below, for canopy acting as a visitor), each resolving to a labs user (tools run as that
 user, audit rows attribute to them):
 

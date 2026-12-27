@@ -23,7 +23,12 @@ from connect_labs.labs.analysis.backends.sql.models import (
     ComputedVisitCache,
     RawVisitCache,
 )
-from connect_labs.labs.analysis.config import USER_VISITS_SOURCE, AnalysisPipelineConfig, raw_cache_slot
+from connect_labs.labs.analysis.config import (
+    USER_VISITS_RAW_SLOT,
+    USER_VISITS_SOURCE,
+    AnalysisPipelineConfig,
+    raw_cache_slot,
+)
 from connect_labs.labs.analysis.utils import get_config_hash
 
 logger = logging.getLogger(__name__)
@@ -264,21 +269,66 @@ def _parse_datetime(value) -> datetime | None:
     return None
 
 
-def note_replaced(opportunity_id: int, slot_id: int | None) -> None:
+def note_replaced(opportunity_id: int, slot_id: int | None, stored: int) -> None:
     """A writer replaced a slot's rows whole: stages kept up to date from it must rebuild (``incremental``).
 
     Only a slot that already has a state is touched, so sources without a change feed pay one
-    UPDATE that matches nothing.
+    UPDATE that matches nothing. ``stored`` is how many rows it wrote.
     """
     from django.db.models import F
 
     from connect_labs.labs.analysis.backends.sql.models import RawSlotState
 
+    note_visits_read(opportunity_id, slot_id, stored)
     if slot_id is None:
         return
     RawSlotState.objects.filter(opportunity_id=opportunity_id, slot_id=slot_id).update(
         changed_through=timezone.now(), source_cursor={}, generation=F("generation") + 1
     )
+
+
+#: How long the time of an opportunity's last visit load is remembered. The rows live an hour; this outlives them.
+_LAST_READ_SECONDS = 30 * 24 * 60 * 60
+
+
+def _last_read_key(opportunity_id: int) -> str:
+    return f"raw_visits_last_read:{opportunity_id}"
+
+
+def _read_empty_key(opportunity_id: int) -> str:
+    return f"raw_visits_read_empty:{opportunity_id}"
+
+
+def note_visits_read(opportunity_id: int, slot_id: int | None, stored: int) -> None:
+    """The opportunity's visits were just stored: remember when, past the rows' own deletion. A load of no visits
+    leaves no row, so for as long as rows would live it is remembered as one (``visits_read_empty``)."""
+    from django.conf import settings
+
+    if slot_id != USER_VISITS_RAW_SLOT:
+        return
+    now = timezone.now().isoformat()
+
+    def remember():
+        cache.set(_last_read_key(opportunity_id), now, timeout=_LAST_READ_SECONDS)
+        if stored:
+            cache.delete(_read_empty_key(opportunity_id))
+        else:
+            hours = getattr(settings, "PIPELINE_CACHE_TTL_HOURS", DEFAULT_TTL_HOURS)
+            cache.set(_read_empty_key(opportunity_id), now, timeout=int(hours * 3600))
+
+    transaction.on_commit(remember, robust=True)
+
+
+def visits_read_empty(opportunity_ids) -> dict[int, str]:
+    """When each opportunity's visits were loaded and there were none (ISO), until that load expires or is cleared."""
+    found = cache.get_many([_read_empty_key(o) for o in opportunity_ids])
+    return {o: found[_read_empty_key(o)] for o in opportunity_ids if _read_empty_key(o) in found}
+
+
+def visits_last_read(opportunity_ids) -> dict[int, str]:
+    """When each opportunity's visits were last stored (ISO), though the rows may since be gone. Those known only."""
+    found = cache.get_many([_last_read_key(o) for o in opportunity_ids])
+    return {o: found[_last_read_key(o)] for o in opportunity_ids if _last_read_key(o) in found}
 
 
 def forget_progress(opportunity_id: int, *, config_hash: str | None = None) -> None:
@@ -296,6 +346,7 @@ def forget_progress(opportunity_id: int, *, config_hash: str | None = None) -> N
         return
     stages.delete()
     RawSlotState.objects.filter(opportunity_id=opportunity_id).delete()
+    cache.delete(_read_empty_key(opportunity_id))
 
 
 class SQLCacheManager:
@@ -633,7 +684,7 @@ class SQLCacheManager:
             with transaction.atomic():
                 RawVisitCache.objects.filter(**self._raw_filter(), visit_count__gt=0).delete()
                 RawVisitCache.objects.bulk_create(rows, batch_size=1000)
-                note_replaced(self.opportunity_id, self.raw_slot_id)
+                note_replaced(self.opportunity_id, self.raw_slot_id, label)
 
         try:
             try:
@@ -768,6 +819,7 @@ class SQLCacheManager:
             )
             return 0
 
+        note_visits_read(self.opportunity_id, self.raw_slot_id, new_total)
         logger.info(
             "[SQLCache] appended %s visits to opp %s pipeline %s (%s -> %s)",
             promoted_new,
@@ -888,7 +940,7 @@ class SQLCacheManager:
                 )
                 if updated != held:
                     raise _Unpublishable(updated)
-                note_replaced(self.opportunity_id, self.raw_slot_id)
+                note_replaced(self.opportunity_id, self.raw_slot_id, held)
         except _Unpublishable as short:
             self.store_raw_visits_abort()
             message = (

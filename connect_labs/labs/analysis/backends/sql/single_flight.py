@@ -90,6 +90,21 @@ def raw_rebuild_lock_key(opportunity_id: int, raw_slot_id: int | None) -> int:
     return unsigned - _SIGNED_64_OFFSET
 
 
+def being_rebuilt(opportunity_ids, raw_slot_id: int | None) -> set[int]:
+    """Which of these opportunities some connection holds the rebuild lock of right now. Takes no lock."""
+    keys = {raw_rebuild_lock_key(o, raw_slot_id): o for o in opportunity_ids}
+    if not keys:
+        return set()
+    with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
+        # A bigint advisory key is shown as its two halves, with objsubid 1.
+        cursor.execute(
+            "SELECT (classid::bigint << 32) | objid::bigint FROM pg_locks WHERE locktype = 'advisory' "
+            "AND granted AND objsubid = 1 "
+            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+        )
+        return {keys[k] for (k,) in cursor.fetchall() if k in keys}
+
+
 @contextmanager
 def claim_raw_rebuild(opportunity_id: int, raw_slot_id: int | None, *, using: str = DEFAULT_DB_ALIAS):
     """Yield True if this caller owns the rebuild for this slot, False if someone else does.

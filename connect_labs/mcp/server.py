@@ -60,9 +60,10 @@ from connect_labs.utils.request_telemetry import emit_tool_metric
 
 from . import token_scopes
 from .models import MCPAccessToken, MCPAuditLog
+from .outline import AGENT_ANSWER_CHARS
 from .progress import NULL_PROGRESS, make_thread_safe_reporter
 from .rate_limit import enforce_write_limit
-from .tool_registry import _REGISTRY, MCPToolError
+from .tool_registry import _REGISTRY, ANSWER_PATH, MCPToolError
 from .tool_registry import Tool as RegistryToolSpec
 
 logger = logging.getLogger(__name__)
@@ -588,8 +589,27 @@ def _delegation_audit(actor_header: str = "") -> dict:
     }
 
 
+def _answer(spec, structured: dict, path: str | None, limit: int | None) -> dict:
+    """What a call that only reads sends back: the part at ``path`` when the caller asked for one, and an outline
+    with how to read each part when that is longer than ``limit``, the most this caller can receive (``outline``).
+
+    ``limit`` is set for Claude Code only (``RegistryTool.run``). A script or a View reads fields out of the answer
+    without looking at it, so for them a long answer stays whole."""
+    from . import outline
+
+    if path == outline.WHOLE:
+        return structured
+    if path:
+        structured = {ANSWER_PATH: path, "value": outline.part_at(structured, path), **outline.notes_of(structured)}
+    return outline.cut(structured, spec.name, limit, within=path or "") if limit else structured
+
+
 def _run_registry_tool(
-    spec: RegistryToolSpec, arguments: dict, progress=NULL_PROGRESS, actor_header: str = ""
+    spec: RegistryToolSpec,
+    arguments: dict,
+    progress=NULL_PROGRESS,
+    actor_header: str = "",
+    answer_limit: int | None = None,
 ) -> ToolResult:
     """Execute a legacy registry tool. Runs synchronously (in FastMCP's
     threadpool) so the existing sync handlers + ORM work unchanged.
@@ -630,7 +650,7 @@ def _run_registry_tool(
         started = _call_started.set(began)
         ok = False
         try:
-            result = _run_registry_tool_inner(spec, arguments, user, progress, actor_header)
+            result = _run_registry_tool_inner(spec, arguments, user, progress, actor_header, answer_limit)
             ok = True
             return result
         finally:
@@ -804,7 +824,12 @@ def _id_list(value) -> list:
 
 
 def _run_registry_tool_inner(
-    spec: RegistryToolSpec, arguments: dict, user, progress=NULL_PROGRESS, actor_header: str = ""
+    spec: RegistryToolSpec,
+    arguments: dict,
+    user,
+    progress=NULL_PROGRESS,
+    actor_header: str = "",
+    answer_limit: int | None = None,
 ) -> ToolResult:
     """The gate → run → audit body of a tool call, inside an open audit context."""
     audit = functools.partial(_write_audit, **_delegation_audit(actor_header))
@@ -852,6 +877,11 @@ def _run_registry_tool_inner(
             {"reason": "missing_argument", "missing": missing},
         )
         raise _tool_error(err) from err
+    answer_path = None
+    if ANSWER_PATH in arguments:
+        # The server's own argument, like ``wait``: the handler never sees it.
+        arguments = dict(arguments)
+        answer_path = str(arguments.pop(ANSWER_PATH) or "") or None
     delegated = (getattr(access_token, "claims", None) or {}).get("auth_method") == "delegated"
     if delegated:
         # Before anything is read for it: a run page's grant reaches only its own run and
@@ -984,10 +1014,19 @@ def _run_registry_tool_inner(
     )
 
     structured = result if isinstance(result, dict) else {"value": result}
+    render = spec.text
+    if not spec.is_write:
+        try:
+            sent = _answer(spec, structured, answer_path, answer_limit)
+        except MCPToolError as e:
+            raise _tool_error(e) from e
+        if sent is not structured:
+            result = structured = sent
+            render = None  # the tool's own text is written from its whole answer
     # Mirror the old transport's content block (a JSON text blob) so existing
     # clients that read content[0].text keep working -- unless the tool renders its
     # own text, because its result carries something bulky meant for a View.
-    text = spec.text(structured) if spec.text is not None else json.dumps(result)
+    text = render(structured) if render is not None else json.dumps(result)
     if links:
         # The facts as text and each kept result as an MCP resource_link (2025-06-18),
         # typed: FastMCP serialises a list of plain dicts into ONE text block.
@@ -1028,9 +1067,11 @@ class RegistryTool(Tool):
             except Exception:  # noqa: BLE001 — no context (tests, direct calls) is not an error
                 logger.debug("no MCP context for progress reporting on %s", self.spec.name, exc_info=True)
         # Read on the event loop, where FastMCP's request context lives.
-        actor_header = (get_http_headers().get("canopy-actor") or "")[:100]
+        headers = get_http_headers()
+        actor_header = (headers.get("canopy-actor") or "")[:100]
+        answer_limit = AGENT_ANSWER_CHARS if headers.get("user-agent", "").startswith("claude-code/") else None
         return await sync_to_async(_closing_connections(_run_registry_tool), thread_sensitive=True)(
-            self.spec, arguments, progress, actor_header
+            self.spec, arguments, progress, actor_header, answer_limit
         )
 
 

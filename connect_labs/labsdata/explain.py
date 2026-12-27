@@ -24,6 +24,7 @@ import sqlglot
 from sqlglot import exp
 
 from . import query_advice
+from .sql_validator import SQLValidator
 
 #: The labs table every Data query reads through ``visits``.
 VISIT_CACHE = "labs_raw_visit_cache"
@@ -145,9 +146,13 @@ def relations_named(sql: str) -> list[str]:
         return []
     if tree is None:
         return []
-    ctes = {c.alias_or_name for c in tree.find_all(exp.CTE)}
     return sorted(
-        {t.name for t in tree.find_all(exp.Table) if isinstance(t.this, exp.Identifier) and t.name not in ctes}
+        {
+            t.name if t.this.quoted else t.name.lower()
+            for t in tree.find_all(exp.Table)
+            # By scope: ``WITH visits AS (SELECT * FROM visits)`` still reads labs' own ``visits``.
+            if isinstance(t.this, exp.Identifier) and not SQLValidator._is_cte_reference(t)
+        }
     )
 
 

@@ -16,9 +16,11 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from django.db.models import Max
+from django.db.models import Count, Max, Min
 
+from connect_labs.labs.analysis.backends.sql.cache import visits_last_read, visits_read_empty
 from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+from connect_labs.labs.analysis.backends.sql.single_flight import being_rebuilt
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
 from connect_labs.labs.deid import fieldscan
 
@@ -73,6 +75,55 @@ def cached_at(opps: list[Opportunity]) -> dict[int, str | None]:
     for o in opps:
         when = _current_rows(o.id).aggregate(at=Max("created_at"))["at"]
         out[o.id] = when.isoformat() if when else None
+    return out
+
+
+def reads(opps: list[Opportunity]) -> list[dict]:
+    """What a query over each opportunity's ``visits`` would read, in the shape the follow-up tools' ``reads`` has:
+    ``read_at``, when the stored copy was read (its oldest row; None with no copy), and
+
+    ``state``: ``loaded`` (a load that found no visits too);
+    ``partial`` (rows were lost after the copy was stored); ``reloading`` (no copy, and one is
+    being read now) or ``not_loaded`` (no copy: cleared, expired or never read). Without a whole copy, also
+    ``last_read_at``: when the visits were last stored, if that was in the last 30 days."""
+    ids = [o.id for o in opps]
+    held: dict[int, dict] = {}
+    rows = (
+        RawVisitCache.objects.filter(opportunity_id__in=ids, pipeline_id=USER_VISITS_RAW_SLOT, visit_count__gt=0)
+        .values("opportunity_id", "visit_count")
+        .annotate(n=Count("id"), at=Min("created_at"))
+        .order_by("visit_count")
+    )
+    for r in rows:  # the largest label last: the one generation ``engine.visits_cte`` serves
+        held[r["opportunity_id"]] = r
+    short = [i for i in ids if i not in held or held[i]["n"] < held[i]["visit_count"]]
+    empty = visits_read_empty([i for i in short if i not in held]) if short else {}
+    short = [i for i in short if i not in empty]
+    loading = being_rebuilt([i for i in short if i not in held], USER_VISITS_RAW_SLOT)
+    last = visits_last_read(short) if short else {}
+    out = []
+    for i in ids:
+        copy = held.get(i)
+        entry = {"opportunity_id": i, "read_at": copy["at"].isoformat() if copy else empty.get(i), "state": "loaded"}
+        if i in short:
+            entry["state"] = "partial" if copy else "reloading" if i in loading else "not_loaded"
+            entry["last_read_at"] = last.get(i)
+        out.append(entry)
+    return out
+
+
+def reads_during(before: list[dict], after: list[dict]) -> list[dict]:
+    """``reads`` for a query that ran between the two. It chose its rows at some moment in between, so an opportunity
+    is ``loaded`` only when the same copy stood at both ends: one cleared, or replaced, meanwhile is not vouched for.
+    """
+    out = []
+    for was, now in zip(before, after):
+        if was["state"] != "loaded" or now == was:
+            out.append(was)
+        elif now["state"] != "loaded":
+            out.append(now)
+        else:
+            out.append({**was, "state": "reloading", "last_read_at": now["read_at"]})
     return out
 
 
