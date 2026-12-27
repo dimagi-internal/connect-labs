@@ -454,6 +454,11 @@ class TestARefusedLinkIsRemembered:
             LabsContextMiddleware(lambda r: None).process_request(request)
         assert denied_context(request) == {"opportunity_id": 10034}
 
+        # Said on the page the link was for, and on no other.
+        path, request.path = request.path, "/labs/workflow/99/run/"
+        assert denied_context(request) == {}
+        request.path = path
+
         # Anything that validates clears it, so it never describes an older failure.
         with patch("connect_labs.labs.context.validate_context_access", return_value={"opportunity_id": 2384}):
             LabsContextMiddleware(lambda r: None).process_request(request)

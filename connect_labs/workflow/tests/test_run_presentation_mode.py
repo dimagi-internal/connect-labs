@@ -215,6 +215,7 @@ def test_view_leaves_present_mode_false_by_default():
     assert _run_view_context("")["present_mode"] is False
 
 
+@pytest.mark.django_db  # looks the run up in the labs database first
 def test_opportunity_recovery_redirect_preserves_the_present_parameter():
     """A share link whose opportunity_id the middleware refused (a copy-paste
     with trailing text, say) is redirected to the canonical URL. That redirect

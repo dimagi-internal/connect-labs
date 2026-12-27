@@ -30,7 +30,7 @@ from connect_labs.audit.data_access import AuditDataAccess
 from connect_labs.flags.data_access import FlagsDataAccess
 from connect_labs.labs import s3_export
 from connect_labs.labs.analysis.sse_streaming import BaseSSEStreamView
-from connect_labs.labs.context import get_org_data, validate_context_access
+from connect_labs.labs.context import CONTEXT_PARAMS, denied_context, get_org_data, validate_context_access
 from connect_labs.labs.integrations.connect.api_client import LabsAPIError
 from connect_labs.labs.presentation import is_present_mode
 from connect_labs.tasks.data_access import TaskDataAccess
@@ -869,8 +869,6 @@ def _definition_unavailable_message(request, definition_id, opportunity_id, prog
     # takes over, silently. Saying "not found under <the opp we fell back to>" sends
     # people looking for a deleted workflow -- the 2026-11-19 escalation, where the
     # link named opportunity 10034 and the message named 2384.
-    from connect_labs.labs.context import denied_context
-
     refused = denied_context(request)
     refused_opp = refused.get("opportunity_id")
     refused_program = refused.get("program_id")
@@ -891,7 +889,16 @@ def _definition_unavailable_message(request, definition_id, opportunity_id, prog
             f"still fails ask for access to that program."
         )
     scope = f"program {program_id}" if program_id else f"opportunity {opportunity_id}"
-    return f"Workflow definition {definition_id} not found under {scope}."
+    message = f"Workflow definition {definition_id} not found under {scope}."
+    if request.GET.get("run_id"):
+        # A link that names no scope is given the session's before this page sees it, so the page
+        # cannot tell which it was: say what to check.
+        message += (
+            " If the link you were sent did not name an opportunity or a program, labs opened it under "
+            "the one you used last. Ask whoever sent it for the full link, which names the opportunity or "
+            "program the run belongs to."
+        )
+    return message
 
 
 def _page_only_panel(request, panel: dict) -> dict:
@@ -961,6 +968,13 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
         """
         labs_context = getattr(request, "labs_context", {}) or {}
         definition_id = self.kwargs.get("definition_id")
+        own_scope = self._scope_of_labs_only_run(request, definition_id, labs_context)
+        if own_scope:
+            params = request.GET.copy()
+            for key in CONTEXT_PARAMS:
+                params.pop(key, None)
+            params.update(own_scope)
+            return HttpResponseRedirect(f"{request.path}?{params.urlencode()}")
         # Program-owned runs resolve by program_id (no owning opportunity), so
         # skip opp recovery entirely when the context is program-scoped.
         program_scoped = bool(labs_context.get("program_id")) and not labs_context.get("opportunity_id")
@@ -1036,6 +1050,10 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
         # to the list with this workflow's card highlighted, instead of
         # rendering a redundant run picker here.
         if not request.GET.get("run_id") and request.GET.get("edit") != "true":
+            if not (labs_context.get("opportunity_id") or program_scoped) and denied_context(request):
+                # The link named a scope this viewer was refused: say which, never a list of something else.
+                return super().get(request, *args, **kwargs)
+
             from django.urls import reverse
             from django.utils.http import urlencode
 
@@ -1062,6 +1080,34 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
             anchor = f"#workflow-{definition_id}" if definition_id else ""
             return HttpResponseRedirect(f"{reverse('labs:workflow:list')}{query}{anchor}")
         return super().get(request, *args, **kwargs)
+
+    @staticmethod
+    def _scope_of_labs_only_run(request, definition_id, labs_context) -> dict:
+        """``{"opportunity_id": n}`` or ``{"program_id": n}``: where this link's run is filed, when the page
+        was opened somewhere else and the viewer may scope there. Else ``{}``.
+
+        Only for a run kept in the labs database (a labs-only opportunity or program): Connect
+        does not say where a run is filed without being told. It decides which scope is opened, never who
+        may open it: the scope goes through the check a URL's does."""
+        run_id = request.GET.get("run_id") or ""
+        if not re.fullmatch(r"\d{1,9}", run_id):
+            return {}
+        from connect_labs.labs.synthetic.models import LabsLocalRecord
+
+        run = (
+            LabsLocalRecord.objects.filter(
+                pk=int(run_id), type="workflow_run", data__definition_id__in=[definition_id, str(definition_id)]
+            )
+            .values("opportunity_id", "program_id")
+            .first()
+        )
+        if not run or any(value and value == _coerce_int(labs_context.get(key)) for key, value in run.items()):
+            return {}
+        if run["opportunity_id"]:
+            allowed = _validated_opportunity_id(request, run["opportunity_id"])
+            return {"opportunity_id": str(allowed)} if allowed else {}
+        allowed = _validated_program_id(request, run["program_id"])
+        return {"program_id": str(allowed)} if allowed else {}
 
     # Set by the page views (workflow/page_views.py) and the supply tab view: render the
     # definition with no run (workflow/page_mode.py), with `page_scope` as its `scope` prop.
@@ -1467,6 +1513,11 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
                 context["unauthorized_opportunity_id"] = match.group(1)
             elif raw_opp:
                 context["malformed_opportunity_param"] = raw_opp
+            else:
+                # The middleware takes a refused scope off the URL and remembers it.
+                refused = denied_context(self.request)
+                context["unauthorized_opportunity_id"] = refused.get("opportunity_id")
+                context["unauthorized_program_id"] = refused.get("program_id")
             return context
 
         try:
