@@ -834,64 +834,97 @@ def test_pipeline_preview_does_not_flag_an_empty_opportunity(mock_pda_cls, clien
 
 
 # =============================================================================
-# Regression: pipeline_preview must not crash on cchq_forms pipelines
+# pipeline_preview over a CommCare HQ source reads HQ with the caller's own login
 # =============================================================================
 #
-# Bug: when an MCP caller previewed a pipeline whose data_source.type is
-# "cchq_forms", the request reached AnalysisPipeline → fetch_cchq_forms →
-# CommCareDataAccess(request=None, ...) which did `request.session.get(...)`
-# and crashed with `'NoneType' object has no attribute 'session'`. The agent
-# saw an opaque error and abandoned the tool for the rest of the session.
-#
-# Fix: surface the structural limitation as a typed CCHQHeadlessError
-# upstream, and translate it into an MCPToolError with `headless_cchq_forms`
-# in details so callers can distinguish it from a transient SQL failure.
+# These run the real AnalysisPipeline down to the HQ fetcher. The preview used to build it
+# without the caller's stored HQ token, so every cchq_forms / cchq_cases preview failed with
+# CCHQHeadlessError, was reported as a labs error, and told the caller to use the web UI.
+
+HQ_FETCHERS = {
+    "cchq_forms": "connect_labs.labs.analysis.backends.sql.cchq_fetcher.iter_cchq_forms_as_visit_dicts",
+    "cchq_cases": "connect_labs.labs.analysis.backends.sql.cchq_cases_fetcher.fetch_cchq_cases_as_visit_dicts",
+}
+
+
+def _hq_schema(source_type):
+    source = {"type": source_type, "domain": "a-domain", "app_id": "app", "form_name": "Register", "case_type": "mother"}
+    return {"data_source": source, "terminal_stage": "visit_level", "fields": [{"name": "age", "path": "form.age"}]}
+
+
+@pytest.fixture
+def hq_preview(auth_user, monkeypatch):
+    """Preview an HQ pipeline, saved or as an override, with the caller's HQ login being `login`."""
+    from connect_labs.labs.analysis import pipeline as pipeline_module
+    from connect_labs.labs.integrations.commcare import cchq_tokens
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    captured = MagicMock()
+    monkeypatch.setattr(pipeline_module.sentry_sdk, "capture_exception", captured)
+
+    def go(source_type, *, login, override):
+        def stored(user):
+            assert user == auth_user[0], "the caller's own login"
+            if login is None:
+                raise cchq_tokens.CCHQTokenError("no stored HQ login")
+            return login
+
+        schema = _hq_schema(source_type)
+        definition = MagicMock(data={"schema": schema}, schema=schema)
+        definition.name = "HQ"
+        monkeypatch.setattr(cchq_tokens, "get_valid_cchq_access_token", stored)
+        monkeypatch.setattr(PipelineDataAccess, "get_definition", lambda self, pipeline_id: definition)
+        arguments = {"pipeline_id": 42, "opportunity_id": 100}
+        if override:
+            arguments["schema_override"] = schema
+        return _call_tool(None, auth_user[1], "pipeline_preview", arguments)["result"]
+
+    go.captured = captured
+    return go
 
 
 @pytest.mark.django_db
-@patch("connect_labs.mcp.tools.pipelines.PipelineDataAccess")
-def test_pipeline_preview_cchq_forms_in_mcp_context_returns_clean_error(mock_pda_cls, client, auth_user):
-    """cchq_forms data sources cannot run via MCP (no web session OAuth).
+@pytest.mark.parametrize("override", [False, True], ids=["saved", "override"])
+@pytest.mark.parametrize("source_type", list(HQ_FETCHERS))
+def test_pipeline_preview_reads_hq_with_the_callers_login(hq_preview, monkeypatch, source_type, override):
+    from connect_labs.workflow.visit_cache import current_cchq_token
 
-    The handler must surface a clean MCPToolError with details that explain
-    the structural limitation — NOT a NoneType traceback or a generic
-    upstream error that looks transient.
-    """
-    _, raw = auth_user
-    mock_pda_cls.return_value.get_definition.return_value = MagicMock(
-        data={"schema": {"data_source": {"type": "cchq_forms"}}},
-    )
-    # Simulate the inner pipeline failing because we're in headless mode.
-    # In production this comes from CCHQHeadlessError → stream_analysis
-    # yields EVENT_ERROR → stream_analysis_ignore_events raises RuntimeError
-    # → execute_pipeline catches and stuffs into metadata.error.
-    mock_pda_cls.return_value.execute_pipeline.return_value = {
-        "rows": [],
-        "metadata": {
-            "error": (
-                "Pipeline data_source.type is 'cchq_forms', which requires a "
-                "CommCare HQ OAuth token from the user's web session. This call "
-                "is running in a headless context (no request) so no token is "
-                "available."
-            ),
-        },
-    }
+    seen = []
 
-    data = _call_tool(
-        client,
-        raw,
-        "pipeline_preview",
-        {"pipeline_id": 42, "opportunity_id": 100},
-    )
-    err = data["result"]["structuredContent"]["error"]
-    assert err["code"] == "UPSTREAM_ERROR"
-    # The actionable parts must reach the caller
-    assert "headless" in err["message"].lower() or "cchq_forms" in err["message"].lower()
-    details = err.get("details") or {}
-    assert details.get("headless_cchq_forms") is True
-    assert "remediation" in details
-    # No NoneType traceback leaked through
-    assert "NoneType" not in err["message"]
+    def fetch(*args, cchq_access_token=None, **kwargs):
+        seen.append(current_cchq_token(cchq_access_token))
+        return []
+
+    monkeypatch.setattr(HQ_FETCHERS[source_type], fetch)
+    result = hq_preview(source_type, login="hq-token", override=override)
+    assert result["isError"] is False, result
+    assert seen == ["hq-token"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("override", [False, True], ids=["saved", "override"])
+@pytest.mark.parametrize("source_type", list(HQ_FETCHERS))
+def test_pipeline_preview_without_an_hq_login_says_to_connect_it(hq_preview, caplog, source_type, override):
+    """The caller's to fix: told where, and not reported as a labs error."""
+    result = hq_preview(source_type, login=None, override=override)
+    err = result["structuredContent"]["error"]
+    assert "/labs/commcare/initiate/" in err["message"]
+    assert err["details"]["headless_cchq_forms"] is True
+    assert not hq_preview.captured.called
+    assert not [r for r in caplog.records if r.levelname == "ERROR" and "analysis.pipeline" in r.name]
+
+
+def test_a_caller_that_never_looked_for_an_hq_login_is_still_a_labs_error(monkeypatch):
+    from connect_labs.labs.analysis import pipeline as pipeline_module
+    from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+
+    captured = MagicMock()
+    monkeypatch.setattr(pipeline_module.sentry_sdk, "capture_exception", captured)
+    pipeline = pipeline_module.AnalysisPipeline(access_token="t")
+    monkeypatch.setattr(pipeline, "_check_drive_access", MagicMock(side_effect=CCHQHeadlessError("no login")))
+    with pytest.raises(pipeline_module.AnalysisPipelineError):
+        pipeline.stream_analysis_ignore_events(MagicMock(), 100)
+    assert captured.called
 
 
 @pytest.mark.django_db

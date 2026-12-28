@@ -148,7 +148,7 @@ class _CchqFeed(MaintainedSlotFeed):
             from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
 
             raise CCHQHeadlessError(
-                "This pipeline reads CommCare HQ and no CommCare access was given to bring it up to date. "
+                "This pipeline reads CommCare HQ and no cchq_access_token was provided to bring it up to date. "
                 "Authorize CommCare in the web app, then run it there."
             )
         if (

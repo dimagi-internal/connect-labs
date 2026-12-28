@@ -301,7 +301,7 @@ class CommCareDataAccess:
             raise CCHQHeadlessError(
                 "CommCare HQ access requires a web session OAuth token, "
                 "but this call is running in a headless context (no request) "
-                "with no cchq_access_token provided. Pipelines that use the "
+                "and no cchq_access_token was provided. Pipelines that use the "
                 "cchq_forms/cchq_cases data sources can only be executed from "
                 "the web UI, or headlessly by passing a token obtained via "
                 "get_valid_cchq_access_token(user). To exercise the pipeline "

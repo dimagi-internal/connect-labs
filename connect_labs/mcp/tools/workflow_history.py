@@ -49,31 +49,16 @@ def _wda_for_user(user, opportunity_id: int | None = None, program_id: int | Non
     return WorkflowDataAccess(opportunity_id=opportunity_id, program_id=program_id, access_token=token)
 
 
-def _cchq_token_for_user(user) -> str | None:
-    """The caller's CommCare HQ token, or None -- best effort, as workflow_run_default does.
+def _cchq_token_provider(user):
+    """A provider of the caller's current CommCare HQ token, or None -- best effort, as workflow_run_default does.
 
     A workflow whose pipelines read CommCare HQ (cchq_forms / cchq_cases) can only
     have its cache warmed or its history rebuilt headless with this; every other
     workflow ignores it, so a missing or expired HQ login must never block the call.
     """
-    from connect_labs.labs.integrations.commcare.cchq_tokens import cchq_token_or_none
+    from connect_labs.labs.integrations.commcare.cchq_tokens import cchq_token_provider
 
-    return cchq_token_or_none(user)
-
-
-def _cchq_token_provider(user):
-    """A provider of the caller's current CommCare HQ token, or None with no HQ login.
-
-    For a fill that runs pipeline after pipeline: each HQ pipeline asks again, so a
-    token that expires during a long Connect download is refreshed rather than refused
-    (visit_cache.current_cchq_token).
-    """
-    first = _cchq_token_for_user(user)
-    if first is None:
-        return None
-    # A refresh that fails falls back to the first token: HQ then refuses it with the
-    # re-auth mark (reconnect), rather than the fill running with no token at all.
-    return lambda: _cchq_token_for_user(user) or first
+    return cchq_token_provider(user)
 
 
 def _parse_date(value: str | None, field: str) -> dt.date | None:

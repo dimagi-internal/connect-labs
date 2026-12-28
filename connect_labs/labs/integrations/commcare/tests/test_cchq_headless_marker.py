@@ -20,6 +20,14 @@ def test_the_forms_fetcher_says_it():
     assert CCHQ_HEADLESS_MARK in str(raised.value)
 
 
+def test_the_client_says_it():
+    from connect_labs.labs.integrations.commcare.api_client import CommCareDataAccess
+
+    with pytest.raises(CCHQHeadlessError) as raised:
+        CommCareDataAccess(None, "a-domain").check_token_valid()
+    assert CCHQ_HEADLESS_MARK in str(raised.value)
+
+
 def test_every_auth_error_carries_the_reauth_mark():
     """The warm tells a refused login from a real failure by CCHQ_REAUTH_MARK alone."""
     from connect_labs.labs.integrations.commcare.api_client import CCHQ_REAUTH_MARK, CCHQAuthError

@@ -147,6 +147,9 @@ class AnalysisPipeline:
         # used to put CommCareDataAccess in headless mode, which never refreshes:
         # 15 minutes after an authorize, every live pull failed the access probe.
         self.cchq_access_token = cchq_access_token
+        # A headless caller sets this once it has looked for the person's CommCare HQ login. A run
+        # that then has none is theirs to fix (connect HQ), not a caller that forgot the token.
+        self.cchq_login_checked = False
         self.labs_context = getattr(request, "labs_context", {}) if request is not None else {}
 
     @property
@@ -1635,7 +1638,7 @@ class AnalysisPipeline:
         except Exception as e:
             from connect_labs.labs.analysis.backends.sql.cache import CacheConcurrencyError
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
-            from connect_labs.labs.integrations.commcare.api_client import CCHQ_EXPIRED_MARK
+            from connect_labs.labs.integrations.commcare.api_client import CCHQ_EXPIRED_MARK, CCHQHeadlessError
             from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 
             if (
@@ -1654,7 +1657,11 @@ class AnalysisPipeline:
                     yield (EVENT_RESULT, peer_result)
                     return
 
-            if isinstance(e, GDriveSourceError | OpportunityNotServedError) or CCHQ_EXPIRED_MARK in str(e):
+            if (
+                isinstance(e, GDriveSourceError | OpportunityNotServedError)
+                or CCHQ_EXPIRED_MARK in str(e)
+                or (self.cchq_login_checked and isinstance(e, CCHQHeadlessError))
+            ):
                 # Unauthorized / unshared / unparseable Drive input, a synthetic opportunity
                 # labs is not serving, or a viewer who has not connected CommCare HQ (or whose
                 # sign-in ran out): the user's to fix, reported to them -- not an engine
