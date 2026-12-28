@@ -831,6 +831,16 @@ class SQLBackend:
             polled = True
             time.sleep(COLD_SLOT_PEER_POLL_SECONDS)
 
+    def _fill_raw_cache(self, opportunity_id: int, access_token: str, expected_visit_count: int | None) -> None:
+        """Make sure the raw slot is filled, for a caller that then queries it in SQL.
+
+        Not ``fetch_raw_visits``: that ends by reading every visit back, ``form_json`` included. The
+        audit filter threw those rows away, and on a 154k-visit opportunity building them got the
+        worker process killed for memory three times in December 2026.
+        """
+        for _event in self.stream_raw_visits(opportunity_id, access_token, expected_visit_count):
+            pass
+
     def stored_visits_by_id(
         self, opportunity_id: int, visit_ids: set[int], skip_form_json: bool = False
     ) -> list[dict] | None:
@@ -2060,7 +2070,7 @@ class SQLBackend:
         # Ensure cache is populated
         if not cache_manager.has_valid_raw_cache(expected_visit_count or 0):
             logger.info(f"[SQL] Cache miss during filter, populating for opp {opportunity_id}")
-            self.fetch_raw_visits(opportunity_id, access_token, expected_visit_count)
+            self._fill_raw_cache(opportunity_id, access_token, expected_visit_count)
 
         # Parse date strings to date objects
         start_date_obj: date | None = None
@@ -2120,6 +2130,6 @@ class SQLBackend:
 
         if not cache_manager.has_valid_raw_cache(expected_visit_count or 0):
             logger.info(f"[SQL] Cache miss during deliver-unit-type lookup, populating for opp {opportunity_id}")
-            self.fetch_raw_visits(opportunity_id, access_token, expected_visit_count)
+            self._fill_raw_cache(opportunity_id, access_token, expected_visit_count)
 
         return cache_manager.get_distinct_deliver_unit_types()
