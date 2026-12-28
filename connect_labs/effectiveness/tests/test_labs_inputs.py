@@ -681,3 +681,24 @@ def test_a_region_with_its_own_pattern_is_levelled_to_the_chosen_source(newer_un
         assert shown["igme"]["multiple"] == pytest.approx(default[name]["multiple"])
         if exact_places or name == "Nigeria":
             assert shown["gbd"]["multiple"] == pytest.approx(on_gbd[name]["multiple"])
+
+
+OLDER_UN = {
+    "NGA": {
+        "u5_diarrhoea_mortality": _un(200.0, 2021, "igme_cod"),
+        "rotavirus_vaccination": _un(60.0, 2025, "wuenic", first_year=2022),
+    }
+}
+
+
+def test_an_older_un_figure_stays_the_default_and_keeps_its_rotavirus_gain_to_itself(monkeypatch):
+    monkeypatch.setattr(sizing_hooks, "national_figures", lambda: OLDER_UN)
+    default = _rows("chc")["NGA"]
+    # "most recent" names the UN estimate for a country: a copy ending before GBD 2023 does not hand it to GBD
+    assert _ran_at(default, "deaths") == 200.0 and _ran_at(default, "rota_gain") == pytest.approx(0.6)
+    on_gbd = _rows("chc", ON_GBD)["NGA"]
+    # the vaccine came in after the 2021 UN rate but by GBD's 2023, so only the UN rate has it taken out
+    assert _ran_at(on_gbd, "rota_gain") == 0.0
+    shown = {s["source"]: s["multiple"] for s in default["source_spread"]}
+    assert shown["igme"] == pytest.approx(default["multiple"])
+    assert shown["gbd"] == pytest.approx(on_gbd["multiple"])

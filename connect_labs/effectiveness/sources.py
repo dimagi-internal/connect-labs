@@ -346,6 +346,8 @@ def _figure(family: str, model: str, iso3: str, ran: Mapping | None = None) -> d
                 "family": "igme",
                 "values": {k: ran[k]["value"] for k in keys},
                 "year": year,
+                # ``newest`` keeps the UN estimate for a country whatever year Labs' copy ends in
+                "rank_year": max(year or 0, 2024),
                 "release": f"{name} {year}",
                 "citation": f"{name} {year}, Labs' own country figure (indicators database)",
                 "series": None,
@@ -853,7 +855,10 @@ def _resolve_on(settings, model, iso3, m, fams, figs, own, result_of):
         }
     if m == "newest":
         # the most recent estimate held here; on a tie, the family asked for first
-        fig = max(figs, key=lambda f: (f.get("data_year") or f["year"], -fams.index(f["family"])))
+        def recency(f):
+            return f.get("data_year") or f.get("rank_year") or f["year"], -fams.index(f["family"])
+
+        fig = max(figs, key=recency)
         others = [f for f in figs if f is not fig]
         how = f"{fig['release']} ({fig.get('data_year') or fig['year']}), the most recent estimate here: " + ", ".join(
             f"{k} {_fmt(v)}" for k, v in fig["values"].items()
@@ -949,6 +954,15 @@ def rota_gain_for(iso3: str, year: int, model_gain: float) -> tuple[float, str]:
     )
 
 
+def rota_for(fig: dict, iso3: str, ran: Mapping | None = None) -> tuple[float, str]:
+    """The ``rota_gain`` that goes with one family's death rate: on the UN estimate, the one the place ran on; on any
+    other, worked out for that figure's year, never the UN figure's own gain carried over to it."""
+    held = (ran or {}).get("rota_gain")
+    if fig["family"] == "igme" and held:
+        return held["value"], held["how"]
+    return rota_gain_for(iso3, fig["year"], _own("chc", iso3).get("rota_gain", 0.0))
+
+
 def _rota_factor(inputs: dict, gain: float) -> float:
     if not inputs.get("rota_on", 1):
         return 1.0
@@ -958,18 +972,17 @@ def _rota_factor(inputs: dict, gain: float) -> float:
 def chc_rota(resolved: dict, iso3: str, inputs: dict, ran: Mapping | None = None) -> tuple[float, str]:
     """The ``rota_gain`` that goes with a resolved CHC death rate. A blend keeps each family's own adjustment: the gain
     is the one whose factor is the geometric mean of the families' factors."""
-    own_gain = _own("chc", iso3, ran).get("rota_gain", 0.0)
     if resolved.get("parts"):
         factors, hows = [], []
         for fam, f in resolved["parts"].items():
-            g, h = rota_gain_for(iso3, f["year"], own_gain)
+            g, h = rota_for(f, iso3, ran)
             factors.append(_rota_factor(inputs, g))
             hows.append(f"{families()[fam]['short']} {h}")
         k = inputs["rota_share"] * inputs["rota_eff"] * inputs["rota_adj"]
         gm = _gm(factors) if all(x > 0 for x in factors) else 1.0
         gain = (1 - gm) / k if k and inputs.get("rota_on", 1) else 0.0
         return gain, "; ".join(hows)
-    return rota_gain_for(iso3, resolved["year"], own_gain)
+    return rota_for(resolved, iso3, ran)
 
 
 # ---------------------------------------------------------------------------------------------------- KC risk

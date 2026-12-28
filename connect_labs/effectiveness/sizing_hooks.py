@@ -148,7 +148,9 @@ def _alt_inputs(
     for k, v in (values or fig["values"]).items():
         alt[k] = v if area_values else (before[k] * v / own[k] if own.get(k) and k in before else v)
     if model == "chc":
-        alt["rota_gain"] = sources.rota_gain_for(iso3, fig["year"], own.get("rota_gain", 0.0))[0]
+        alt["rota_gain"] = sources.rota_for(
+            {"family": fig.get("family") or fig["source"], "year": fig["year"]}, iso3, ran
+        )[0]
     return alt
 
 
