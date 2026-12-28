@@ -164,6 +164,7 @@ def evaluate(
 
     values = values or {}
     on_top = {**choices.model_overrides(values, model), **(own_inputs or {})}
+    # no Labs figures here: a delivery's areas run on the published model's country inputs (``describe.LEAVES_OUT``)
     adjust = choices.place_adjuster(values, model, on_top)
     factor = choices.effect_factor(values)
     kc = risk = None

@@ -129,8 +129,10 @@ last vendored them; Labs holds every source behind them itself, and by default (
 "Inputs" choice, `labs_inputs.py`) every country input runs at Labs' figure, with its source and year, on every surface
 (Results by country, Rank, Compare, Market size, Deploy funding, the country register, the `cea_*` tools; all through
 `sizing_hooks.prepare_values`). `inputs_from=model` ("The published model's figures") runs the specs' own and
-reproduces the published, GiveWell-comparable results exactly. The rules are on the CEA Sources page, "How Labs picks
-each input" (`/labs/cea/sources/#how-labs-picks`), linked from every country page.
+reproduces the published, GiveWell-comparable results exactly. The baseline method starts from the same figures: its UN
+estimate is Labs' own, and another source replaces the figure the country actually ran at, so choosing GBD 2023 gives
+GBD's figure (Kangaroo Care's reference stays on the published newborn mortality). The rules are on the CEA Sources
+page, "How Labs picks each input" (`/labs/cea/sources/#how-labs-picks`), linked from every country page.
 
 | Model input | What Labs reads (loader) | Rule |
 |---|---|---|

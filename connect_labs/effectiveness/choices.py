@@ -438,12 +438,15 @@ def model_overrides(values: Mapping[str, str], model: str) -> dict[str, float]:
 
 
 def place_adjuster(
-    values: Mapping[str, str], model: str, overrides: Mapping[str, float] | None = None
-) -> Callable[[dict, dict], tuple[dict, list]] | None:
+    values: Mapping[str, str],
+    model: str,
+    overrides: Mapping[str, float] | None = None,
+) -> Callable[..., tuple[dict, list]] | None:
     """What ``market.size`` calls for each place to put the per-place listed values and the baseline method on its
-    inputs: ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model. KC's
+    inputs: ``adjust(place, inputs, ran) -> (inputs, notes)``. None when nothing here is per place for this model. KC's
     baseline method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own
-    inputs) are what the conservative method's per-place lowest result is judged at."""
+    inputs) are what the conservative method's per-place lowest result is judged at. ``ran``: the
+    Labs figures the inputs handed over already run on (``sources.ran_on``); without it, the published model's."""
     later = model == "mbw" and choice(values, "later") == "richmond"
     by_source = model != "kc" and not sources.moves_nothing(baseline(values)) and bool(sources.inputs_for(model))
     if not (later or by_source):
@@ -451,7 +454,7 @@ def place_adjuster(
     rep = repeat_enrol(values)
     base = baseline(values)
 
-    def adjust(place: dict, inputs: dict) -> tuple[dict, list]:
+    def adjust(place: dict, inputs: dict, ran: Mapping | None = None) -> tuple[dict, list]:
         notes = []
         out = dict(inputs)
         if by_source:
@@ -460,12 +463,18 @@ def place_adjuster(
             def result_of(values, _full=full):
                 from connect_labs.effectiveness import result
 
-                own = sources._own(model, place["iso3"])
+                own = sources._own(model, place["iso3"], ran)
                 moved = {k: _full[k] * v / own[k] if own.get(k) else v for k, v in values.items()}
                 return result.OUTPUTS[model](engine.run(model, {**_full, **moved, **(overrides or {})}))[0]
 
             moved, used = sources.apply(
-                base, model, place["iso3"], full, result_of, place_name=place.get("adm1") or place.get("name")
+                base,
+                model,
+                place["iso3"],
+                full,
+                result_of,
+                place_name=place.get("adm1") or place.get("name"),
+                ran=ran,
             )
             for u in used:
                 out[u["input"]] = moved[u["input"]]

@@ -79,6 +79,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
     if factor != 1.0:
         out["dials"] = {**run["dials"], "effect": run["dials"]["effect"] * factor}
     record: dict = {}
+    ran_on: dict = {}
     inner = choices.place_adjuster(chosen, model, out["overrides"])
     labs = labs_inputs.reads(model) and labs_inputs.on(base)
     held = national_figures() if labs else {}
@@ -107,8 +108,9 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
                     model, inputs, place["inputs_candidates"], spec, labs_inputs.rule_of(base), trust
                 )
                 notes = [*notes, *local_notes]
+        ran = ran_on[(place["iso3"], place["name"])] = sources.ran_on(model, notes)
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
-        got, more = _inner(place, inputs) if _inner else (inputs, [])
+        got, more = _inner(place, inputs, ran) if _inner else (inputs, [])
         record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
         return got, [*more, *notes]
 
@@ -118,6 +120,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
     out["_record"] = record
     out["_trust"] = trust
     out["_baseline"] = base
+    out["_ran_on"] = ran_on
     return out
 
 
@@ -129,12 +132,18 @@ def _x_and_d(model: str, inputs: dict) -> tuple[float, float]:
 
 
 def _alt_inputs(
-    model: str, iso3: str, before: dict, fig: dict, values: dict | None = None, area_values: bool = False
+    model: str,
+    iso3: str,
+    before: dict,
+    fig: dict,
+    values: dict | None = None,
+    area_values: bool = False,
+    ran: dict | None = None,
 ) -> dict:
     """A place's inputs with one family's figures for the model's set (levelled by the country's ratio, or as they
     are when ``area_values``: the figure is the place's own), CHC's ``rota_gain`` worked out again for that family's
     year."""
-    own = sources._own(model, iso3)
+    own = sources._own(model, iso3, ran)
     alt = dict(before)
     for k, v in (values or fig["values"]).items():
         alt[k] = v if area_values else (before[k] * v / own[k] if own.get(k) and k in before else v)
@@ -279,21 +288,26 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
     record = run.get("_record") or {}
     user = run.get("overrides") or {}
     base = run.get("_baseline") or {}
+    ran_on = run.get("_ran_on") or {}
     trust = run.get("_trust", 1.0)
     exact = len(sized["rows"]) <= EXACT_SPREAD_PLACES
     cache: dict = {}
     for r in sized["rows"]:
         own = {**engine.defaults(model), **((engine.country(model, r["iso3"]) or {}).get("inputs") or {})}
+        ran = ran_on.get((r["iso3"], r["name"])) or {}
+        if model != "kc":
+            own = sources._own(model, r["iso3"], ran)
         before, after = record.get((r["iso3"], r["name"]), (own, own))
         r["baseline_inputs"] = baseline_inputs(model, r, after, user, base)
-        figs = sources.spread(model, r["iso3"])
+        figs = sources.spread(model, r["iso3"], ran)
         if not figs or r["multiple"] is None:
             continue
         if model == "kc" and r.get("risk_basis") != "place":
             continue
         if not exact:
             before, after = own, own
-        key = None if exact else r["iso3"]
+        # worked out once for the places of a country that ran on the same figures
+        key = None if exact else (r["iso3"], tuple(sorted((k, n["value"]) for k, n in ran.items())))
         if key in cache:
             ratios = cache[key]
         else:
@@ -314,7 +328,11 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
                     if area:
                         f = area
                     x, d = _x_and_d(
-                        model, {**_alt_inputs(model, r["iso3"], before, f, area_values=bool(area)), **user}
+                        model,
+                        {
+                            **_alt_inputs(model, r["iso3"], before, f, area_values=bool(area), ran=ran),
+                            **user,
+                        },
                     )
                     band = None
                     if f.get("interval") and len(f["values"]) == 1:
@@ -324,7 +342,15 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
                                 _x_and_d(
                                     model,
                                     {
-                                        **_alt_inputs(model, r["iso3"], before, f, {k: v}, area_values=bool(area)),
+                                        **_alt_inputs(
+                                            model,
+                                            r["iso3"],
+                                            before,
+                                            f,
+                                            {k: v},
+                                            area_values=bool(area),
+                                            ran=ran,
+                                        ),
                                         **user,
                                     },
                                 )[0]
