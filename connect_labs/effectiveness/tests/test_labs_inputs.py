@@ -561,3 +561,144 @@ def test_mortality_values_name_their_baseline_method_from_the_same_registry():
     }
     assert provenance.record(value=30.0, rule=ref)["rule"]["family"] == "baseline_method"
     assert {m["key"] for m in provenance.describe()["baseline_methods"]} == set(sources.METHODS)
+
+
+# --------------------------------------------------------------------------------------------------- the source picker
+
+
+def _un(value, year, source="igme", **extra):
+    return {"value": value, "year": year, "source": source, "release": f"{source} {year}", **extra}
+
+
+#: A UN release the vendored specs do not carry yet: each figure well away from the published model's own.
+NEWER_UN = {
+    "NGA": {
+        "u5_diarrhoea_mortality": _un(200.0, 2025, "igme_cod"),
+        "rotavirus_vaccination": _un(60.0, 2025, "wuenic", first_year=2022),
+        "nmr": _un(30.0, 2025),
+        "imr": _un(60.0, 2025),
+    }
+}
+ON_GBD = {"baseline_method": "latest", "sources": "gbd"}
+
+
+def _ran_at(row, key):
+    return next(i["value"] for i in row["baseline_inputs"] if i["key"] == key)
+
+
+def _sized_places(model, base, places, trust=1.0):
+    """Places of any level sized as Market size sizes them: the run, and its rows by name."""
+    run = {
+        "places": places,
+        "overrides": {},
+        "bar": 1.0,
+        "dials": dict(sizing.KNOB_DEFAULT),
+        "place_risk": True,
+        "target": None,
+        "limits": None,
+    }
+    run = sizing_hooks.prepare_values(dict(base), trust, model, run)
+    out = sizing._size(model, trust, run)
+    sizing_hooks.spread_rows(model, out, run)
+    return run, {r["name"]: r for r in out["rows"]}
+
+
+@pytest.fixture
+def newer_un(monkeypatch):
+    monkeypatch.setattr(sizing_hooks, "national_figures", lambda: NEWER_UN)
+
+
+@pytest.mark.parametrize("model", ["chc", "mbw"])
+def test_a_chosen_source_is_run_at_its_own_figure_whatever_un_release_labs_holds(newer_un, model):
+    row = _rows(model, ON_GBD)["NGA"]
+    for key, value in sources._figure("gbd", model, "NGA")["values"].items():
+        assert _ran_at(row, key) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("exact_places", [sizing_hooks.EXACT_SPREAD_PLACES, 0])
+def test_the_bracket_quotes_labs_un_figure_and_what_choosing_each_source_gives(newer_un, monkeypatch, exact_places):
+    # 0: a long table works a country's bracket out once, on the country's own inputs
+    monkeypatch.setattr(sizing_hooks, "EXACT_SPREAD_PLACES", exact_places)
+    row = _rows("chc")["NGA"]
+    shown = {s["source"]: s for s in row["source_spread"]}
+    assert (shown["igme"]["value"], shown["igme"]["year"]) == (200.0, 2025)
+    assert shown["igme"]["multiple"] == pytest.approx(row["multiple"])
+    assert shown["gbd"]["multiple"] == pytest.approx(_rows("chc", ON_GBD)["NGA"]["multiple"])
+
+
+def test_a_blend_takes_labs_un_figure(newer_un):
+    gbd = sources._figure("gbd", "chc", "NGA")["values"]["deaths"]
+    row = _rows("chc", {"baseline_method": "average", "sources": "igme,gbd"})["NGA"]
+    assert _ran_at(row, "deaths") == pytest.approx((200.0 * gbd) ** 0.5)
+
+
+def test_the_default_baseline_moves_nothing_on_labs_figures(newer_un):
+    chc, mbw = _rows("chc")["NGA"], _rows("mbw")["NGA"]
+    assert _ran_at(chc, "deaths") == 200.0 and _ran_at(chc, "rota_gain") == 0.0
+    assert (_ran_at(mbw, "nmr"), _ran_at(mbw, "imr")) == (30.0, 60.0)
+
+
+def test_the_published_figures_keep_the_models_own_un_estimate_in_the_picker(newer_un):
+    spec = engine.country("chc", "NGA")["inputs"]["deaths"]
+    row = _rows("chc", PUBLISHED)["NGA"]
+    assert next(s["value"] for s in row["source_spread"] if s["source"] == "igme") == spec
+    gbd = sources._figure("gbd", "chc", "NGA")["values"]["deaths"]
+    assert _ran_at(_rows("chc", {**PUBLISHED, **ON_GBD})["NGA"], "deaths") == pytest.approx(gbd)
+
+
+def test_kangaroo_cares_reference_stays_on_the_published_newborn_mortality(newer_un):
+    published = engine.country("mbw", "NGA")["inputs"]["nmr"]
+    assert sources._figure("igme", "kc", "NGA")["values"] == {"nmr": published}
+
+
+@pytest.mark.parametrize("trust", [0.0, 0.5, 1.0])
+def test_a_chosen_source_is_run_at_its_own_figure_at_any_trust(newer_un, trust):
+    # trust pulls Labs' UN figure toward the published one, and the source replaces the figure that results
+    gbd = sources._figure("gbd", "chc", "NGA")["values"]["deaths"]
+    nga = {"name": "Nigeria", "iso3": "NGA", "units": 1000}
+    run, _ = _sized_places("chc", ON_GBD, {"nga": nga}, trust)
+    assert run["_record"][("NGA", "Nigeria")][1]["deaths"] == pytest.approx(gbd)
+    default, _ = _sized_places("chc", {}, {"nga": nga}, trust)
+    spec = engine.country("chc", "NGA")["inputs"]["deaths"]
+    assert default["_record"][("NGA", "Nigeria")][1]["deaths"] == pytest.approx(spec + trust * (200.0 - spec))
+
+
+@pytest.mark.parametrize("exact_places", [sizing_hooks.EXACT_SPREAD_PLACES, 0])
+def test_a_region_with_its_own_pattern_is_levelled_to_the_chosen_source(newer_un, monkeypatch, exact_places):
+    # its own death rate is the published country figure x its ratio, so that is what the source's figure replaces
+    monkeypatch.setattr(sizing_hooks, "EXACT_SPREAD_PLACES", exact_places)
+    gbd = sources._figure("gbd", "chc", "NGA")["values"]["deaths"]
+    spec = engine.country("chc", "NGA")["inputs"]["deaths"]
+    places = {
+        "region": {"name": "A region", "iso3": "NGA", "units": 1000, "inputs": {"deaths": spec * 1.2}},
+        "country": {"name": "Nigeria", "iso3": "NGA", "units": 1000},
+    }
+    run, on_gbd = _sized_places("chc", ON_GBD, places)
+    assert run["_record"][("NGA", "A region")][1]["deaths"] == pytest.approx(gbd * 1.2)
+    _, default = _sized_places("chc", {}, places)
+    for name in ("A region", "Nigeria"):
+        shown = {s["source"]: s for s in default[name]["source_spread"]}
+        assert shown["igme"]["multiple"] == pytest.approx(default[name]["multiple"])
+        if exact_places or name == "Nigeria":
+            assert shown["gbd"]["multiple"] == pytest.approx(on_gbd[name]["multiple"])
+
+
+OLDER_UN = {
+    "NGA": {
+        "u5_diarrhoea_mortality": _un(200.0, 2021, "igme_cod"),
+        "rotavirus_vaccination": _un(60.0, 2025, "wuenic", first_year=2022),
+    }
+}
+
+
+def test_an_older_un_figure_stays_the_default_and_keeps_its_rotavirus_gain_to_itself(monkeypatch):
+    monkeypatch.setattr(sizing_hooks, "national_figures", lambda: OLDER_UN)
+    default = _rows("chc")["NGA"]
+    # "most recent" names the UN estimate for a country: a copy ending before GBD 2023 does not hand it to GBD
+    assert _ran_at(default, "deaths") == 200.0 and _ran_at(default, "rota_gain") == pytest.approx(0.6)
+    on_gbd = _rows("chc", ON_GBD)["NGA"]
+    # the vaccine came in after the 2021 UN rate but by GBD's 2023, so only the UN rate has it taken out
+    assert _ran_at(on_gbd, "rota_gain") == 0.0
+    shown = {s["source"]: s["multiple"] for s in default["source_spread"]}
+    assert shown["igme"] == pytest.approx(default["multiple"])
+    assert shown["gbd"] == pytest.approx(on_gbd["multiple"])

@@ -310,14 +310,28 @@ def _spec_model(model: str) -> str:
     return "mbw" if model == "kc" else model
 
 
-def _own(model: str, iso3: str) -> dict:
+def ran_on(model: str, notes) -> dict[str, dict]:
+    """The Labs figures a place's set and CHC's ``rota_gain`` ran on beneath the baseline method, by input, from the
+    notes ``labs_inputs.apply`` left on it. Empty where the place runs on the published model's; an input a region
+    took from its own figure is not in it, since that is built on the published country figure (``baseline``)."""
+    keys = {*inputs_for(model), "rota_gain"}
+    return {n["input"]: n for n in notes if n.get("input") in keys and not n.get("fallback")}
+
+
+def _own(model: str, iso3: str, ran: Mapping | None = None) -> dict:
+    """The country's inputs before the baseline method moves them: the spec's, with the Labs figures the
+    place ran on over them (``ran_on``). A family's figure is applied as a ratio to these, so they must be what it ran.
+    """
+    iso3 = (iso3 or "").upper()
     m = _spec_model(model)
-    return {**engine.defaults(m), **((engine.country(m, iso3) or {}).get("inputs") or {})}
+    spec = {**engine.defaults(m), **((engine.country(m, iso3) or {}).get("inputs") or {})}
+    return {**spec, **{k: n["value"] for k, n in (ran or {}).items()}}
 
 
-def _figure(family: str, model: str, iso3: str) -> dict | None:
+def _figure(family: str, model: str, iso3: str, ran: Mapping | None = None) -> dict | None:
     """One family's figures for a model's set in one country: ``{"family", "values", "year", "release", "citation",
-    "series", "interval"}``, or None where the family holds none."""
+    "series", "interval"}``, or None where the family holds none. The UN estimate is the
+    figure the place ran on: Labs' own (``ran``, from ``ran_on``), else the published model's."""
     iso3 = (iso3 or "").upper()
     keys = inputs_for(model)
     fam = families()[family]
@@ -325,7 +339,21 @@ def _figure(family: str, model: str, iso3: str) -> dict | None:
         place = engine.country(_spec_model(model), iso3)
         if not place or any(k not in (place.get("inputs") or {}) for k in keys):
             return None
-        release = "UN IGME / CA CODE 2024" if model == "chc" else "UN IGME 2024"
+        name = "UN IGME / CA CODE" if model == "chc" else "UN IGME"
+        if ran and all(k in ran for k in keys):
+            year = ran[keys[0]]["year"]
+            return {
+                "family": "igme",
+                "values": {k: ran[k]["value"] for k in keys},
+                "year": year,
+                # ``newest`` keeps the UN estimate for a country whatever year Labs' copy ends in
+                "rank_year": max(year or 0, 2024),
+                "release": f"{name} {year}",
+                "citation": f"{name} {year}, Labs' own country figure (indicators database)",
+                "series": None,
+                "interval": None,
+            }
+        release = f"{name} 2024"
         return {
             "family": "igme",
             "values": {k: place["inputs"][k] for k in keys},
@@ -381,12 +409,12 @@ def _figure(family: str, model: str, iso3: str) -> dict | None:
     }
 
 
-def held(model: str, iso3: str, fams=FAMILIES) -> list[dict]:
+def held(model: str, iso3: str, fams=FAMILIES, ran: Mapping | None = None) -> list[dict]:
     """Each family's figures for a place, in the order asked, where held."""
-    return [f for f in (_figure(fam, model, iso3) for fam in fams) if f is not None]
+    return [f for f in (_figure(fam, model, iso3, ran) for fam in fams) if f is not None]
 
 
-def _area_figure(family: str, model: str, iso3: str, area: dict) -> dict | None:
+def _area_figure(family: str, model: str, iso3: str, area: dict, ran: Mapping | None = None) -> dict | None:
     """One family's figures for a model's set in ONE AREA (a state or province), or None where it holds none.
 
     ``area``: ``{"unit": (location_id, GBD name) | None, "name": str, "local": {input: value}}``. The UN estimate's
@@ -395,7 +423,7 @@ def _area_figure(family: str, model: str, iso3: str, area: dict) -> dict | None:
     keys = inputs_for(model)
     if family == "igme":
         local = area.get("local") or {}
-        base = _figure("igme", model, iso3)
+        base = _figure("igme", model, iso3, ran)
         if base is None or any(local.get(k) is None for k in keys):
             return None
         return {
@@ -748,7 +776,12 @@ def project(series: dict, year: int, at: int, value: float) -> tuple[float, str]
 
 
 def resolve(
-    settings: Mapping[str, str], model: str, iso3: str, result_of=None, area: dict | None = None
+    settings: Mapping[str, str],
+    model: str,
+    iso3: str,
+    result_of=None,
+    area: dict | None = None,
+    ran: Mapping | None = None,
 ) -> dict | None:
     """The figures a scenario's baseline method gives one model's set in one country.
 
@@ -760,15 +793,25 @@ def resolve(
     ``area`` (``_area_figure``) asks for one state or province: where a family asked for holds that unit's OWN figure
     (GBD's subnational estimates; the UN estimate's is the place's resolved value), the method runs on the area
     figures and the answer carries ``area: True``, its values the area's own. A family with only a country figure is
-    left out of an area answer and named in ``dropped``; with no area figure at all, the country answer stands."""
+    left out of an area answer and named in ``dropped``; with no area figure at all, the country answer stands.
+
+    ``ran``: the Labs figures the place ran on (``ran_on``), so the UN estimate is Labs' own."""
     if model not in SETS or moves_nothing(settings):
         return None
     m, fams = method(settings), sources_of(settings)
     if area is not None:
-        area_figs = [f for f in (_area_figure(fam, model, iso3, area) for fam in fams) if f is not None]
+        area_figs = [f for f in (_area_figure(fam, model, iso3, area, ran) for fam in fams) if f is not None]
         if any(f["family"] != "igme" for f in area_figs):
-            got = _resolve_on(settings, model, iso3, m, fams, area_figs, _area_figure("igme", model, iso3, area),
-                              _area_result_of(model, iso3, area, result_of))  # fmt: skip
+            got = _resolve_on(
+                settings,
+                model,
+                iso3,
+                m,
+                fams,
+                area_figs,
+                _area_figure("igme", model, iso3, area, ran),
+                _area_result_of(model, iso3, area, result_of, ran),
+            )
             if got is not None:
                 left = [f for f in fams if f not in {g["family"] for g in area_figs} and _figure(f, model, iso3)]
                 got["dropped"] = [*got.get("dropped", []), *left]
@@ -777,18 +820,19 @@ def resolve(
                         f"{families()[f]['short']} left out (a country figure only)" for f in left
                     )
                 return {**got, "area": True}
-    got = _resolve_on(settings, model, iso3, m, fams, held(model, iso3, fams), _figure("igme", model, iso3), result_of)
+    figs, own = held(model, iso3, fams, ran), _figure("igme", model, iso3, ran)
+    got = _resolve_on(settings, model, iso3, m, fams, figs, own, result_of)
     if m == "newest" and got is not None and got["family"] == "igme":
         return None  # the UN estimate is the most recent here: the models' own figures stand, nothing moves
     return got
 
 
-def _area_result_of(model: str, iso3: str, area: dict, result_of):
+def _area_result_of(model: str, iso3: str, area: dict, result_of, ran: Mapping | None = None):
     """``result_of`` takes a set's values at the COUNTRY's level (it moves a place by their ratio to the model's own);
     an area figure is already the place's, so it is handed over as the ratio that gives it."""
     if result_of is None:
         return None
-    own, local = _own(model, iso3), area.get("local") or {}
+    own, local = _own(model, iso3, ran), area.get("local") or {}
 
     def area_result_of(values):
         return result_of({k: v * own[k] / local[k] if own.get(k) and local.get(k) else v for k, v in values.items()})
@@ -811,7 +855,10 @@ def _resolve_on(settings, model, iso3, m, fams, figs, own, result_of):
         }
     if m == "newest":
         # the most recent estimate held here; on a tie, the family asked for first
-        fig = max(figs, key=lambda f: (f.get("data_year") or f["year"], -fams.index(f["family"])))
+        def recency(f):
+            return f.get("data_year") or f.get("rank_year") or f["year"], -fams.index(f["family"])
+
+        fig = max(figs, key=recency)
         others = [f for f in figs if f is not fig]
         how = f"{fig['release']} ({fig.get('data_year') or fig['year']}), the most recent estimate here: " + ", ".join(
             f"{k} {_fmt(v)}" for k, v in fig["values"].items()
@@ -907,27 +954,35 @@ def rota_gain_for(iso3: str, year: int, model_gain: float) -> tuple[float, str]:
     )
 
 
+def rota_for(fig: dict, iso3: str, ran: Mapping | None = None) -> tuple[float, str]:
+    """The ``rota_gain`` that goes with one family's death rate: on the UN estimate, the one the place ran on; on any
+    other, worked out for that figure's year, never the UN figure's own gain carried over to it."""
+    held = (ran or {}).get("rota_gain")
+    if fig["family"] == "igme" and held:
+        return held["value"], held["how"]
+    return rota_gain_for(iso3, fig["year"], _own("chc", iso3).get("rota_gain", 0.0))
+
+
 def _rota_factor(inputs: dict, gain: float) -> float:
     if not inputs.get("rota_on", 1):
         return 1.0
     return 1 - gain * inputs["rota_share"] * inputs["rota_eff"] * inputs["rota_adj"]
 
 
-def chc_rota(resolved: dict, iso3: str, inputs: dict) -> tuple[float, str]:
+def chc_rota(resolved: dict, iso3: str, inputs: dict, ran: Mapping | None = None) -> tuple[float, str]:
     """The ``rota_gain`` that goes with a resolved CHC death rate. A blend keeps each family's own adjustment: the gain
     is the one whose factor is the geometric mean of the families' factors."""
-    own_gain = _own("chc", iso3).get("rota_gain", 0.0)
     if resolved.get("parts"):
         factors, hows = [], []
         for fam, f in resolved["parts"].items():
-            g, h = rota_gain_for(iso3, f["year"], own_gain)
+            g, h = rota_for(f, iso3, ran)
             factors.append(_rota_factor(inputs, g))
             hows.append(f"{families()[fam]['short']} {h}")
         k = inputs["rota_share"] * inputs["rota_eff"] * inputs["rota_adj"]
         gm = _gm(factors) if all(x > 0 for x in factors) else 1.0
         gain = (1 - gm) / k if k and inputs.get("rota_on", 1) else 0.0
         return gain, "; ".join(hows)
-    return rota_gain_for(iso3, resolved["year"], own_gain)
+    return rota_for(resolved, iso3, ran)
 
 
 # ---------------------------------------------------------------------------------------------------- KC risk
@@ -985,14 +1040,21 @@ def kc_risk(
 
 
 def apply(
-    settings, model: str, iso3: str, inputs: dict, result_of=None, place_name: str | None = None
+    settings,
+    model: str,
+    iso3: str,
+    inputs: dict,
+    result_of=None,
+    place_name: str | None = None,
+    ran: Mapping | None = None,
 ) -> tuple[dict, list[dict]]:
     """``inputs`` (a place's, as the model will run them) with the baseline method's figures in place, and notes.
 
-    The method's figures are national; a place's own figure is moved by its country's ratio (new over the model's
-    own), so a territory pattern is kept and levelled to the chosen national figure (rule 5). Where the place is a
-    state or province GBD estimates in its own right (``place_name``, ``gbd_unit``), the area's own figures are used
-    instead (``resolve(area=...)``): GBD's for the unit, and the place's resolved value for the UN estimate."""
+    The method's figures are national; a place's own figure is moved by its country's ratio (new over the one the
+    country ran at: Labs' own from ``ran``, else the model's), so a territory pattern is kept and levelled to the
+    chosen national figure (rule 5). Where the place is a state or province GBD estimates in its own right
+    (``place_name``, ``gbd_unit``), the area's own figures are used instead (``resolve(area=...)``): GBD's for the
+    unit, and the place's resolved value for the UN estimate."""
     if model == "kc":
         return inputs, []
     area = None
@@ -1002,10 +1064,10 @@ def apply(
             "name": place_name,
             "local": {k: inputs.get(k) for k in inputs_for(model)},
         }
-    got = resolve(settings, model, iso3, result_of, area=area)
+    got = resolve(settings, model, iso3, result_of, area=area, ran=ran)
     if got is None:
         return inputs, []
-    own = _own(model, iso3)
+    own = _own(model, iso3, ran)
     out = dict(inputs)
     notes = []
     for k, v in got["values"].items():
@@ -1016,7 +1078,7 @@ def apply(
         notes.append(_note(got, k, v, settings))
     if model == "chc" and not got["fallback"]:
         full = {**engine.defaults("chc"), **out}
-        gain, how = chc_rota(got, iso3, full)
+        gain, how = chc_rota(got, iso3, full, ran)
         out["rota_gain"] = gain
         notes.append({**_note(got, "rota_gain", gain, settings), "how": how, "derived": True})
     return out, notes
@@ -1043,10 +1105,10 @@ def _note(got: dict, key: str, value: float, settings) -> dict:
 # ---------------------------------------------------------------------------------------------------- spread
 
 
-def spread(model: str, iso3: str) -> list[dict]:
+def spread(model: str, iso3: str, ran: Mapping | None = None) -> list[dict]:
     """Every family's figure for a place's set, the UN estimate first: ``[{"source", "short", "release", "year",
     "values", "superseded", "shown_only", "interval", "citation"}]``. Empty where Labs holds no other figure."""
-    figs = held(model, iso3, ("igme", "gbd", "givewell", "who_ghe"))
+    figs = held(model, iso3, ("igme", "gbd", "givewell", "who_ghe"), ran)
     if len(figs) < 2:
         return []
     _, dropped = _one_vote([f for f in figs if not families()[f["family"]].get("shown_only")])
