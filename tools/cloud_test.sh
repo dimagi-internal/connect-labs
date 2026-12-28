@@ -12,7 +12,8 @@
 # Kept in LABS_TEST_HOME (default ~/.cache/connect-labs-tests), shared by every checkout; delete it to start over:
 #   geo-<hash>     Postgres, PostGIS, GDAL and Python, from conda-forge
 #   venv-<hash>    requirements/*.txt, from PyPI: one per version of those files
-#   pg             the Postgres data. It listens on a socket only its owner can reach, never on the network
+#   pg-scram       the Postgres data. It listens on a socket only its owner can reach, never on the network, and
+#                  asks for a password as CI's does, so a test that logs in with a wrong one is refused
 # In it, one migrated database per set of migrations. Each run gets its own copy, so checkouts do not collide.
 #
 # The tests see only the variables set below, not yours: no key or token of the machine reaches them.
@@ -44,7 +45,12 @@ schema=$(git ls-files -z -- ':(glob)connect_labs/**/migrations/**' connect_labs/
   sort -z | xargs -0 sha256sum | hash_of)
 migrated=labs_migrated_$schema
 log=$ROOT/setup-$schema.log
-socket=$ROOT/socket
+pg=$ROOT/pg-scram
+socket=$ROOT/socket-scram
+# Not a secret: CI's, for a database of test data only this user can reach.
+password=postgres
+# Tests that open a connection of their own read the host, port and password from Django's settings, so all are given.
+url=postgres://postgres:$password@:5432/$socket   # a path that starts with / is the socket folder, then the name
 
 in_tests_env() { # NAME COMMAND...: a clean environment, with database NAME
   local name=$1
@@ -52,11 +58,11 @@ in_tests_env() { # NAME COMMAND...: a clean environment, with database NAME
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" LANG=C.UTF-8 TERM="${TERM:-dumb}" TMPDIR="${TMPDIR:-/tmp}" \
     PATH="$venv/bin:$geo/bin:$PATH" \
     GDAL_LIBRARY_PATH="$geo/lib/libgdal.so" GEOS_LIBRARY_PATH="$geo/lib/libgeos_c.so" \
-    PGHOST="$socket" PGUSER=postgres DATABASE_URL="postgres:///$name" \
-    SEMANTIC_TEST_DSN="host=$socket user=postgres dbname=postgres" SEMANTIC_TEST_REQUIRE_DB=1 \
+    PGHOST="$socket" PGUSER=postgres DATABASE_URL="$url/$name" \
+    SEMANTIC_TEST_DSN="host=$socket port=5432 user=postgres password=$password dbname=postgres" SEMANTIC_TEST_REQUIRE_DB=1 \
     LABS_TEST_DB_TEMPLATE=1 ANTHROPIC_API_KEY=sk-ant-dummy-key-not-real "$@"
 }
-sql() { "$geo/bin/psql" -h "$socket" -U postgres -d postgres -v ON_ERROR_STOP=1 -qtAc "$1"; }
+sql() { PGPASSWORD=$password "$geo/bin/psql" -h "$socket" -U postgres -d postgres -v ON_ERROR_STOP=1 -qtAc "$1"; }
 exists() { [ "$(sql "SELECT 1 FROM pg_database WHERE datname = '$1'")" = 1 ]; }
 drop_all() { # QUERY that names databases
   local name
@@ -64,11 +70,11 @@ drop_all() { # QUERY that names databases
 }
 
 start_postgres() {
-  if [ ! -e "$ROOT/pg/PG_VERSION" ]; then
-    rm -rf "$ROOT/pg.new"
-    "$geo/bin/initdb" -D "$ROOT/pg.new" -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8 >/dev/null
+  if [ ! -e "$pg/PG_VERSION" ]; then
+    rm -rf "$pg.new"
+    "$geo/bin/initdb" -D "$pg.new" -U postgres --auth=scram-sha-256 --pwfile=<(echo "$password") --encoding=UTF8 --locale=C.UTF-8 >/dev/null
     # Test data only: speed over surviving a crash.
-    cat >>"$ROOT/pg.new/postgresql.conf" <<EOF
+    cat >>"$pg.new/postgresql.conf" <<EOF
 listen_addresses = ''
 unix_socket_directories = '$socket'
 unix_socket_permissions = 0700
@@ -77,11 +83,11 @@ fsync = off
 synchronous_commit = off
 full_page_writes = off
 EOF
-    mv "$ROOT/pg.new" "$ROOT/pg"
+    mv "$pg.new" "$pg"
   fi
   mkdir -p -m 700 "$socket"
-  "$geo/bin/pg_ctl" -D "$ROOT/pg" status >/dev/null 2>&1 ||
-    "$geo/bin/pg_ctl" -D "$ROOT/pg" -l "$ROOT/postgres.log" -w start 9>&- >/dev/null
+  "$geo/bin/pg_ctl" -D "$pg" status >/dev/null 2>&1 ||
+    "$geo/bin/pg_ctl" -D "$pg" -l "$ROOT/postgres.log" -w start 9>&- >/dev/null
 }
 
 build() { # Each step is skipped when done, and one that was interrupted leaves nothing a later run would trust.
@@ -116,14 +122,14 @@ build() { # Each step is skipped when done, and one that was interrupted leaves 
 }
 
 ready() {
-  [ -e "$geo/.done" ] && [ -e "$venv/.done" ] && [ -e "$ROOT/pg/PG_VERSION" ] && start_postgres && exists "$migrated"
+  [ -e "$geo/.done" ] && [ -e "$venv/.done" ] && [ -e "$pg/PG_VERSION" ] && start_postgres && exists "$migrated"
 }
 
 mkdir -p -m 700 "$ROOT"
 
 case "${1:-}" in
   --stop)
-    exec "$geo/bin/pg_ctl" -D "$ROOT/pg" -m fast stop
+    exec "$geo/bin/pg_ctl" -D "$pg" -m fast stop
     ;;
   --build) # what the background process runs; not for people
     exec 9>"$ROOT/build.lock"
