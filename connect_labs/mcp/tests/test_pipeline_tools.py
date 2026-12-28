@@ -848,7 +848,13 @@ HQ_FETCHERS = {
 
 
 def _hq_schema(source_type):
-    source = {"type": source_type, "domain": "a-domain", "app_id": "app", "form_name": "Register", "case_type": "mother"}
+    source = {
+        "type": source_type,
+        "domain": "a-domain",
+        "app_id": "app",
+        "form_name": "Register",
+        "case_type": "mother",
+    }
     return {"data_source": source, "terminal_stage": "visit_level", "fields": [{"name": "age", "path": "form.age"}]}
 
 
