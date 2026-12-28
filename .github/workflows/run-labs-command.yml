@@ -27,19 +27,21 @@ name: Run Labs management command
 #
 # AWS auth is the GitHub OIDC role (secrets.AWS_ROLE_ARN); no local creds needed.
 #
-# SECURITY: the `guard` job gates only the REF (must be main) — it does NOT gate
-# the command string, which is a free-text dispatch input run verbatim as
-# `python manage.py <input>` against prod's DB and secrets. Anyone who can
-# dispatch this workflow therefore has prod-code-execution-equivalent access
-# (e.g. `shell -c ...`, `dumpdata`). This is intentional operator tooling, but
-# do not mistake the main-guard for a command allowlist. A required-reviewer
-# GitHub Environment gate is tracked in the security-audit issue.
+# SECURITY: the `guard` job gates the REF (must be main) and the COMMAND: only a named
+# management command runs. Free-form code (`shell`, `shell_plus`, `dbshell`, or a nested
+# `run_sealed`) is refused: it would run with the app's database login and every secret,
+# as nobody in particular. A one-off with no command gets a reviewed command first;
+# acting as a person goes through labs' own MCP tools. A named command still runs with
+# prod's full access, so dispatching this stays an operator's act.
+#
+# The command's TEXT stays out of the log too (the repo is public): it is read from the
+# event file, never put in a step's `env:`, which Actions prints. Only its name is shown.
 
 on:
   workflow_dispatch:
     inputs:
       command:
-        description: 'manage.py command + args (without "python manage.py"), e.g. "load_geopode_from_drive --iso NGA"'
+        description: 'manage.py command + args (without "python manage.py"), e.g. "load_geopode_from_drive --iso NGA". Free-form code (shell) is refused.'
         type: string
         required: true
       recipient:
@@ -72,6 +74,23 @@ jobs:
             echo "::error::Only runnable from main. Got: $ref"
             exit 1
           fi
+
+      - name: Refuse free-form code
+        run: |
+          python3 - <<'PY'
+          import json, os, re, shlex, sys
+          REFUSED = {"shell", "shell_plus", "dbshell", "run_sealed"}
+          try:
+              cmd = shlex.split(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["inputs"]["command"])
+          except ValueError:
+              sys.exit("::error::The command has an unclosed quote.")
+          if not cmd or not re.fullmatch(r"[a-z][a-z0-9_]*", cmd[0]):
+              sys.exit("::error::Start with the name of a management command, e.g. load_indicators.")
+          if cmd[0] in REFUSED:
+              sys.exit(f"::error::`{cmd[0]}` is refused: this workflow runs named management commands, not "
+                       "free-form code. Add a reviewed command for it, or use labs' own MCP tools.")
+          print(f"named command: {cmd[0]}")
+          PY
 
   run-command:
     name: Run management command
@@ -146,11 +165,11 @@ jobs:
 
       - name: Run command as a one-off Fargate task
         env:
-          MGMT_CMD: ${{ github.event.inputs.command }}
           RECIPIENT: ${{ github.event.inputs.recipient }}
         run: |
-          # Build the container command array safely from the input (via env, not
-          # shell interpolation, so args can't break out of the JSON / shell).
+          # Build the container command array safely from the input (read from the event
+          # file: not shell interpolation, so args can't break out of the JSON / shell,
+          # and not `env:`, which would print the whole command in this public log).
           # With a recipient the command is wrapped in run_sealed, so the task's
           # own stdout -- and therefore CloudWatch and this log -- holds only
           # ciphertext.
@@ -160,14 +179,14 @@ jobs:
           fi
           OVERRIDES=$(python3 -c "
           import json, os, shlex
-          cmd = shlex.split(os.environ['MGMT_CMD'])
+          cmd = shlex.split(json.load(open(os.environ['GITHUB_EVENT_PATH']))['inputs']['command'])
           r = os.environ.get('RECIPIENT', '')
           wrap = ['run_sealed', '--recipient', r, '--'] if r else []
           print(json.dumps({'containerOverrides': [{'name': 'web', 'command': ['python', 'manage.py'] + wrap + cmd}]}))
           ")
           # Name the command, not its arguments: a snippet or an --email arg is
           # the dispatcher's business, not every repo reader's.
-          CMD_NAME=$(python3 -c "import os,shlex; a=shlex.split(os.environ['MGMT_CMD']); print(f'{a[0]} ({len(a)-1} args)' if a else '(empty)')")
+          CMD_NAME=$(python3 -c "import json,os,shlex; a=shlex.split(json.load(open(os.environ['GITHUB_EVENT_PATH']))['inputs']['command']); print(f'{a[0]} ({len(a)-1} args)' if a else '(empty)')")
           if [ -n "$RECIPIENT" ]; then MODE=sealed; else MODE=masked; fi
           echo "Command: $CMD_NAME | output mode: $MODE"
 
