@@ -71,6 +71,20 @@ def cchq_token_or_none(user) -> str | None:
         return None
 
 
+def cchq_token_provider(user):
+    """A provider of the user's current CommCare HQ token, or None with no usable HQ login.
+
+    For headless work that reads HQ for longer than a token lives (15 minutes), or runs HQ
+    pipeline after HQ pipeline: whoever holds it asks again, so an expired token is refreshed.
+    """
+    first = cchq_token_or_none(user)
+    if first is None:
+        return None
+    # A refresh that fails falls back to the first token: HQ then refuses it with the
+    # re-auth mark (reconnect), rather than the work running with no token at all.
+    return lambda: cchq_token_or_none(user) or first
+
+
 def get_valid_cchq_access_token(user) -> str:
     """Return a non-expired CommCare HQ access_token for the given user.
 

@@ -2728,6 +2728,9 @@ class PipelineDataAccess(BaseDataAccess):
     # old behaviour: such pipelines need `request`.
     cchq_access_token: str | None = None
 
+    # The caller looked for the person's CommCare HQ login (AnalysisPipeline.cchq_login_checked).
+    cchq_login_checked = False
+
     # Definitions already read, kept only after `read_definitions_once()`.
     _definitions: dict[int, PipelineDefinitionRecord] | None = None
 
@@ -3153,7 +3156,9 @@ class PipelineDataAccess(BaseDataAccess):
         if self.request is not None:
             return pipeline_cls(self.request)
         if cchq:
-            return pipeline_cls(access_token=self.access_token, cchq_access_token=self.cchq_access_token)
+            pipeline = pipeline_cls(access_token=self.access_token, cchq_access_token=self.cchq_access_token)
+            pipeline.cchq_login_checked = self.cchq_login_checked
+            return pipeline
         return pipeline_cls(access_token=self.access_token)
 
     def execute_pipeline(self, definition_id: int, opportunity_id: int, config=None) -> dict:

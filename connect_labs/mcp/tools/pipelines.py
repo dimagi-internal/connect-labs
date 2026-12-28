@@ -599,7 +599,8 @@ def pipeline_preview(
 
             try:
                 config = pda._schema_to_config(schema_override, pipeline_id)
-                pipeline = AnalysisPipeline(access_token=token)
+                pipeline = AnalysisPipeline(access_token=token, cchq_access_token=pda.cchq_access_token)
+                pipeline.cchq_login_checked = pda.cchq_login_checked
                 raw_result = pipeline.stream_analysis_ignore_events(config, opp_id)
             except Exception as e:
                 return {"rows": [], "metadata": {"error": str(e)}}
@@ -682,6 +683,14 @@ def pipeline_preview(
                     "opportunity's own (generated) visits.",
                 )
 
+        # A CommCare HQ source is read as the caller, with the HQ login they gave labs on the
+        # web. With none, the run still serves a held copy; otherwise it says so (below).
+        if ((error_hint_schema or {}).get("data_source") or {}).get("type") in ("cchq_forms", "cchq_cases"):
+            from connect_labs.labs.integrations.commcare.cchq_tokens import cchq_token_provider
+
+            pda.cchq_access_token = cchq_token_provider(user)
+            pda.cchq_login_checked = True
+
         merged_rows: list[dict] = []
         per_opp_metadata: dict[str, dict] = {}
         first_error: str | None = None
@@ -707,11 +716,6 @@ def pipeline_preview(
 
         # If every opp errored, surface the first error with a hint.
         if not merged_rows and first_error:
-            # Special-case the "this pipeline uses cchq_forms but we have no
-            # web session" failure. Without this, callers see a generic
-            # UPSTREAM_ERROR and can't tell that the problem is structural
-            # (the pipeline simply cannot run via MCP today) rather than a
-            # transient failure worth retrying.
             if "Google Drive source: " in first_error:
                 # The user's to fix (authorize, share, membership, file shape) -- not an
                 # upstream failure, and no SQL hint applies.
@@ -720,17 +724,30 @@ def pipeline_preview(
                     for m in ("authorized", "not a member", "who is reading", "manages program", "no opportunity")
                 )
                 raise MCPToolError("PERMISSION_DENIED" if denied else "BAD_REQUEST", first_error)
-            if "headless context" in first_error or "cchq_forms" in first_error.lower():
+            from connect_labs.labs.integrations.commcare.api_client import (
+                CCHQ_EXPIRED_MARK,
+                CCHQ_HEADLESS_MARK,
+                CCHQ_REAUTH_MARK,
+            )
+
+            if any(m in first_error for m in (CCHQ_HEADLESS_MARK, CCHQ_EXPIRED_MARK, CCHQ_REAUTH_MARK)):
+                # No CommCare HQ login on file, or HQ refused the one there is. The caller's
+                # to fix, and a retry before they do fails the same way.
+                no_login = CCHQ_HEADLESS_MARK in first_error
                 raise MCPToolError(
                     "UPSTREAM_ERROR",
-                    f"Pipeline execution error: {first_error}",
+                    (
+                        "This pipeline reads CommCare HQ, and labs has no working CommCare HQ login for you. "
+                        "Connect CommCare HQ at /labs/commcare/initiate/ on the labs site, then preview again."
+                        if no_login
+                        else f"Pipeline execution error: {first_error}"
+                    ),
                     details={
                         "per_opp": per_opp_metadata,
-                        "headless_cchq_forms": True,
+                        "headless_cchq_forms": no_login,
                         "remediation": (
-                            "Run the preview from the web UI (which has the "
-                            "CommCare HQ OAuth session), or change the "
-                            "pipeline's data_source.type to 'connect_csv'."
+                            "Sign in to labs in a browser, connect CommCare HQ at "
+                            "/labs/commcare/initiate/, then preview again."
                         ),
                     },
                 )

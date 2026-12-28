@@ -142,16 +142,11 @@ class CCHQHeadlessError(Exception):
     Raised when CCHQ access is attempted from a headless / non-web context
     (no Django ``request``).
 
-    CommCare HQ access in labs is gated by a per-user OAuth token kept in
-    ``request.session["commcare_oauth"]``. The MCP server, management
-    commands, and other request-less callers do not have a session to
-    read from, so any pipeline whose data source is ``cchq_forms`` cannot
-    run via those entry points today.
-
-    Surfacing this as a typed exception (instead of a NoneType crash) lets
-    callers — notably the ``pipeline_preview`` MCP tool — translate it into
-    a clean, actionable error: "this pipeline uses cchq_forms; preview it
-    from the web UI, or convert it to a connect_csv data source".
+    CommCare HQ access in labs is gated by a per-user OAuth token. A web request reads
+    it from the session; the MCP server, scheduled tasks and management commands have
+    none, so they must pass the person's stored token as ``cchq_access_token``
+    (``cchq_tokens.cchq_token_provider(user)``). This is raised when they did not, or
+    when the person has no stored login.
     """
 
 
@@ -301,7 +296,7 @@ class CommCareDataAccess:
             raise CCHQHeadlessError(
                 "CommCare HQ access requires a web session OAuth token, "
                 "but this call is running in a headless context (no request) "
-                "with no cchq_access_token provided. Pipelines that use the "
+                "and no cchq_access_token was provided. Pipelines that use the "
                 "cchq_forms/cchq_cases data sources can only be executed from "
                 "the web UI, or headlessly by passing a token obtained via "
                 "get_valid_cchq_access_token(user). To exercise the pipeline "

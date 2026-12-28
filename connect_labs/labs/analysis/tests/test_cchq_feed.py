@@ -313,12 +313,12 @@ def test_the_full_check_removes_a_form_hq_no_longer_has_and_the_fingerprint_move
 
 @pytest.mark.django_db
 def test_with_no_commcare_access_a_recent_slot_is_served_then_refused_as_the_whole_fetch_was(hq):
-    from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+    from connect_labs.labs.integrations.commcare.api_client import CCHQ_HEADLESS_MARK, CCHQHeadlessError
 
     def headless(cchq):
         return incremental.maintain_raw(forms_config(), OPP, access_token="connect-tok", cchq=cchq)
 
-    with pytest.raises(CCHQHeadlessError):
+    with pytest.raises(CCHQHeadlessError, match=CCHQ_HEADLESS_MARK):
         headless(None)  # never filled: no silent empty slot
     catch_up()
     before, calls = stamps(), len(hq.hq.calls)
