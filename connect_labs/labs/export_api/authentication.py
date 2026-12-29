@@ -31,7 +31,7 @@ class MCPTokenAuthentication(BaseAuthentication):
         raw = header[len(_BEARER_PREFIX) :].strip()
         token = MCPAccessToken.verify(raw)
         if token is None:
-            raise AuthenticationFailed("Invalid or expired token")
+            raise AuthenticationFailed(MCPAccessToken.refusal(raw, "Invalid or expired token"))
         # This API serves visit data (user_visits, completed_works, ...), so only a
         # full-access token may use it. Anything else is refused, including a
         # scope added later that nobody taught this check about.

@@ -534,7 +534,12 @@ export async function proxyFetch(
   }
   const buffer = await readCapped(response, LIMITS.fetchResultBytes);
   const out: Record<string, string> = {};
-  for (const name of ['content-type', 'content-disposition', 'retry-after']) {
+  for (const name of [
+    'content-type',
+    'content-disposition',
+    'retry-after',
+    PREVIEW_RETRY_HEADER,
+  ]) {
     const v = response.headers.get(name);
     if (v) out[name] = v;
   }
@@ -757,6 +762,9 @@ export interface WorkflowHandlers {
   notify(message: string): void;
   /** A read `id` is waiting on a cold cache, or has stopped waiting (../warming.ts). */
   warming?(id: number, warming: Warming | null): void;
+  /** The report's last build failed and the server is keeping that failure: reading
+   * `retryHref` starts a new one. Null once an answer comes with no failure. */
+  previewFailed?(retryHref: string | null): void;
   /**
    * The host's own question, in its own words: "This workflow wants to <label>,
    * as you." Resolves true on the person's yes.
@@ -834,6 +842,29 @@ function isColdRead(checked: CheckedRequest): boolean {
   }
 }
 
+/** On a preview answer whose build failed: the id of the failure the server keeps
+ * (workflow/preview_build.py `keep_failure`). `?retry=<id>` builds again, once. */
+export const PREVIEW_RETRY_HEADER = 'x-labs-preview-retry';
+
+const PREVIEW_RE = /\/labs\/workflow\/api\/run\/\d+\/snapshot\/preview\/$/;
+
+function isPreviewRead(checked: CheckedRequest): boolean {
+  try {
+    return (
+      checked.method === 'GET' &&
+      PREVIEW_RE.test(new URL(checked.href).pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function withRetry(href: string, id: string): string {
+  const url = new URL(href);
+  url.searchParams.set('retry', id);
+  return url.toString();
+}
+
 /** A cold cache's 202, read off a proxied answer. The body is only decoded for a 202. */
 function jsonOfAnswer(answer: FetchAnswer): unknown {
   try {
@@ -873,6 +904,9 @@ export function createDispatcher(
   const noun = mode === 'workflow' ? 'workflow' : 'page';
   const recent: number[] = [];
   const grants = new Map<string, { until: number; left: number }>();
+  // Failed previews the server is keeping, by address: a render's own Retry asks the
+  // same address again, which alone would only be told of the same failure.
+  const failedPreviews = new Map<string, string>();
   const streams = new Map<string, AbortController>();
   const streamOpens: number[] = [];
   const jobStarts: number[] = [];
@@ -1351,6 +1385,13 @@ export function createDispatcher(
         if (checked.gate === 'effect') {
           await allowEffect(checked);
         }
+        const address = checked.href;
+        const preview = isPreviewRead(checked);
+        const failure = preview ? failedPreviews.get(address) : undefined;
+        // Only on a click: a render that asks again by itself must not build again.
+        if (failure && options.hasActivation()) {
+          checked = { ...checked, href: withRetry(address, failure) };
+        }
         const once = () =>
           w.fetch(checked, {
             headers: params.headers,
@@ -1364,6 +1405,12 @@ export function createDispatcher(
           checked.method === 'GET' ? waitOutWarming(w, attempt) : attempt();
         return limited(async () => {
           const answer = await read();
+          if (preview) {
+            const id = answer.headers[PREVIEW_RETRY_HEADER];
+            if (id) failedPreviews.set(address, id);
+            else failedPreviews.delete(address);
+            w.previewFailed?.(id ? withRetry(address, id) : null);
+          }
           if (checked.startsJob && answer.status < 300) rememberJob(answer);
           if (checked.remembersPipelines && answer.status < 300) {
             rememberPipelines(answer);

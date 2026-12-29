@@ -10,7 +10,7 @@
 
 {% block content %}
 {% csrf_token %}
-<div class="flex flex-col gap-4 w-full max-w-full" x-data="auditListPage()" data-cancel-url="{% url 'audit:audit_job_cancel' job_id=0 %}" data-delete-url="{% url 'audit:audit_delete' session_id=0 %}">
+<div class="flex flex-col gap-4 w-full max-w-full" x-data="auditListPage()" data-cancel-url="{% url 'audit:audit_job_cancel' job_id=0 %}" data-retry-url="{% url 'audit:audit_job_retry' job_id=0 %}" data-delete-url="{% url 'audit:audit_delete' session_id=0 %}">
   <!-- Running Jobs Section -->
   <template x-if="runningJobs.length > 0">
     <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
@@ -87,6 +87,13 @@
             </template>
             <template x-if="job.status === 'failed' && job.error">
               <p class="text-xs text-red-600 mt-2" x-text="job.error"></p>
+            </template>
+            <template x-if="job.status === 'failed' && job.can_retry">
+              <button @click.stop="retryJob(job.id)"
+                      :disabled="job.retrying"
+                      type="button"
+                      class="mt-2 inline-flex items-center px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50"
+                      x-text="job.retrying ? 'Starting...' : 'Try again'"></button>
             </template>
           </div>
         </template>
@@ -287,6 +294,8 @@ function auditListPage() {
             total: job.progress?.total || 0,
             result: job.result,
             error: job.error,
+            can_retry: job.can_retry === true,
+            retrying: false,
             cancelling: false,
           }));
 
@@ -347,6 +356,8 @@ function auditListPage() {
             total: job.progress?.total || 0,
             result: job.result,
             error: job.error,
+            can_retry: job.can_retry === true,
+            retrying: existingJobs[job.id]?.retrying || false,
             cancelling: existingJobs[job.id]?.cancelling || false,
           }));
 
@@ -375,6 +386,24 @@ function auditListPage() {
 
     clearCompletedJobs() {
       this.runningJobs = this.runningJobs.filter(j => j.status === 'pending' || j.status === 'running');
+    },
+
+    async retryJob(jobId) {
+      const job = this.runningJobs.find(j => j.id === jobId);
+      if (!job || job.retrying) return;
+      job.retrying = true;
+      try {
+        const response = await fetch(this.$root.dataset.retryUrl.replace('/0/', `/${jobId}/`), {
+          method: 'POST',
+          headers: { 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]')?.value },
+        });
+        const data = await response.json();
+        if (!data.success) alert(data.error || 'Could not start it again');
+        await this.loadJobs();
+      } catch (e) {
+        job.retrying = false;
+        alert('Could not start it again. Refresh the page and try once more.');
+      }
     },
 
     async cancelJob(jobId) {

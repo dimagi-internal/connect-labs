@@ -163,10 +163,27 @@ class _BearerChallenge:
     def _had_token(scope) -> bool:
         return any(key.lower() == b"authorization" and value.strip() for key, value in scope.get("headers", []))
 
-    def _challenge(self, had_token: bool) -> bytes:
+    @staticmethod
+    async def _expired_on(scope):
+        """The day the Personal Access Token on this request expired, else None. Only whoever
+        holds a token can ask, and only of that token (``MCPAccessToken.expired_on``)."""
+        from connect_labs.mcp.models import MCPAccessToken
+
+        raw = next((v for k, v in scope.get("headers", []) if k.lower() == b"authorization"), b"").decode("latin-1")
+        if not raw.lower().startswith("bearer "):
+            return None
+        try:
+            return await sync_to_async(MCPAccessToken.expired_on, thread_sensitive=True)(raw[len("Bearer ") :].strip())
+        except Exception:  # noqa: BLE001 -- the refusal stands without its reason
+            logger.warning("could not tell whether a refused MCP token had expired", exc_info=True)
+            return None
+
+    def _challenge(self, had_token: bool, expired_on=None) -> bytes:
         parts = ['Bearer realm="labs-mcp"']
         if had_token:
             parts.append('error="invalid_token"')
+        if expired_on:
+            parts.append(f'error_description="The token expired on {expired_on.isoformat()}"')
         # Only point at metadata this instance actually serves: an instance with
         # no public origin offers no sign-in, and naming another one's would send
         # the user somewhere that cannot issue a token for this server.
@@ -177,7 +194,7 @@ class _BearerChallenge:
             parts.append(f'scope="{oauth.resource_scope(self.restricted)}"')
         return ", ".join(parts).encode()
 
-    def _body(self, had_token: bool) -> bytes:
+    def _body(self, had_token: bool, expired_on=None) -> bytes:
         tokens_url = (
             f"{oauth.public_base_url()}/labs/mcp/tokens/" if oauth.sign_in_configured() else "/labs/mcp/tokens/"
         )
@@ -196,9 +213,13 @@ class _BearerChallenge:
             body = {
                 "error": "invalid_token",
                 "error_description": (
-                    "The bearer token on this request is not one this server accepts: it is unknown, "
-                    "expired or revoked. " + ways_in
-                ),
+                    f"The Personal Access Token on this request expired on {expired_on.isoformat()} (UTC): "
+                    "its owner has to make a new one. "
+                    if expired_on
+                    else "The bearer token on this request is not one this server accepts: it is unknown, "
+                    "expired or revoked. "
+                )
+                + ways_in,
             }
         else:
             body = {
@@ -218,22 +239,22 @@ class _BearerChallenge:
             return
 
         had_token = self._had_token(scope)
-        challenge = self._challenge(had_token)
-        error_body = self._body(had_token)
 
         # Rewriting the body means the upstream Content-Length is wrong, so the
         # start message is held until the body is in hand.
-        state = {"is_401": False, "start": None}
+        state = {"is_401": False, "start": None, "body": b""}
 
         async def _send(message):
             if message["type"] == "http.response.start":
                 if message.get("status") == 401:
+                    expired_on = await self._expired_on(scope) if had_token else None
+                    error_body = state["body"] = self._body(had_token, expired_on)
                     headers = [
                         (k, v)
                         for (k, v) in message.get("headers", [])
                         if k.lower() not in (b"www-authenticate", b"content-length", b"content-type")
                     ]
-                    headers.append((b"www-authenticate", challenge))
+                    headers.append((b"www-authenticate", self._challenge(had_token, expired_on)))
                     headers.append((b"content-type", b"application/json"))
                     headers.append((b"content-length", str(len(error_body)).encode()))
                     state["is_401"] = True
@@ -247,7 +268,7 @@ class _BearerChallenge:
                 if message.get("more_body"):
                     return
                 await send(state["start"])
-                await send({"type": "http.response.body", "body": error_body, "more_body": False})
+                await send({"type": "http.response.body", "body": state["body"], "more_body": False})
                 state["is_401"] = False
                 return
 

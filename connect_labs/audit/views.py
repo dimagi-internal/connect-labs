@@ -29,12 +29,14 @@ from django.utils.decorators import method_decorator
 from django.views.generic import DetailView, TemplateView, View
 from django_tables2 import SingleTableView
 
+from connect_labs.audit import creation_state
 from connect_labs.audit.analysis_config import extract_additional_case_info, extract_images_with_question_ids
 from connect_labs.audit.classifier_fail_sync import sync_after_save
 from connect_labs.audit.data_access import (
     AuditDataAccess,
     ImageDownloadError,
     filter_audit_sessions,
+    mark_audit_creation_cancelled,
     parse_session_id_filter,
 )
 from connect_labs.audit.image_source import normalize_image_source
@@ -2014,23 +2016,22 @@ class ExperimentAuditCreateAsyncAPIView(LoginRequiredMixin, View):
             # Now queue the Celery task with the pre-generated task ID
             from connect_labs.audit.tasks import run_audit_creation
 
-            run_audit_creation.apply_async(
-                kwargs={
-                    "access_token": access_token,
-                    "username": username,
-                    "opportunities": opportunity_dicts,
-                    "criteria": criteria,
-                    "visit_ids": visit_ids or None,
-                    "flw_visit_ids": flw_visit_ids or None,
-                    "template_overrides": template_overrides or None,
-                    "workflow_run_id": workflow_run_id,
-                    "ai_agent_id": ai_agent_id,  # Optional AI agent to run
-                    "ai_auto_apply_actions": ai_auto_apply_actions,
-                    "image_audits": image_audits,
-                    "context_fields": context_fields,
-                },
-                task_id=task_id,
-            )
+            kwargs = {
+                "access_token": access_token,
+                "username": username,
+                "opportunities": opportunity_dicts,
+                "criteria": criteria,
+                "visit_ids": visit_ids or None,
+                "flw_visit_ids": flw_visit_ids or None,
+                "template_overrides": template_overrides or None,
+                "workflow_run_id": workflow_run_id,
+                "ai_agent_id": ai_agent_id,  # Optional AI agent to run
+                "ai_auto_apply_actions": ai_auto_apply_actions,
+                "image_audits": image_audits,
+                "context_fields": context_fields,
+            }
+            creation_state.remember(task_id, username, kwargs)
+            run_audit_creation.apply_async(kwargs=kwargs, task_id=task_id)
 
             logger.info(f"[AuditCreateAsync] Queued task {task_id} for user {username}")
 
@@ -2067,11 +2068,28 @@ class AuditCreationJobsAPIView(LoginRequiredMixin, View):
             filtered_jobs = []
             for job in jobs:
                 status = job.get("status", "")
-                if status in ("pending", "running"):
+                task_id = job.get("task_id")
+                if status in ("pending", "running", "failed") and creation_state.lost(task_id):
+                    # Its worker was killed, so nothing else will ever say so. Shown for a day, not an
+                    # hour: whoever started it may not be looking.
+                    job["can_retry"] = creation_state.can_retry(task_id, request.user.username)
+                    job["error"] = creation_state.lost_message(task_id, retry=job["can_retry"])
+                    if status != "failed":
+                        job["status"] = "failed"
+                        self._record_lost(data_access, job)
+                    filtered_jobs.append(job)
+                elif status in ("pending", "running") and creation_state.abandoned(task_id, job.get("updated_at")):
+                    job["status"], job["error"] = "failed", creation_state.ABANDONED
+                    self._record_lost(data_access, job)
+                    filtered_jobs.append(job)
+                elif status in ("pending", "running"):
                     filtered_jobs.append(job)
                 elif status in ("completed", "failed"):
                     # Include if created within last hour
                     created_at = job.get("created_at", "")
+                    if status == "failed":
+                        # When it failed: one that ran for over an hour was never shown.
+                        created_at = job.get("updated_at") or created_at
                     if created_at > one_hour_ago:
                         filtered_jobs.append(job)
 
@@ -2088,6 +2106,79 @@ class AuditCreationJobsAPIView(LoginRequiredMixin, View):
         finally:
             if data_access:
                 data_access.close()
+
+    def _record_lost(self, data_access, job):
+        """Say it on the job record too, for when the loss itself is no longer remembered."""
+        try:
+            data_access.update_audit_creation_job(job_id=job["id"], username=None, status="failed", error=job["error"])
+        except Exception:
+            logger.warning("Could not mark lost audit creation job %s failed", job["id"], exc_info=True)
+
+
+class AuditCreationJobRetryAPIView(LoginRequiredMixin, View):
+    """Start again an audit creation whose worker was killed before it made any audit."""
+
+    def post(self, request, job_id):
+        import uuid
+
+        from connect_labs.audit.tasks import run_audit_creation
+
+        access_token = (request.session.get("labs_oauth") or {}).get("access_token")
+        if not access_token:
+            return JsonResponse({"error": "Not authenticated"}, status=401)
+        data_access = None
+        lost_id = None
+        handed_over = False
+        try:
+            data_access = AuditDataAccess(request=request)
+            # The caller's own read of the job, so nobody retries one they cannot see.
+            job = next((j for j in data_access.get_audit_creation_jobs() if j["id"] == job_id), None)
+            if job is None:
+                return JsonResponse({"error": "Job not found"}, status=404)
+            kwargs = creation_state.take_for_retry(job["task_id"], request.user.username)
+            if kwargs is None:
+                return JsonResponse(
+                    {
+                        "error": "This audit cannot be started again from here: only the person who created it "
+                        "can, once, within a day, and only when it had made no audit. Create it again instead."
+                    },
+                    status=409,
+                )
+            lost_id = job["task_id"]
+            task_id = str(uuid.uuid4())
+            data_access.update_audit_creation_job(
+                job_id=job_id,
+                username=request.user.username,
+                status="pending",
+                progress={"current_stage": 0, "total_stages": 4, "message": "Starting again..."},
+                task_id=task_id,
+            )
+            handed_over = True
+            creation_state.remember(task_id, request.user.username, kwargs)
+            run_audit_creation.apply_async(kwargs={**kwargs, "access_token": access_token}, task_id=task_id)
+            stopped, lost_id, handed_over = lost_id, None, False  # it is running: nothing to hand back
+            # Should the first run be alive after all, it stops before it makes an audit.
+            mark_audit_creation_cancelled(stopped)
+            return JsonResponse({"success": True, "task_id": task_id, "job_id": job_id})
+        except Exception:
+            logger.exception("Failed to retry audit creation job %s", job_id)
+            if lost_id:
+                creation_state.give_back(lost_id)
+            if handed_over:
+                self._hand_back(data_access, job_id, lost_id)
+            return JsonResponse({"error": "An internal error occurred"}, status=500)
+        finally:
+            if data_access:
+                data_access.close()
+
+    def _hand_back(self, data_access, job_id, lost_id):
+        """It could not be queued: the job is the lost one's again, so it can be retried."""
+        try:
+            data_access.update_audit_creation_job(
+                job_id=job_id, username=None, status="failed", error=creation_state.LOST_RETRY, task_id=lost_id
+            )
+        except Exception:
+            logger.warning("Could not hand audit creation job %s back", job_id, exc_info=True)
 
 
 class AuditCreationJobCancelAPIView(LoginRequiredMixin, View):
@@ -2163,6 +2254,20 @@ class AuditCreationProgressStreamView(CeleryTaskStreamView):
         """Extract task ID from URL kwargs."""
         return self.kwargs.get("task_id")
 
+    def build_progress_data(self, state: str, info: dict) -> dict:
+        return creation_progress(self.kwargs.get("task_id"), state, info)
+
+
+def creation_progress(task_id: str, state: str, info) -> dict:
+    """A creation's progress, or that it failed when its worker was killed: Celery's own record then
+    says "in progress" for good, or names a signal number."""
+    from connect_labs.labs.analysis.sse_streaming import build_task_progress
+
+    if state not in ("SUCCESS", "REVOKED") and creation_state.lost(task_id):
+        message = creation_state.lost_message(task_id)
+        return {"status": "failed", "message": message, "error": message}
+    return build_task_progress(state, info)
+
 
 class AuditCreationStatusAPIView(LoginRequiredMixin, View):
     """JSON status endpoint for audit creation (the poll-first transport).
@@ -2175,11 +2280,9 @@ class AuditCreationStatusAPIView(LoginRequiredMixin, View):
     def get(self, request, task_id):
         from celery.result import AsyncResult
 
-        from connect_labs.labs.analysis.sse_streaming import build_task_progress
-
         result = AsyncResult(task_id)
         info = result.info if isinstance(result.info, dict) else {}
-        return JsonResponse(build_task_progress(result.state, info))
+        return JsonResponse(creation_progress(task_id, result.state, info))
 
 
 class ExperimentOpportunitySearchAPIView(LoginRequiredMixin, View):

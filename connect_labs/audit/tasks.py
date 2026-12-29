@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import NamedTuple
 
 from config import celery_app
+from connect_labs.audit import creation_state
 from connect_labs.audit.data_access import (
     AuditCriteria,
     AuditDataAccess,
@@ -1326,6 +1327,7 @@ def _run_duplicate_detection_on_sessions(
 
 
 @celery_app.task(bind=True)
+@creation_state.watched
 def run_audit_creation(
     self,
     access_token: str,
@@ -1709,12 +1711,17 @@ def run_audit_creation(
         # Cooperative cancellation: if the user cancelled while we were fetching
         # visits / extracting images, abort BEFORE creating any session so a
         # reverted creation can't leave a stray session behind.
-        if is_audit_creation_cancelled(cancel_key):
+        def stop_if_cancelled():
+            if not is_audit_creation_cancelled(cancel_key):
+                return None
             logger.info(f"[AuditCreation] Task {task_id} cancelled before session creation — aborting")
             _update_job_progress(
                 data_access, task_id, username, status="cancelled", message="Cancelled before session creation"
             )
             return {"success": False, "cancelled": True, "sessions": []}
+
+        if stopped := stop_if_cancelled():
+            return stopped
 
         # =========================================================================
         # STAGE 3: Create session(s)
@@ -1734,6 +1741,11 @@ def run_audit_creation(
             message=msg,
         )
 
+        creation_state.making_audits(task_id)
+        # Again, now that the mark is there: "Try again" sets the flag before it looks for the mark
+        # (creation_state.take_for_retry), so a run it took for dead makes no second copy.
+        if stopped := stop_if_cancelled():
+            return stopped
         sessions_created = []
         dup_detection_targets = []
         session_title = criteria.get("title", "")

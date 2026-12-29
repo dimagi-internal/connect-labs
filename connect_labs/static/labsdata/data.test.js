@@ -81,6 +81,8 @@ function mount({
   holdLoad = false,
   // The space's artifacts (GET artifacts/), and whether a draft's data is all synthetic.
   artifacts = [],
+  // What running an artifact's queries answers, when not the one good query.
+  artifactResults = null,
   // The space's kept tables (GET tables/).
   tables = [],
   draftGenerated = true,
@@ -235,7 +237,9 @@ function mount({
           code: 'function A() { return <b>saved</b>; }',
           queries: [{ name: 'by_month', sql: 'SELECT 6', max_rows: 50 }],
         },
-        results: { by_month: { columns: ['n'], rows: [[6]] } },
+        results: artifactResults || {
+          by_month: { columns: ['n'], rows: [[6]] },
+        },
         all_generated: draftGenerated,
       });
     if (url === '/q' && queryFails)
@@ -1662,6 +1666,63 @@ describe('artifacts', () => {
     await settle();
     expect(posts.pop().url).toBe('/sp/42/artifacts/6/run/');
     expect(drawn).toHaveLength(2);
+  });
+});
+
+describe('an artifact whose query timed out', () => {
+  // The run answers HTTP 200 with the failure beside empty rows and columns: drawn as
+  // an empty table, it read as the data being gone (15 Dec 2026).
+  const TIMED_OUT = {
+    columns: [],
+    rows: [],
+    row_count: 0,
+    error: {
+      code: 'timeout',
+      message:
+        'The query ran past 20s. Filter by date or opportunity, or aggregate.',
+    },
+  };
+  const GOOD = { columns: ['n'], rows: [[6]], row_count: 1 };
+  const open = async (artifactResults) => {
+    const page = mount({
+      space: SPACE,
+      artifacts: [
+        { id: 6, name: 'Saved art', version: 1, queries: [], versions: [] },
+      ],
+      artifactResults,
+    });
+    await settle();
+    page.document.querySelector('#ex-artifacts button.open').click();
+    await settle();
+    return page;
+  };
+
+  it('says so, with the limit, instead of drawing it empty', async () => {
+    const { document, drawn } = await open({ by_month: TIMED_OUT });
+    expect(drawn).toHaveLength(0);
+    const said = document.querySelector('[data-testid="artifact-failed"]');
+    expect(said.textContent).toContain('by_month');
+    expect(said.textContent).toContain('ran past 20s');
+    expect(said.textContent).toContain('Filter by date or opportunity');
+    expect(said.textContent).toMatch(/not .*no data/i);
+    expect(document.body.textContent).not.toContain('Running its queries…');
+  });
+
+  it('says it above the frame when its other queries ran', async () => {
+    const { document, drawn } = await open({ a: GOOD, by_month: TIMED_OUT });
+    expect(drawn).toHaveLength(1);
+    const said = document.querySelector('[data-testid="artifact-failed"]');
+    expect(said.textContent).toContain('ran past 20s');
+    expect(said.nextElementSibling.className).toContain('ex-artifact-frame');
+  });
+
+  it('a query that ran and found nothing is no failure', async () => {
+    const empty = { columns: ['n'], rows: [], row_count: 0 };
+    const { document, drawn } = await open({ by_month: empty });
+    expect(drawn).toHaveLength(1);
+    expect(document.querySelector('[data-testid="artifact-failed"]')).toBe(
+      null,
+    );
   });
 });
 

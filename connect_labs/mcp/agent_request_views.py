@@ -30,7 +30,8 @@ def _agent(request):
     raw = header[len("Bearer ") :].strip() if header.lower().startswith("bearer ") else ""
     token = MCPAccessToken.verify(raw)
     if token is None:
-        response = JsonResponse({"error": {"code": "UNAUTHORIZED", "message": "Missing or invalid token"}}, status=401)
+        message = MCPAccessToken.refusal(raw, "Missing or invalid token")
+        response = JsonResponse({"error": {"code": "UNAUTHORIZED", "message": message}}, status=401)
         response["WWW-Authenticate"] = 'Bearer realm="labs-mcp"'
         return None, response
     token.touch()

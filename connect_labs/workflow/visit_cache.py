@@ -45,6 +45,7 @@ from datetime import timedelta
 from typing import Any
 
 from connect_labs.workflow.cache_warm import WarmSlot
+from connect_labs.workflow.preview_build import belongs_to_viewer, keep_fill_failure
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,24 @@ def _feed_only(managers) -> bool:
     return True
 
 
+class PipelineRunFailed(RuntimeError):
+    """A pipeline's run ended in an error, which `execute_pipeline` returns as text. `refused_viewer`: it was
+    who it ran as that was refused, so another person's run may work (`belongs_to_viewer` reads it)."""
+
+    def __init__(self, message: str, *, refused_viewer: bool = False):
+        super().__init__(message)
+        self.refused_viewer = refused_viewer
+
+
+def _raise_if_failed(pipeline_id: int, result: dict) -> None:
+    metadata = result.get("metadata") or {}
+    if metadata.get("error"):
+        raise PipelineRunFailed(
+            f"pipeline {pipeline_id} failed: {metadata['error']}",
+            refused_viewer=bool(metadata.get("refused_viewer")),
+        )
+
+
 def ensure_visit_cache(
     data_access,
     definition_id: int,
@@ -371,9 +390,7 @@ def ensure_visit_cache(
                         f"{len(pipeline_ids)} up to date."
                     )
                     result = run_pipeline(opp, pid) or {}
-                    error = (result.get("metadata") or {}).get("error")
-                    if error:
-                        raise RuntimeError(f"pipeline {pid} failed: {error}")
+                    _raise_if_failed(pid, result)
                     slot["raw"] = "maintained" if _is_feed(mgr) else "filled by run"
                     slot["computed"] = "held" if (result.get("metadata") or {}).get("from_cache") else "recomputed"
                     slot["rows"] = len(result.get("rows") or [])
@@ -401,9 +418,7 @@ def ensure_visit_cache(
                 filled_by_run = not after
                 stage(f"Loading visit data: {where}preparing data set {pipeline_index} of {len(pipeline_ids)}.")
                 result = run_pipeline(opp, pid) or {}
-                error = (result.get("metadata") or {}).get("error")
-                if error:
-                    raise RuntimeError(f"pipeline {pid} failed: {error}")
+                _raise_if_failed(pid, result)
                 slot["computed"] = "held" if (result.get("metadata") or {}).get("from_cache") else "recomputed"
                 slot["rows"] = len(result.get("rows") or [])
                 if filled_by_run:
@@ -412,6 +427,8 @@ def ensure_visit_cache(
             except Exception as e:  # noqa: BLE001 -- one opportunity must not cost the rest
                 logger.warning("visit cache for opp %s pipeline %s failed", opp, pid, exc_info=True)
                 slot["error"] = str(e)
+                if belongs_to_viewer(e):
+                    slot["refused_viewer"] = True  # another person's fill may work
                 entry["ok"] = False
                 entry["error"] = entry["error"] or f"pipeline {pid}: {e}"
             entry["slots"].append(slot)
@@ -526,6 +543,9 @@ def warm_visit_cache_in_background(
                     # five more "could not be loaded" answers, each Retry a fill of up to 17
                     # minutes that died on the same refusal.
                     outcome["code"] = "cchq_reconnect"
+                    outcome["user_id"] = user_id
+                elif any(s.get("refused_viewer") for e in report["opportunities"] for s in e.get("slots") or []):
+                    outcome["user_id"] = user_id
             if then_build and not failed:
                 from connect_labs.workflow.preview_build import build_after_fill
 
@@ -540,8 +560,18 @@ def warm_visit_cache_in_background(
         except Exception as exc:  # noqa: BLE001 -- the reader is polling; it must hear what happened
             logger.warning("visit cache warm failed for workflow %s", definition_id, exc_info=True)
             outcome["error"] = str(exc) or type(exc).__name__
+            if belongs_to_viewer(exc):
+                outcome["user_id"] = user_id
             return {"error": outcome["error"]}
         finally:
+            # A lost sign-in is not kept: once they have reconnected, the next look has to load.
+            if outcome["error"] and (then_build or {}).get("needed") and outcome.get("code") != "cchq_reconnect":
+                try:
+                    outcome["kept"] = keep_fill_failure(
+                        then_build, error=outcome["error"], code=None, user_id=outcome.get("user_id")
+                    )
+                except Exception:  # noqa: BLE001 -- the reader's next poll keeps it, from the outcome
+                    logger.warning("could not keep the failed fill of workflow %s", definition_id, exc_info=True)
             if data_access is not None:
                 data_access.close()
 

@@ -16,6 +16,7 @@
     <p class="text-sm text-amber-900 mb-4">
       This is the only time the raw token will be shown. If you navigate away or refresh,
       you'll have to revoke it and create a new one.
+      {% if raw_token_expires_at %}<strong data-testid="token-stops">It stops working on {{ raw_token_expires_at|date:"Y-m-d H:i" }} UTC.</strong>{% endif %}
     </p>
 
     <div class="mb-4">
@@ -127,12 +128,17 @@
             type="number"
             id="id_ttl_days"
             name="ttl_days"
-            value="1"
+            value="{{ form_ttl_days }}"
             min="1"
             max="365"
+            required
+            aria-describedby="ttl_stops"
+            oninput="sayWhenItStops(this)"
             class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
           >
-          <p class="text-xs text-gray-400 mt-1">Max 365 days.</p>
+          <p id="ttl_stops" class="text-xs text-gray-600 mt-1" aria-live="polite">
+            It stops working on <strong>{{ form_stops_on|date:"Y-m-d" }}</strong>, and whatever uses it is refused from then on. Max 365 days.
+          </p>
         </div>
       </div>
       <fieldset>
@@ -271,6 +277,15 @@
 </div>
 
 <script>
+  function sayWhenItStops(field) {
+    const days = Number(field.value);
+    const day = document.querySelector('#ttl_stops strong');
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      day.textContent = '(enter 1 to 365 days)';
+      return;
+    }
+    day.textContent = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  }
   function copyText(elementId, button) {
     const el = document.getElementById(elementId);
     const text = el.innerText;

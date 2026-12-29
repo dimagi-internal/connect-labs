@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth import logout
@@ -11,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.shortcuts import render as django_render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from connect_labs.hqdata import purge
@@ -548,6 +550,9 @@ def connection(request: HttpRequest) -> HttpResponse:
 
 # -- API tokens ---------------------------------------------------------------
 
+#: What the form's lifetime starts at, and what a missing or unreadable one is taken as.
+TOKEN_DAYS = 90
+
 
 @hq_login_required
 def tokens(request: HttpRequest) -> HttpResponse:
@@ -559,17 +564,17 @@ def tokens(request: HttpRequest) -> HttpResponse:
     from connect_labs.mcp import token_scopes
     from connect_labs.mcp.models import MCPAccessToken
 
-    raw = None
+    made = raw = None
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "create":
             name = (request.POST.get("name") or "").strip()[:100] or "CommCare access"
             try:
-                days = int(request.POST.get("days") or 90)
+                days = int(request.POST.get("days") or TOKEN_DAYS)
             except ValueError:
-                days = 90
+                days = TOKEN_DAYS
             days = max(1, min(days, MCPAccessToken.MAX_TTL_DAYS))
-            _token, raw = MCPAccessToken.create_token(request.user, name, days, scope=token_scopes.COMMCARE)
+            made, raw = MCPAccessToken.create_token(request.user, name, days, scope=token_scopes.COMMCARE)
         elif action == "revoke":
             MCPAccessToken.objects.filter(
                 pk=request.POST.get("token_id"), user=request.user, scope=token_scopes.COMMCARE
@@ -584,6 +589,9 @@ def tokens(request: HttpRequest) -> HttpResponse:
         {
             "tokens": mine,
             "raw_token": raw,
+            "raw_token_expires_at": made.expires_at if made else None,
+            "form_days": TOKEN_DAYS,
+            "form_stops_on": timezone.now() + timedelta(days=TOKEN_DAYS),
             "mcp_url": request.build_absolute_uri("/mcp/"),
             "max_days": MCPAccessToken.MAX_TTL_DAYS,
         },

@@ -7,6 +7,7 @@ the kept answer until the cached data behind it changes. These pin that, and tha
 report without the flag is untouched.
 """
 
+import contextlib
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -269,19 +270,425 @@ def test_refresh_builds_again(monkeypatch):
     assert len(h.queued) == 2
 
 
-@pytest.mark.django_db
-def test_a_failed_build_is_said_once_then_retried(monkeypatch):
-    h = Harness(monkeypatch)
-    h.get()
-    h.build_error = RuntimeError("db went away")
+def _fail_a_build(h, error="db went away"):
+    h.build_error = RuntimeError(error)
     with pytest.raises(RuntimeError):
         h.run_worker()
-    failed = h.get()
-    assert failed.status_code == 502
-    assert "db went away" in json.loads(failed.content)["error"]
-    h.build_error = None
-    assert h.get().status_code == 202, "the reader's Retry queues a new build"
+
+
+@pytest.mark.django_db
+def test_a_failed_build_is_kept_and_said_to_every_viewer_without_building_again(monkeypatch):
+    """The failure was forgotten by the first page to read it, so the next look, or the same page's
+    next poll, started the same doomed build: one report rebuilt for over 20 minutes, 15 Dec 2026."""
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    for _ in range(4):
+        failed = h.get()
+        assert failed.status_code == 502
+        body = json.loads(failed.content)
+        assert "db went away" in body["error"] and "Try again" in body["error"]
+        assert body["retry"] and failed["X-Labs-Preview-Retry"] == body["retry"]
+    assert len(h.queued) == 1, "one failing preview, one build"
+
+
+@pytest.mark.django_db
+def test_a_shared_failure_is_one_build_for_all_viewers(monkeypatch):
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    _fail_a_build(h)
+    assert [h.get(user=u).status_code for u in (7, 8, 9)] == [502, 502, 502]
+    assert len(h.queued) == 1
+
+
+@pytest.mark.django_db
+def test_try_again_builds_once_however_often_it_is_asked(monkeypatch):
+    """`retry` names the failure it spends, so the polls of that retry, and a second viewer pressing
+    the same button, do not each start a build when the new one fails too."""
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    first = json.loads(h.get().content)["retry"]
+    assert h.get(f"?retry={first}").status_code == 202
+    assert h.get(f"?retry={first}").status_code == 202
     assert len(h.queued) == 2
+    _fail_a_build(h, "still broken")
+    again = h.get(f"?retry={first}")
+    assert again.status_code == 502 and "still broken" in json.loads(again.content)["error"]
+    assert json.loads(again.content)["retry"] != first
+    assert h.get("?retry=nonsense").status_code == 502
+    assert len(h.queued) == 2
+
+
+def _forget_the_outcome(h):
+    """As `OUTCOME_SECONDS` does: nobody looked for ten minutes."""
+    cache.delete(h.queued[-1][1]["build_key"] + ":outcome")
+
+
+@pytest.mark.django_db
+def test_a_failure_nobody_looked_at_in_time_is_still_kept(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    _forget_the_outcome(h)
+    assert h.get().status_code == 502
+    assert len(h.queued) == 1
+
+
+@pytest.mark.django_db
+def test_two_looks_at_the_same_moment_start_one_build(monkeypatch):
+    """The second look comes in while the first is reading how the build ended."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    second = []
+    real = WarmSlot.take_outcome
+
+    def take(slot):
+        found = real(slot)
+        if not second:
+            second.append(None)
+            second[0] = h.get().status_code
+        return found
+
+    monkeypatch.setattr(WarmSlot, "take_outcome", take)
+    assert (h.get().status_code, second) == (502, [502])
+    assert len(h.queued) == 1
+    failure = json.loads(h.get().content)["retry"]
+    assert h.get(f"?retry={failure}").status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_two_people_pressing_try_again_at_once_start_one_build(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    failure = json.loads(h.get().content)["retry"]
+    answers = []
+    real = preview_build.spend_failure
+
+    def spend(build_key, kept):
+        if not answers:
+            answers.append(None)
+            answers[0] = h.get(f"?retry={failure}").status_code
+        return real(build_key, kept)
+
+    monkeypatch.setattr(preview_build, "spend_failure", spend)
+    assert (h.get(f"?retry={failure}").status_code, answers) == (202, [202])
+    assert len(h.queued) == 2
+
+
+def _refused(status=401):
+    from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+
+    return LabsAPIError("Connect refused", status_code=status)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "how", ["sign-in ended", "wrapped", "pipeline not readable", "run not readable", "not a member"]
+)
+def test_a_failure_of_one_viewers_access_is_theirs_alone(monkeypatch, how):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    if how == "run not readable":
+        real = h.dao
+        h.dao = lambda: type("_NoRun", (real(),), {"get_run": lambda self, run_id, program_hint=None: None})
+        h.run_worker()
+        h.dao = real
+    else:
+        h.build_error = _refused()
+        if how == "wrapped":
+            h.build_error = RuntimeError("could not read")
+            h.build_error.__cause__ = _refused(403)
+        elif how == "pipeline not readable":
+            h.build_error = SnapshotBuildError("pipeline_not_readable", "not yours")
+            h.build_error.__cause__ = _refused(404)
+        elif how == "not a member":
+            h.build_error = PermissionError("Not a verified member of that CommCare project.")
+        with contextlib.suppress(Exception):
+            h.run_worker()
+    assert h.get(user=7).status_code == 502
+    assert h.get(user=8).status_code == 202, "somebody else's build may work"
+    assert h.queued[-1][1]["user_id"] == 8 and len(h.queued) == 2
+    h.build_error = None
+    h.run_worker()
+    assert h.get(user=8).status_code == 200
+    assert h.get(user=7).status_code == 200, "and what they built is for everybody"
+
+
+@pytest.mark.django_db
+def test_a_fill_that_lost_one_viewers_sign_in_does_not_tell_another_to_reconnect(monkeypatch):
+    from connect_labs.workflow import visit_cache
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    monkeypatch.setattr(visit_cache, "_failed_for_want_of_cchq_login", lambda report, had_token: True)
+    h.fills[-1][1]["user_id"] = 7
+    h.run_fill(failed=[10042])
+    assert h.get(user=8).status_code == 202
+    assert h.warm.delay.call_args.kwargs["user_id"] == 8
+
+
+def _pipeline_fails_with(monkeypatch, error):
+    """The fill's pipeline run ends in `error`, inside the real `execute_pipeline` and `ensure_visit_cache`."""
+    from unittest.mock import MagicMock
+
+    from connect_labs.workflow import visit_cache
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    pda = PipelineDataAccess.__new__(PipelineDataAccess)
+    pda.get_definition = lambda pid: error and SimpleNamespace(schema={"fields": []}, name="visits")
+    pda._schema_to_config = lambda schema, pid: None
+    pda._analysis_pipeline = lambda *a, **k: SimpleNamespace(
+        stream_analysis_ignore_events=MagicMock(side_effect=error)
+    )
+    slots = (lambda opp, pid: MagicMock(), lambda opp, pid: 1, pda.execute_pipeline)
+    monkeypatch.setattr(visit_cache, "_default_slot", lambda *a, **k: slots)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "how, own",
+    [
+        ("refused", True),
+        ("no access", True),
+        ("pipeline not found", True),
+        ("not in the Drive source's opportunity", True),
+        ("project not theirs", True),
+        ("server error", False),
+        ("a file of the machine", False),
+    ],
+)
+def test_a_pipeline_one_viewer_was_refused_is_not_everybodys_failed_load(monkeypatch, how, own):
+    from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
+    from connect_labs.workflow import visit_cache
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    error = RuntimeError("Analysis pipeline failed: Connect said no")
+    error.__cause__ = {
+        "refused": _refused(401),
+        "no access": _refused(403),
+        "server error": _refused(500),
+        "project not theirs": PermissionError("This sign-in can read CommCare projects only."),
+        "a file of the machine": PermissionError(13, "Permission denied"),
+        "not in the Drive source's opportunity": GDriveSourceError("you are not a member", refused_viewer=True),
+    }.get(how)
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    _pipeline_fails_with(monkeypatch, None if how == "pipeline not found" else error)
+    monkeypatch.setattr(visit_cache, "workflow_pipeline_ids", lambda definition: [11])
+    monkeypatch.setattr("connect_labs.workflow.data_access.WorkflowDataAccess", h.dao())
+    token, kwargs = h.fills[-1]
+    visit_cache.warm_visit_cache_in_background(token, **{**kwargs, "user_id": 7})
+    assert h.get(user=7).status_code == 502
+    assert h.get(user=8).status_code == (202 if own else 502)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_build_past_its_time_limit_says_so_in_plain_words(monkeypatch, wrapped):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SoftTimeLimitExceeded()
+    if wrapped:
+        h.build_error = SnapshotBuildError("builder_failed", "the builder failed: SoftTimeLimitExceeded()")
+        h.build_error.__cause__ = SoftTimeLimitExceeded()
+    with contextlib.suppress(SoftTimeLimitExceeded):
+        h.run_worker()
+    outcome = cache.get(h.queued[-1][1]["build_key"] + ":outcome")
+    answer = json.loads(h.get().content)["error"]
+    assert "took longer than Labs allows" in answer
+    assert "SoftTimeLimit" not in answer + outcome["error"]
+
+
+@pytest.mark.django_db
+def test_a_failed_fill_nobody_looked_at_in_time_is_still_kept(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    h.run_fill(failed=[10042])
+    _forget_the_outcome(h)
+    cache.delete("visit_cache:warm:5:all:outcome")
+    answer = h.get()
+    assert answer.status_code == 502
+    assert len(h.queued) == 1 and len(h.fills) == 1
+    assert h.get(f"?retry={json.loads(answer.content)['retry']}").status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_failed_catch_up_of_a_kept_answer_is_not_a_failed_build(monkeypatch):
+    """A feed refresh behind a kept answer: nothing was waiting on it, so new data still builds."""
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    h.get()
+    h.fills = [("tok", h.warm.delay.call_args.kwargs)]
+    h.fingerprint = "f2"
+    h.run_fill(failed=[10042])
+    h.feed_stale = False
+    assert json.loads(h.get().content)["refreshing"] is True
+    assert len(h.queued) == 2
+
+
+def _killed(h):
+    """The worker dies in the middle of the newest build: its claim lapses, and nothing is said."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+
+    _, kwargs = h.queued[-1]
+    slot = WarmSlot(kwargs["build_key"], token=kwargs["claim"])
+    cache.set(slot.live_key, {"token": slot.token, "running": True}, 600)
+    cache.delete(slot.key)
+
+
+@pytest.mark.django_db
+def test_a_build_killed_each_time_offers_try_again_which_builds_once(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    while len(h.queued) < 3:
+        _killed(h)
+        assert h.get().status_code == 202
+    _killed(h)
+    answers = [h.get() for _ in range(3)]
+    assert [a.status_code for a in answers] == [502] * 3
+    body = json.loads(answers[0].content)
+    assert "ran out of memory" in body["error"] and "Try again" in body["error"]
+    assert {json.loads(a.content)["retry"] for a in answers} == {body["retry"]}
+    assert len(h.queued) == 3
+    assert h.get(f"?retry={body['retry']}").status_code == 202
+    assert len(h.queued) == 4
+    _killed(h)
+    assert h.get().status_code == 502, "one press, one build"
+    assert len(h.queued) == 4
+
+
+@pytest.mark.django_db
+def test_a_build_a_deploy_stopped_is_built_again_without_asking(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SystemExit(-241)
+    with pytest.raises(SystemExit):
+        h.run_worker()
+    assert h.get().status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_save_after_a_failed_build_starts_a_new_one(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    answer = h.save()
+    assert answer.status_code == 409
+    said = json.loads(answer.content)["error"]
+    assert "db went away" in said and "built again now" in said and "press Try again" not in said
+    assert len(h.queued) == 2
+    assert "still updating" in json.loads(h.save().content)["error"] and len(h.queued) == 2
+    h.build_error = None
+    h.run_worker()
+    assert h.save().status_code == 200 and len(COMPLETED) == 1
+
+
+@pytest.mark.django_db
+def test_a_refresh_hears_how_its_own_build_ended(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get("?refresh=1")
+    _fail_a_build(h)
+    assert h.get("?refresh=1").status_code == 502
+    assert len(h.queued) == 1
+
+
+@pytest.mark.django_db
+def test_a_kept_failure_does_not_hold_back_new_data_or_a_changed_run(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    h.fingerprint = "f2"
+    assert h.get().status_code == 202, "new data builds at once"
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    h.state = {"reviewed": True}
+    assert h.get().status_code == 202, "so does a changed run"
+    assert len(h.queued) == 3
+
+
+@pytest.mark.django_db
+def test_a_refresh_builds_past_a_kept_failure(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    assert h.get("?refresh=1").status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_build_that_could_not_be_queued_is_not_kept_as_a_failure(monkeypatch):
+    """No build ran, so there is nothing to spare: the next look tries the queue again."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+
+    h = Harness(monkeypatch)
+    h.get()
+    _, kwargs = h.queued[-1]
+    WarmSlot(kwargs["build_key"], token=kwargs["claim"]).finish("the background fill could not be queued: x")
+    assert h.get().status_code == 502
+    assert h.get().status_code == 202
+
+
+@pytest.mark.django_db
+def test_a_failed_fill_is_kept_too(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    h.run_fill(failed=[10042])
+    answers = [h.get() for _ in range(3)]
+    assert [a.status_code for a in answers] == [502] * 3
+    assert json.loads(answers[-1].content)["code"] == "warm_failed"
+    assert len(h.queued) == 1 and len(h.fills) == 1 and not h.warm.delay.called
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("code", ["cold_cache", "partial_cache"])
+def test_a_cache_still_incomplete_after_its_fill_is_a_failure_not_another_round(monkeypatch, code):
+    h = Harness(monkeypatch)
+    h.cache_report = {
+        "cold_cache": code == "cold_cache",
+        "partial_cache": code == "partial_cache",
+        "cold_cache_hint": "2 of 3 opportunities have no visits",
+    }
+    h.get()
+    h.run_worker()
+    h.run_fill()
+    h.run_worker()
+    for _ in range(3):
+        answer = h.get()
+        assert answer.status_code == 502 and "no visits" in json.loads(answer.content)["error"]
+    assert h.builds == 2 and len(h.fills) == 1
 
 
 @pytest.mark.django_db
@@ -397,6 +804,9 @@ def test_a_failed_refresh_keeps_showing_the_older_answer_and_says_so(monkeypatch
     assert answer.status_code == 200
     body = json.loads(answer.content)
     assert body["stale"] is True and "db went away" in body["refresh_error"]
+    again = json.loads(h.get().content)
+    assert again["stale"] is True and again["retry"] == body["retry"], "still said, and not built again"
+    assert len(h.queued) == 2
 
 
 @pytest.mark.django_db
@@ -1230,6 +1640,7 @@ def test_save_after_a_failed_first_build_says_the_failure(monkeypatch):
     response = h.save()
     assert response.status_code == 502 and COMPLETED == []
     assert "db went away" in json.loads(response.content)["error"]
+    assert h.save().status_code == 409 and len(h.queued) == 2, "pressed again, it builds again"
 
 
 @pytest.mark.django_db
@@ -1271,7 +1682,7 @@ def test_save_while_the_feed_catches_up_waits_for_the_newer_figures(monkeypatch)
     monkeypatch.setattr(
         views,
         "_preview_on_worker",
-        lambda *a: JsonResponse({"snapshot": {"x": 1}, "refreshing": True, "cache": {}}, status=200),
+        lambda *a, **k: JsonResponse({"snapshot": {"x": 1}, "refreshing": True, "cache": {}}, status=200),
     )
     response = h.save()
     assert response.status_code == 409 and COMPLETED == []

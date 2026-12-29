@@ -105,13 +105,15 @@ class GDriveSourceError(ValueError):
 
     Every message starts with ``Google Drive source:`` so a caller that only sees
     the stringified error (a pipeline event, an MCP preview) can still tell it
-    apart from an engine failure.
+    apart from an engine failure. ``refused_viewer``: it is the caller who may not
+    read it, so somebody else may (``preview_build.belongs_to_viewer``).
     """
 
     PREFIX = "Google Drive source: "
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, refused_viewer: bool = False):
         super().__init__(message if message.startswith(self.PREFIX) else self.PREFIX + message)
+        self.refused_viewer = refused_viewer
 
 
 # --------------------------------------------------------------------------- authorization
@@ -423,12 +425,14 @@ def check_gdrive_access(
         if owns is None:
             raise GDriveSourceError(
                 "cannot confirm who is reading it or which organization manages program "
-                f"{program_id}, so it is not read. Sign in and retry."
+                f"{program_id}, so it is not read. Sign in and retry.",
+                refused_viewer=True,
             )
         if not owns:
             raise GDriveSourceError(
                 f"only members of the organization that manages program {program_id} can read this source; "
-                "membership in one of the program's opportunities is not enough."
+                "membership in one of the program's opportunities is not enough.",
+                refused_viewer=True,
             )
         return
     if opportunity_id is None or int(opportunity_id) <= 0:
@@ -436,9 +440,14 @@ def check_gdrive_access(
     verify_gdrive_authorization(data_source, opportunity_id, pipeline_id)
     ids = _caller_opportunity_ids(request, access_token)
     if ids is None:
-        raise GDriveSourceError("cannot confirm who is reading it, so it is not read. Sign in and retry.")
+        raise GDriveSourceError(
+            "cannot confirm who is reading it, so it is not read. Sign in and retry.", refused_viewer=True
+        )
     if int(opportunity_id) not in ids:
-        raise GDriveSourceError(f"you are not a member of opportunity {opportunity_id}, which this source belongs to.")
+        raise GDriveSourceError(
+            f"you are not a member of opportunity {opportunity_id}, which this source belongs to.",
+            refused_viewer=True,
+        )
 
 
 def verify_gdrive_authorization(

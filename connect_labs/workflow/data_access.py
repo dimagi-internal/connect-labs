@@ -3188,13 +3188,15 @@ class PipelineDataAccess(BaseDataAccess):
                 "rows": list of row dicts (empty on failure)
                 "metadata": dict with at least one of:
                     - {"row_count", "from_cache", "pipeline_name", "terminal_stage"} on success
-                    - {"error": <str>} on failure
+                    - {"error": <str>} on failure, with "refused_viewer": True when it failed for
+                      who it ran as (an ended sign-in, no access), so another person's run may work
         """
         from connect_labs.labs.analysis.pipeline import AnalysisPipeline, AnalysisPipelineError
 
         definition = self.get_definition(definition_id)
         if not definition:
-            return {"rows": [], "metadata": {"error": "Pipeline not found"}}
+            # Connect says the same of a pipeline this person may not read.
+            return {"rows": [], "metadata": {"error": "Pipeline not found", "refused_viewer": True}}
 
         schema = definition.schema
         if not schema:
@@ -3242,8 +3244,11 @@ class PipelineDataAccess(BaseDataAccess):
             # Tag CCHQ auth errors specifically so the FE can show
             # "Authorize CommCare HQ" instead of a generic error message.
             from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
+            from connect_labs.workflow.preview_build import belongs_to_viewer
 
             error_meta = {"error": str(e)}
+            if belongs_to_viewer(e):
+                error_meta["refused_viewer"] = True
             if isinstance(e, CCHQAuthError):
                 error_meta["auth_error"] = "commcare_hq"
                 error_meta["auth_error_domain"] = e.domain

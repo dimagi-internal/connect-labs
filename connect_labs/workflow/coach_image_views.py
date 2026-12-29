@@ -112,9 +112,10 @@ def _serve(request, token: str, serve):
     header = request.headers.get("authorization", "")
     if not header.lower().startswith(_BEARER):
         return _for_signed_in_user(request, token, serve)
-    pat = MCPAccessToken.verify(header[len(_BEARER) :].strip())
+    raw = header[len(_BEARER) :].strip()
+    pat = MCPAccessToken.verify(raw)
     if pat is None:
-        return _refuse(401, "Invalid or expired token")
+        return _refuse(401, MCPAccessToken.refusal(raw, "Invalid or expired token"))
     if pat.scope != token_scopes.COACH_IMAGES:
         return _refuse(403, "Only a coaching-pictures token may fetch coaching pictures.")
     pat.touch()

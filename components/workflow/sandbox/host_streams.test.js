@@ -662,12 +662,17 @@ describe('a read that finds a cold cache', () => {
   );
   const url = `${LABS}/labs/workflow/api/run/900/snapshot/preview/`;
 
-  function dispatcher(answers, sleep = async () => undefined) {
+  function dispatcher(
+    answers,
+    sleep = async () => undefined,
+    hasActivation = () => true,
+  ) {
     const queue = [...answers];
     const statuses = [];
     const w = {
       fetch: vi.fn(async () => queue.shift()),
       warming: (id, status) => statuses.push(status && status.message),
+      previewFailed: vi.fn(),
       notify: vi.fn(),
       queryPipelineRows: vi.fn(),
       actionKeys: () => [],
@@ -688,7 +693,7 @@ describe('a read that finds a cold cache', () => {
       },
       {
         labsOrigin: LABS,
-        hasActivation: () => true,
+        hasActivation,
         mode: 'workflow',
         routeContext: ctx(),
         workflow: w,
@@ -699,6 +704,42 @@ describe('a read that finds a cold cache', () => {
   }
   const request = (d) =>
     d({ id: 1, method: 'fetch', params: { url, method: 'GET' } });
+
+  // The server keeps a failed build for a while (preview_build.keep_failure): a render's
+  // own Retry asks the same address again, and only the host can say a person asked.
+  const failedBuild = (id) => {
+    const answer = json({ error: 'it failed', retry: id }, 502);
+    answer.headers['x-labs-preview-retry'] = id;
+    return answer;
+  };
+  const asked = (w) => w.fetch.mock.calls.map(([c]) => new URL(c.href).search);
+
+  it('asks for a new build when a person clicks the report’s own Retry', async () => {
+    const { d, w } = dispatcher([
+      failedBuild('f1'),
+      warming,
+      json({ source: 'preview' }),
+      json({ source: 'preview' }),
+    ]);
+    await request(d);
+    expect(w.previewFailed).toHaveBeenLastCalledWith(`${url}?retry=f1`);
+    await request(d);
+    expect(w.previewFailed).toHaveBeenLastCalledWith(null);
+    await request(d);
+    expect(asked(w)).toEqual(['', '?retry=f1', '?retry=f1', '']);
+  });
+
+  it('does not start a build for a render that asks again by itself', async () => {
+    const { d, w } = dispatcher(
+      [failedBuild('f1'), failedBuild('f1'), failedBuild('f1')],
+      undefined,
+      () => false,
+    );
+    await request(d);
+    await request(d);
+    await request(d);
+    expect(asked(w)).toEqual(['', '', '']);
+  });
 
   it('hands the render the final answer, and shows the viewer what is happening', async () => {
     const final = json({ source: 'preview' });
