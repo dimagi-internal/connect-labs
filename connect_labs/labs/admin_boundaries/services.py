@@ -198,10 +198,11 @@ class GeoBoundariesLoader:
             progress(f"ADM{level}: Processing {len(features)} features...")
             boundaries_to_create = []
             skipped = 0
+            country_name = (metadata.get("boundaryName") or "").strip() if level == 0 else ""
 
             for feature in features:
                 try:
-                    boundary = self._feature_to_boundary(feature, iso_code, level, geojson_url)
+                    boundary = self._feature_to_boundary(feature, iso_code, level, geojson_url, country_name)
                     if boundary:
                         boundaries_to_create.append(boundary)
                 except Exception as e:
@@ -241,8 +242,13 @@ class GeoBoundariesLoader:
             logger.error(f"[geoBoundaries/{iso_code}] ADM{level}: {error}")
             return LoadResult(iso_code=iso_code, level=level, success=False, error=error)
 
-    def _feature_to_boundary(self, feature: dict, iso_code: str, level: int, source_url: str) -> AdminBoundary | None:
-        """Convert a GeoJSON feature to an AdminBoundary model instance."""
+    def _feature_to_boundary(
+        self, feature: dict, iso_code: str, level: int, source_url: str, country_name: str = ""
+    ) -> AdminBoundary | None:
+        """Convert a GeoJSON feature to an AdminBoundary model instance.
+
+        ``country_name`` (geoBoundaries' ``boundaryName``) names a level 0 shape in place of its ``shapeName``,
+        which can be one of the country's regions: India's reads "Puducherry", Italy's "Nord-Ovest"."""
         properties = feature.get("properties", {})
         geometry_data = feature.get("geometry")
 
@@ -262,7 +268,7 @@ class GeoBoundariesLoader:
         # NOT NULL column: one such feature aborted the whole country's level. The area is
         # kept, since its land still counts, under a label that is visibly not a place name.
         shape_id = properties.get("shapeID") or ""
-        shape_name = properties.get("shapeName") or UNNAMED_AREA
+        shape_name = country_name or properties.get("shapeName") or UNNAMED_AREA
 
         if not shape_id:
             # Generate an ID if not present

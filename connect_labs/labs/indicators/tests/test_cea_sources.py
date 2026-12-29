@@ -45,6 +45,11 @@ def test_a_survey_is_dated_by_the_year_its_fieldwork_began_so_a_dhs_ties_with_th
     assert rows[2021].extra["unicef_year"] == 2022
 
 
+def test_a_survey_is_labelled_with_the_countrys_common_name_not_its_boundarys():
+    formal = {"BEN": SimpleNamespace(iso_code="BEN", name="The Republic of Benin")}
+    assert {r.source_ref.split(" ")[0] for r in unicef_national.rows_for("ors_coverage", ORS, formal)} == {"Benin"}
+
+
 def test_a_citations_publication_year_is_not_its_survey_year():
     rec = {
         "REF_AREA": "BEN",
