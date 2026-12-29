@@ -38,6 +38,7 @@ import logging
 import re
 
 from connect_labs.labs.indicators import boundaries
+from connect_labs.labs.indicators.africa import SCOPE
 from connect_labs.labs.indicators.models import License, Source
 from connect_labs.labs.indicators.sources.base import Row, http_get_bytes
 
@@ -137,7 +138,8 @@ def rows_for(measure: str, records: list[dict], adm0: dict) -> list[Row]:
     out = []
     for (iso, year), rec in sorted(best.items()):
         name = _survey_name(rec)
-        country = getattr(adm0[iso], "name", None) or iso
+        # the common name first: a boundary's own can be formal ("The Republic of Benin")
+        country = SCOPE.get(iso) or getattr(adm0[iso], "name", None) or iso
         label = _label(name, country, rec, code, year) if is_survey else _admin_label(source, rec, year)
         out.append(
             Row(
