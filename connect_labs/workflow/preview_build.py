@@ -46,6 +46,7 @@ import json
 import logging
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
@@ -546,7 +547,7 @@ def build_and_keep(access_token: str, *, heal: dict | None = None, **kwargs) -> 
     between (CloudWatch). `heal` is `{definition_id, owner_opportunity_id, scope, user_id}`, given by
     the endpoint only where it may fill on read. The build queued after the fill carries no `heal`,
     so a cache the fill cannot make whole costs one fill, never a loop."""
-    done = _build_once(access_token, **kwargs)
+    done = _build_once(access_token, can_fill=bool(heal), **kwargs)
     if heal and done.get("code") in FILL_CODES:
         try:
             queued = fill_then_build(_fresh_token(heal.get("user_id")) or access_token, heal, kwargs)
@@ -566,7 +567,8 @@ def fill_then_build(access_token: str, heal: dict, build: dict) -> bool:
     slot = visit_warm_slot(int(heal["definition_id"]))
     if slot.state():
         return False
-    then_build = {k: v for k, v in build.items() if k != "claim"}
+    # `needed`: the build cannot be made without this fill, so its failure is the build's (`keep_fill_failure`).
+    then_build = {**{k: v for k, v in build.items() if k != "claim"}, "needed": True}
     slot.queue_once(
         lambda claim: warm_visit_cache.delay(
             access_token,
@@ -587,7 +589,7 @@ def build_after_fill(access_token: str, build: dict) -> bool:
     from connect_labs.workflow.cache_warm import WarmSlot
     from connect_labs.workflow.tasks import build_preview_snapshot
 
-    build = {k: v for k, v in build.items() if k not in ("claim", "heal")}
+    build = {k: v for k, v in build.items() if k not in ("claim", "heal", "needed")}
     prefix = build.get("answer_prefix")
     if prefix is not None:
         ids = build.get("opportunity_ids") or []
@@ -608,39 +610,144 @@ def build_after_fill(access_token: str, build: dict) -> bool:
 FAILURE_SECONDS = 30 * 60
 
 
-def keep_failure(build_key: str, result_key: str, *, error: str, code: str, status: int = 502) -> dict:
+#: Said for a build, or the fill it needs, whose process was killed each time (`WarmSlot.claim` refuses it then).
+KILLED = (
+    "The report could not be built: the Labs worker building it was restarted or ran out of memory, "
+    "more than once in the last hour."
+)
+#: What Connect or CommCare HQ answers somebody whose sign-in ended, or who may not read the thing asked for.
+_REFUSED_STATUSES = (401, 403, 404)
+
+
+def belongs_to_viewer(exc: BaseException | None) -> bool:
+    """Whether a build failed for who it ran as (an ended sign-in, no access), so another viewer's may work."""
+    from connect_labs.labs.connect_tokens import ConnectReLoginRequired
+    from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
+    from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQReLoginRequired
+
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, (ConnectReLoginRequired, CCHQReLoginRequired, CCHQAuthError)):
+            return True
+        status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+        if status in _REFUSED_STATUSES:
+            return True
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    return False
+
+
+def _failure_key(build_key: str, user_id: int | None = None) -> str:
+    return f"{build_key}:failed" if user_id is None else f"{build_key}:failed:{user_id}"
+
+
+def keep_failure(
+    build_key: str,
+    result_key: str,
+    *,
+    error: str,
+    code: str,
+    status: int = 502,
+    user_id: int | None = None,
+    replace: bool = True,
+) -> dict:
     """Keep a failed build (or the fill it needed) for every later reader of the same data.
 
     `WarmSlot.take_outcome` hands an outcome to one reader and forgets it, so each look after that one
     queued the same doomed build again. This is kept beside the slot, under the `result_key` the build
     was for: new data or an edited run has another key and builds at once. `id` is what a reader's
-    "Try again" names (`failure_for`)."""
+    "Try again" names (`spend_failure`). The worker keeps it as it fails, so it is there however late the
+    first reader looks, and before the slot is free for another build.
+
+    `user_id`: the failure is this viewer's own (`belongs_to_viewer`), kept for nobody else. `replace` False:
+    of two polls that find the same failure at once, the second answers with the first's."""
     now = timezone.now()
     until = now + timedelta(seconds=FAILURE_SECONDS)
     failure = {
         "id": uuid.uuid4().hex[:12],
         "result_key": result_key,
+        "user_id": user_id,
         "code": code,
         "status": status,
+        "reason": error[:700],
         "error": (
-            f"{error} (Failed at {now:%H:%M} UTC. Opening the report does not start it again before "
+            f"{error[:700]} (Failed at {now:%H:%M} UTC. Opening the report does not start it again before "
             f"{until:%H:%M} UTC: press Try again to start it now.)"
         ),
     }
-    cache.set(build_key + ":failed", failure, FAILURE_SECONDS)
+    key = _failure_key(build_key, user_id)
+    if not replace and not cache.add(key, failure, FAILURE_SECONDS):
+        there = cache.get(key)
+        if isinstance(there, dict) and there.get("result_key") == result_key:
+            return there
+    cache.set(key, failure, FAILURE_SECONDS)
     return failure
 
 
-def failure_for(build_key: str, result_key: str, *, retry: str | None = None) -> dict | None:
-    """The kept failure of the build for `result_key`, or None. `retry` names the failure to forget:
-    only that one, so a retry's own polls never spend the failure of the build it started."""
-    failure = cache.get(build_key + ":failed")
-    if not isinstance(failure, dict) or failure.get("result_key") != result_key:
-        return None
-    if retry and retry == failure.get("id"):
-        cache.delete(build_key + ":failed")
-        return None
-    return failure
+def failure_for(build_key: str, result_key: str, *, user_id: int | None) -> dict | None:
+    """The kept failure of the build for `result_key` that this viewer may be told: everybody's, or their own."""
+    for key in (_failure_key(build_key), _failure_key(build_key, user_id)):
+        failure = cache.get(key)
+        if isinstance(failure, dict) and failure.get("result_key") == result_key:
+            return failure
+    return None
+
+
+def spend_failure(build_key: str, failure: dict) -> bool:
+    """Forget a kept failure, because a person asked to build again. True for the first to ask: a second one,
+    however late, must not forget the failure of the build the first one started."""
+    if not cache.add(f"{build_key}:spent:{failure['id']}", True, FAILURE_SECONDS):
+        return False
+    cache.delete(_failure_key(build_key, failure.get("user_id")))
+    return True
+
+
+def keep_fill_failure(build: dict, *, error: str, code: str | None, user_id: int | None) -> str:
+    """Keep the failure of a fill that `build` (build_and_keep's kwargs) needed, for the data as it is now:
+    the fill may have changed some of it before failing. Returns the build key it is kept under."""
+    ids, slots = build.get("opportunity_ids") or [], build.get("slots")
+    forget_fingerprint(ids, slots)
+    keep_failure(
+        build["build_key"],
+        build["answer_prefix"] + data_fingerprint(ids, slots),
+        error=fill_error(error, code),
+        code="warm_failed",
+        user_id=user_id,
+    )
+    return build["build_key"]
+
+
+def fill_error(error: str, code: str | None) -> str:
+    return KILLED if code == "fill_lost" else f"The report's data could not be loaded: {error}"
+
+
+@contextmanager
+def _keeping_its_failure(slot, outcome: dict, *, build_key: str, user_id: int | None, can_fill: bool):
+    """Inside `WarmSlot.running`, so before it gives the slot up: keep the build's failure, unless a fill is
+    what it needs next (`can_fill`) or the cache was simply empty, which is found before any work."""
+
+    def keep(error: str, *, own: bool, code: str = "build_failed", status: int = 502) -> None:
+        if outcome.get("result_key") and not slot.superseded():
+            whose = user_id if own else None
+            keep_failure(build_key, outcome["result_key"], error=error, code=code, status=status, user_id=whose)
+            outcome["kept"] = True
+
+    try:
+        yield
+    except Exception as exc:
+        reason = str(exc) or type(exc).__name__
+        keep(f"The report could not be built: {reason}", own=belongs_to_viewer(exc))
+        raise
+    error, code = outcome.get("error"), outcome.get("code")
+    if not error:
+        return
+    if code not in FILL_CODES:
+        keep(f"The report could not be built: {error}", own=bool(outcome.get("own")))
+    elif outcome.get("after_fill"):
+        # A cache still incomplete after its own fill is not one more fill away from whole.
+        keep(f"The report's data was loaded and is still not complete: {error}", own=False, code="warm_failed")
+    elif not can_fill and code != "cache_miss":
+        keep(error, own=False, code=code, status=409)
 
 
 def _build_once(
@@ -657,12 +764,14 @@ def _build_once(
     opportunity_ids: list[int] | None = None,
     shared_prefix: str | None = None,
     slots: list[int] | None = None,
+    can_fill: bool = False,
 ) -> dict:
     """The task's body: build the run's preview with no request, and keep it.
 
     The outcome left on the build slot is what the endpoint answers the next poll with:
     `{"error": None, "stored": True}` after a kept answer, `{"code": "cache_miss"}` when
-    the cache behind the build is missing (the endpoint then fills it), or an error.
+    the cache behind the build is missing (the endpoint then fills it), or an error. A failure is
+    kept here, as it happens (`_keeping_its_failure`), and the outcome then says `kept`.
 
     With `shared_prefix` the answer is kept for every viewer of the run (no user, no names: those are
     added per reader by `personalise`); `user_id` is then only whose stored token builds it."""
@@ -679,7 +788,10 @@ def _build_once(
     data_access = WorkflowDataAccess(access_token=access_token, opportunity_id=opportunity_id, program_id=program_id)
     started = time.monotonic()
     try:
-        with slot.running() as outcome:
+        with (
+            slot.running() as outcome,
+            _keeping_its_failure(slot, outcome, build_key=build_key, user_id=user_id, can_fill=can_fill),
+        ):
             slot.report(BUILD_MESSAGE)
             if answer_prefix is not None:
                 # The data this build reads is the data in the cache NOW, not when the reader asked:
@@ -690,17 +802,18 @@ def _build_once(
                 result_key = answer_prefix + data_fingerprint(opportunity_ids or [], slots)
             # What this build was for, so a failure is kept for this data only (`keep_failure`).
             outcome["result_key"] = result_key
-            # A cache still incomplete after its own fill is not one more fill away from whole.
             outcome["after_fill"] = bool((slot.state() or {}).get("after_fill"))
             run = data_access.get_run(run_id)
             if run is None:
                 outcome["error"] = f"run {run_id} not found"
+                outcome["own"] = True  # Connect says the same of a run this person may not read
                 return {"status": "failed", "error": outcome["error"]}
             try:
                 built = build_snapshot_for_run(data_access, run, program_id=program_id)
             except SnapshotBuildError as e:
                 outcome["error"] = e.message
                 outcome["code"] = e.code
+                outcome["own"] = e.code == "definition_not_found" or belongs_to_viewer(e)
                 return {"status": "failed", "code": e.code, "error": e.message}
             cache_report = cache_state(built["opportunity_ids"])
             if cache_report.get("cold_cache") or cache_report.get("partial_cache"):

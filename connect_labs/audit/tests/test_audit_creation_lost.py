@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from celery.exceptions import WorkerLostError
+from celery.exceptions import WorkerLostError, WorkerShutdown, WorkerTerminate
 from django.core.cache import cache
 from django.test import RequestFactory
 
@@ -213,3 +213,66 @@ def test_an_ended_creation_leaves_nothing_behind():
 
 def test_the_task_is_watched():
     assert hasattr(tasks.run_audit_creation.run, "__wrapped__")
+
+
+def _stopped_by(ending):
+    """A creation running in a worker when `ending` is raised in it."""
+
+    def work(self):
+        raise ending
+
+    creation_state.remember(TASK, "maker", KWARGS)
+    task = SimpleNamespace(request=SimpleNamespace(id=TASK, is_eager=False))
+    with pytest.raises(type(ending)):
+        creation_state.watched(work)(task)
+
+
+@pytest.mark.parametrize("ending", [SystemExit(-241), WorkerShutdown(0), WorkerTerminate(1), KeyboardInterrupt()])
+def test_a_creation_a_deploy_stopped_is_lost_at_once_and_can_be_started_again(api, ending):
+    """A deploy's SIGTERM is a cold shutdown: the process running the task is told to exit, which Python raises
+    in the task as SystemExit. That ran the clean-up of a finished creation, and it read "running" for good."""
+    _stopped_by(ending)
+    [job] = api["list"]()
+    assert (job["status"], job["can_retry"]) == ("failed", True)
+    assert api["retry"]()[0] == 200
+
+
+def test_a_person_who_cancels_is_not_told_of_a_loss(api):
+    def work(self):
+        mark_audit_creation_cancelled(TASK)
+        raise SystemExit(-241)  # the revoke's own signal
+
+    creation_state.remember(TASK, "maker", KWARGS)
+    with pytest.raises(SystemExit):
+        creation_state.watched(work)(SimpleNamespace(request=SimpleNamespace(id=TASK, is_eager=False)))
+    assert not creation_state.lost(TASK) and creation_state.report_all_lost() == 0
+
+
+def _losses(caplog):
+    return [r for r in caplog.records if r.exc_info and r.exc_info[0] is creation_state.AuditCreationLostError]
+
+
+@pytest.mark.django_db
+def test_a_loss_is_logged_by_the_periodic_sweep_without_anybody_looking(caplog):
+    from connect_labs.workflow.tasks import sweep_stale_workflow_runs
+
+    _stopped_by(SystemExit(-241))
+    assert not _losses(caplog)
+    sweep_stale_workflow_runs()
+    sweep_stale_workflow_runs()
+    assert len(_losses(caplog)) == 1
+
+
+def test_the_sweep_logs_only_what_was_lost(caplog):
+    def task(name):
+        return SimpleNamespace(request=SimpleNamespace(id=name, is_eager=False))
+
+    seen = []
+    creation_state.watched(lambda self: seen.append(creation_state.report_all_lost()))(task("ended"))
+    creation_state._list_as_started("beating")
+    cache.set(creation_state._started("beating"), True, 60)
+    cache.set(creation_state._beat("beating"), True, 60)
+    assert seen == [0] and creation_state.report_all_lost() == 0
+    cache.delete(creation_state._beat("beating"))  # killed with its whole machine
+    assert creation_state.report_all_lost() == 1
+    assert len(_losses(caplog)) == 1

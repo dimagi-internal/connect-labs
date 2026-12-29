@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 import pytest
+from django.utils import timezone
 
 from connect_labs.hqdata.tests.conftest import make_hq_user
 from connect_labs.mcp import token_scopes
@@ -46,3 +49,21 @@ def test_the_page_lists_commcare_tokens_only_and_needs_a_sign_in(client):
     MCPAccessToken.create_token(user, "other", scope=token_scopes.NO_USERVISIT_DATA)
     page = client.get("/commcare/tokens/").content.decode()
     assert "narrow" in page and ">other<" not in page
+
+
+def test_the_form_says_when_the_token_will_stop_and_so_does_the_new_token(client):
+    user = make_hq_user(client)
+    page = client.get("/commcare/tokens/").content.decode()
+    note = page.split('id="token-stops"')[1].split("</p>")[0]
+    assert "stops working" in note and (timezone.now() + timedelta(days=90)).date().isoformat() in note
+    assert "Copy this token now" not in page
+    made = client.post("/commcare/tokens/", {"action": "create", "name": "a", "days": "30"}).content.decode()
+    expires = MCPAccessToken.objects.get(user=user).expires_at
+    assert f"It stops working on {expires:%Y-%m-%d %H:%M} UTC" in made
+
+
+def test_the_starting_lifetime_is_unchanged(client):
+    user = make_hq_user(client)
+    client.post("/commcare/tokens/", {"action": "create", "name": "a"})
+    token = MCPAccessToken.objects.get(user=user)
+    assert (token.expires_at - token.created_at).days in (89, 90)

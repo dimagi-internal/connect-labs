@@ -7,6 +7,9 @@ for good and the list page showed its last progress bar. Here:
 - a running creation beats (``watched``). One that started and stopped beating without ending is
   ``lost``, whatever killed it: its process, or the whole worker;
 - Celery's parent process says so at once when it was only the process (``_on_task_failure``);
+- a deploy ends it from inside: the worker's cold shutdown stops the process with a signal, which
+  Python raises in the task as ``SystemExit``. ``watched`` does not take that for an ending;
+- ``report_all_lost``, on an existing beat, logs the loss whether or not anybody looks;
 - the job list and the status endpoints read ``lost`` and tell the person;
 - what it was asked to do is kept (never the token), so the person can start it again.
 
@@ -93,6 +96,35 @@ def lost(task_id: str | None) -> bool:
     return True
 
 
+#: Every watched creation gets the next number, and its id is kept under it: one list all workers can add to.
+_STARTS = "audit_creation:starts"
+#: How many of the newest `report_all_lost` looks at: far more than start in a day.
+_LOOK_BACK = 300
+
+
+def _nth(number: int) -> str:
+    return f"audit_creation:nth:{number}"
+
+
+def _list_as_started(task_id: str) -> None:
+    try:
+        cache.add(_STARTS, 0, None)
+        cache.set(_nth(cache.incr(_STARTS)), task_id, KEEP_SECONDS)
+    except Exception:  # noqa: BLE001 -- only the log line of a loss hangs on it, never the work
+        logger.warning("could not list audit creation %s", task_id, exc_info=True)
+
+
+def report_all_lost() -> int:
+    """Log every lost creation not logged yet, so a loss is known without anybody opening the page.
+    Two cache reads. Returns how many are lost now."""
+    newest = cache.get(_STARTS) or 0
+    ids = set(cache.get_many([_nth(n) for n in range(max(1, newest - _LOOK_BACK + 1), newest + 1)]).values())
+    marks = cache.get_many([key(i) for i in ids for key in (_started, _beat)])
+    gone = [i for i in ids if _started(i) in marks and _beat(i) not in marks]
+    # Asked again one by one: it may have ended, or started, between the reads.
+    return sum(lost(i) for i in gone)
+
+
 def report_lost(task_id: str) -> None:
     """Log a lost creation as an error, once however many people look at it."""
     if cache.add(f"audit_creation:reported:{task_id}", True, KEEP_SECONDS):
@@ -143,7 +175,8 @@ def give_back(task_id: str) -> None:
 
 
 def watched(fn):
-    """Beat while a bound creation task runs, and forget it when it ends, well or badly."""
+    """Beat while a bound creation task runs, and forget it when it ends, well or badly. Not when its process
+    is told to exit: that is a loss, and what says so has to stay."""
 
     @functools.wraps(fn)
     def wrapper(self, *args, **kwargs):
@@ -152,6 +185,7 @@ def watched(fn):
             return fn(self, *args, **kwargs)
         cache.set(_beat(task_id), True, LOST_AFTER_SECONDS)
         cache.set(_started(task_id), True, KEEP_SECONDS)
+        _list_as_started(task_id)
         stop = threading.Event()
 
         def beat():
@@ -163,12 +197,22 @@ def watched(fn):
 
         thread = threading.Thread(target=beat, name="audit-creation-heartbeat", daemon=True)
         thread.start()
+        told_to_exit = False
         try:
             return fn(self, *args, **kwargs)
+        except Exception:
+            raise
+        except BaseException:
+            # SystemExit (a deploy's shutdown, Celery's WorkerShutdown and WorkerTerminate), KeyboardInterrupt.
+            told_to_exit = True
+            raise
         finally:
             stop.set()
             thread.join(timeout=5)
-            forget(task_id)
+            if told_to_exit:
+                cache.delete(_beat(task_id))  # lost from now, not in five minutes
+            else:
+                forget(task_id)
 
     return wrapper
 

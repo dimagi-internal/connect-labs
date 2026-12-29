@@ -1193,9 +1193,16 @@ def sweep_stale_workflow_runs() -> dict:
     others from being swept. Nothing is written on a failed read, so a transient
     error simply means "try again next tick".
     """
+    from connect_labs.audit import creation_state
     from connect_labs.labs.models import WorkflowSchedule
     from connect_labs.workflow.data_access import WorkflowDataAccess
     from connect_labs.workflow.resumable_runs import is_resumable
+
+    try:
+        # The other work a killed worker loses (audit/creation_state.py). Only logged: a person starts it again.
+        creation_state.report_all_lost()
+    except Exception:  # noqa: BLE001 -- never the reason a run is not resumed
+        logger.exception("could not look for lost audit creations")
 
     checked = dispatched = 0
     for sched in WorkflowSchedule.objects.filter(enabled=True):

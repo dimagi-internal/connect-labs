@@ -2922,7 +2922,7 @@ def _remember_preview(result_key: str, body: dict) -> None:
         logger.warning("could not store preview %s", result_key, exc_info=True)
 
 
-def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
+def _preview_on_worker(request, data_access, run, *, start_again: bool = False) -> JsonResponse | None:
     """The live preview of a report with `config.preview_on_worker`: built on a worker and
     kept until its data changes (preview_build.py). None for every other report, which
     builds in the request as before.
@@ -2931,7 +2931,8 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     while the cache fills or the build runs; the build's failure, kept a while for this data
     (`preview_build.keep_failure`; `?retry=<its id>` builds again); else queue the build and
     answer 202. A build that finds the cache missing makes this fill it, the
-    same fill a request-side build would have asked for.
+    same fill a request-side build would have asked for. `start_again` builds past a kept failure
+    somebody has been told of, as "Try again" does, and says which on the response (`failed_before`).
 
     Stale while revalidating: when this viewer already has an answer for the run built
     from older data, every one of those 202s is that answer instead, marked `stale`, so
@@ -3004,6 +3005,12 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             )
         response["X-Labs-Preview-Retry"] = failure["id"]
         return response
+
+    def killed():
+        """Its worker was killed each time it was tried, so it is not started again unasked."""
+        return preview_build.keep_failure(
+            build_key, result_key, error=preview_build.KILLED, code="build_failed", replace=False
+        )
 
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
@@ -3082,67 +3089,73 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     in_flight = building.state()
     if in_flight is not None:
         return waiting(in_flight, PREVIEW_BUILDING_MESSAGE)
-    if not refresh:
-        failure = preview_build.failure_for(build_key, result_key, retry=request.GET.get("retry"))
-        if failure is not None:
+    viewer = _viewer_pk(request)
+    failed_before = None
+    failure = None if refresh else preview_build.failure_for(build_key, result_key, user_id=viewer)
+    if failure is not None:
+        # Its outcome still there: nobody has heard of it yet, so a Save says it before it builds again.
+        unsaid = (building.outcome() or {}).get("kept")
+        if request.GET.get("retry") != failure["id"] and (unsaid or not start_again):
+            if unsaid:
+                building.take_outcome()
             return failed(failure)
+        failed_before = failure["reason"]
+        if preview_build.spend_failure(build_key, failure):
+            building.start_afresh()
+            fill.start_afresh()
     finished = building.take_outcome()
+    if finished is not None and finished.get("kept"):
+        # The worker kept this failure, and it is not this reader's to hear: over, spent, another person's,
+        # or for other data. A refresh skipped the look above, and hears how its own build ended.
+        said = refresh and preview_build.failure_for(build_key, finished["result_key"], user_id=viewer)
+        if said:
+            return failed(said)
+        finished = None
+    if finished is not None and finished.get("stored") and not refresh:
+        kept = preview_build.load(result_key)
+        if kept is not None:
+            return answer(kept)  # it finished since this poll looked
     if finished is not None and finished.get("error"):
-        # The data the build read, when it got that far; a build that never started is not kept.
-        failed_for = finished.get("result_key")
-        if failed_for and finished.get("after_fill") and finished.get("code") in preview_build.FILL_CODES:
-            fill.take_outcome()
-            return failed(
-                preview_build.keep_failure(
-                    build_key,
-                    failed_for,
-                    error=f"The report's data was loaded and is still not complete: {finished['error']}",
-                    code="warm_failed",
-                )
-            )
         if finished.get("code") in preview_build.FILL_CODES:
             if can_fill:
-                done = fill.take_outcome()
+                done = fill.outcome()
+                if done is not None and (done.get("kept") == build_key or done.get("user_id") not in (None, viewer)):
+                    done = None  # kept above and spent since, or about another person's sign-in or access
+                else:
+                    fill.take_outcome()
                 if done is not None and done.get("code") == "cchq_reconnect":
                     return _cchq_reconnect_response()
                 if done is not None and done.get("error"):
-                    # Kept for the data as it is now: the fill may have changed some of it before failing.
+                    # A fill nobody's build was waiting on, or one refused after its worker was killed.
                     return failed(
                         preview_build.keep_failure(
                             build_key,
                             result_key,
-                            error=f"The report's data could not be loaded: {done['error']}",
+                            error=preview_build.fill_error(done["error"], done.get("code")),
                             code="warm_failed",
+                            user_id=done.get("user_id"),
+                            replace=False,
                         )
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
                     warming = _warm_in_background(
-                        request, data_access, definition, opportunity_ids, then_build=build_kwargs()
+                        request,
+                        data_access,
+                        definition,
+                        opportunity_ids,
+                        then_build={**build_kwargs(), "needed": True},
                     )
                     if older is not None and warming.status_code == 202:
                         return answer(older, stale=True, refreshing=True)
                     return warming
                 # The fill finished cleanly since: build again below.
-            elif failed_for and finished["code"] != "cache_miss":
-                # The whole build ran to find this out. (`cache_miss` is found before any work.)
-                return failed(
-                    preview_build.keep_failure(
-                        build_key, failed_for, error=finished["error"], code=finished["code"], status=409
-                    )
-                )
             else:
                 return JsonResponse({"error": finished["error"], "code": finished.get("code")}, status=409)
-        elif failed_for:
-            return failed(
-                preview_build.keep_failure(
-                    build_key,
-                    failed_for,
-                    error=f"The report could not be built: {finished['error']}",
-                    code="build_failed",
-                )
-            )
+        elif finished.get("code") == "fill_lost":
+            return failed(killed())
         else:
+            # It never started (it could not be queued), so there is nothing to spare: the next look tries again.
             if older is not None:
                 return answer(older, stale=True, refresh_error=finished["error"])
             return JsonResponse(
@@ -3154,7 +3167,13 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
         lambda claim: build_preview_snapshot.delay(connect_token, **kwargs, heal=heal, claim=claim),
         run_id=run.id,
     )
-    return waiting(building.state(), PREVIEW_BUILDING_MESSAGE)
+    in_flight = building.state()
+    if in_flight is None and (building.outcome() or {}).get("code") == "fill_lost":
+        building.take_outcome()
+        return failed(killed())
+    response = waiting(in_flight, PREVIEW_BUILDING_MESSAGE)
+    response.failed_before = failed_before
+    return response
 
 
 def _viewer_pk(request):
@@ -3997,6 +4016,11 @@ SAVE_WHILE_UPDATING = (
     "The report is still updating with the newest data. Its figures are being built now: "
     "try Save again in a few minutes."
 )
+#: Said when the last build had failed, and "Save" started a new one.
+SAVE_AFTER_A_FAILURE = (
+    "It was not saved: the last build of the figures failed. {reason}. They are being built again now: "
+    "try Save again in a few minutes."
+)
 
 
 def _kept_answer_to_save(request, data_access, run):
@@ -4013,7 +4037,8 @@ def _kept_answer_to_save(request, data_access, run):
     definition = data_access.get_definition(run.definition_id)
     if definition is None or not preview_build.on_worker(definition):
         return None
-    response = _preview_on_worker(request, data_access, run)
+    # Pressing Save after a failure asks for the figures again.
+    response = _preview_on_worker(request, data_access, run, start_again=True)
     if response is None:
         return None
     try:
@@ -4039,8 +4064,10 @@ def _kept_answer_to_save(request, data_access, run):
     )
     if current:
         return {"payload": body["snapshot"], "definition": definition}
+    failed_before = getattr(response, "failed_before", None)
+    said = SAVE_AFTER_A_FAILURE.format(reason=failed_before.rstrip(". ")) if failed_before else SAVE_WHILE_UPDATING
     return JsonResponse(
-        {"error": SAVE_WHILE_UPDATING, "code": "preview_updating", "status": body.get("status")},
+        {"error": said, "code": "preview_updating", "status": body.get("status")},
         status=409,
     )
 

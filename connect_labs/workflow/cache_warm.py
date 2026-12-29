@@ -232,6 +232,11 @@ class WarmSlot:
         cache.delete(self.key)
         cache.delete_many([self.live_key, self.lost_key])
 
+    def start_afresh(self) -> None:
+        """A person asked for this fill again: let one more run through. Its last ending is dropped, and so
+        is the mark of the run that died, but not the count: should this one die too, `claim` refuses again."""
+        cache.delete_many([self.outcome_key, self.live_key])
+
     def outcome(self) -> dict[str, Any] | None:
         """How the last fill ended, if it ended recently. Leaves it in place."""
         return cache.get(self.outcome_key)
