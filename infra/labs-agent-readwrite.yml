@@ -14,9 +14,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 #     canopy-web's task role, SSO roles) or their policies, so an agent cannot
 #     widen its own or another's access;
 #   * no CloudTrail stop/delete/update, so every call stays on the record;
-#   * production data stays in the account and recoverable: labs-jj-postgres
-#     cannot be deleted, automated backups, clusters and snapshots an agent did
-#     not make cannot be deleted, and no snapshot is shared or exported;
+#   * production data stays in the account and recoverable: no
+#     database instance or snapshot an agent did not make (labs-jj-agent-*) can
+#     be deleted, nor any automated backup or cluster, and no snapshot is
+#     shared or exported;
 #   * cost (ReadWriteCostDenyPolicy): us-east-1 only, no GPU/specialty
 #     instances or GPU-renting services, Bedrock only for embeddings, no
 #     reservations or subscriptions, no quota raises, cost alerts untouchable.
@@ -229,6 +230,13 @@ Resources:
             Effect: Deny
             Action: rds:DeleteDBInstance
             Resource: !Sub 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${ProductionDbInstance}'
+          # Whatever it is called: deleting an instance takes its automated backups
+          # with it, and a blue/green switchover leaves the old production database
+          # under another name.
+          - Sid: NoDeletingDatabasesAgentsDidNotMake
+            Effect: Deny
+            Action: rds:DeleteDBInstance
+            NotResource: !Sub 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:labs-jj-agent-*'
           - Sid: NoDeletingSnapshotsAgentsDidNotMake
             Effect: Deny
             Action: rds:DeleteDBSnapshot

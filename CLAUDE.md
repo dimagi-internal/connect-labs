@@ -229,6 +229,8 @@ Labs deploys to **AWS ECS Fargate** via `.github/workflows/deploy-labs.yml`.
 gh workflow run deploy-labs.yml --repo dimagi-internal/connect-labs --ref main --field run_migrations=false
 ```
 
+**Hold deploys while a merged change must not go live yet.** A deploy ships all of `main`, whoever starts it, so merged means live at any moment. Open an issue labelled `deploy-hold` before merging a change that needs a chosen moment or checks around it, and close it when it may go out: `gh issue create --label deploy-hold --title "Deploy hold: <why>" --body "<until when, and who closes it>"` (once per repo: `gh label create deploy-hold`). The `guard` job refuses every deploy while one is open, naming it. **Only an open issue holds**: the label on a pull request, open or merged, does nothing.
+
 (Historical note: this repo used to be a fork of `dimagi/commcare-connect` whose labs branch was `labs-main`. That label is dead — the repo is its own thing now and `main` is the default branch. Any older doc that says `labs-main` now means `main`.)
 
 ## Pull Requests
