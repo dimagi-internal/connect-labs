@@ -45,9 +45,11 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from datetime import timedelta
 from typing import Any
 
+from django.core.cache import cache
 from django.db.models import Max
 from django.utils import timezone
 
@@ -596,8 +598,49 @@ def build_after_fill(access_token: str, build: dict) -> bool:
     slot.queue_once(
         lambda claim: build_preview_snapshot.delay(access_token, **{**build, "claim": claim}),
         run_id=build.get("run_id"),
+        after_fill=True,
     )
     return True
+
+
+#: How long a build that failed is not started again just because someone looks. Its data is the same, so
+#: it would fail the same way, and one build may hold a worker for 14 minutes.
+FAILURE_SECONDS = 30 * 60
+
+
+def keep_failure(build_key: str, result_key: str, *, error: str, code: str, status: int = 502) -> dict:
+    """Keep a failed build (or the fill it needed) for every later reader of the same data.
+
+    `WarmSlot.take_outcome` hands an outcome to one reader and forgets it, so each look after that one
+    queued the same doomed build again. This is kept beside the slot, under the `result_key` the build
+    was for: new data or an edited run has another key and builds at once. `id` is what a reader's
+    "Try again" names (`failure_for`)."""
+    now = timezone.now()
+    until = now + timedelta(seconds=FAILURE_SECONDS)
+    failure = {
+        "id": uuid.uuid4().hex[:12],
+        "result_key": result_key,
+        "code": code,
+        "status": status,
+        "error": (
+            f"{error} (Failed at {now:%H:%M} UTC. Opening the report does not start it again before "
+            f"{until:%H:%M} UTC: press Try again to start it now.)"
+        ),
+    }
+    cache.set(build_key + ":failed", failure, FAILURE_SECONDS)
+    return failure
+
+
+def failure_for(build_key: str, result_key: str, *, retry: str | None = None) -> dict | None:
+    """The kept failure of the build for `result_key`, or None. `retry` names the failure to forget:
+    only that one, so a retry's own polls never spend the failure of the build it started."""
+    failure = cache.get(build_key + ":failed")
+    if not isinstance(failure, dict) or failure.get("result_key") != result_key:
+        return None
+    if retry and retry == failure.get("id"):
+        cache.delete(build_key + ":failed")
+        return None
+    return failure
 
 
 def _build_once(
@@ -645,6 +688,10 @@ def _build_once(
                 # The same slots the reader's key was taken over (`slots`), so the two keys agree.
                 forget_fingerprint(opportunity_ids or [], slots)
                 result_key = answer_prefix + data_fingerprint(opportunity_ids or [], slots)
+            # What this build was for, so a failure is kept for this data only (`keep_failure`).
+            outcome["result_key"] = result_key
+            # A cache still incomplete after its own fill is not one more fill away from whole.
+            outcome["after_fill"] = bool((slot.state() or {}).get("after_fill"))
             run = data_access.get_run(run_id)
             if run is None:
                 outcome["error"] = f"run {run_id} not found"

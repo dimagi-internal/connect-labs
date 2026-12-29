@@ -2928,8 +2928,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     builds in the request as before.
 
     Answers, in order: the kept answer for this viewer, run state and cached data; 202
-    while the cache fills or the build runs; the build's failure, once; else queue the
-    build and answer 202. A build that finds the cache missing makes this fill it, the
+    while the cache fills or the build runs; the build's failure, kept a while for this data
+    (`preview_build.keep_failure`; `?retry=<its id>` builds again); else queue the build and
+    answer 202. A build that finds the cache missing makes this fill it, the
     same fill a request-side build would have asked for.
 
     Stale while revalidating: when this viewer already has an answer for the run built
@@ -2990,6 +2991,19 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
         if share:
             body = _reader_view(request, data_access, body)
         return JsonResponse({**body, **extra})
+
+    def failed(failure):
+        """A kept failure: beside the older answer when there is one. The header is for the page's host,
+        which offers "Try again" for any render (components/workflow/sandbox/host.ts)."""
+        if older is not None:
+            response = answer(older, stale=True, refresh_error=failure["error"], retry=failure["id"])
+        else:
+            response = JsonResponse(
+                {"error": failure["error"], "code": failure["code"], "retry": failure["id"]},
+                status=failure["status"],
+            )
+        response["X-Labs-Preview-Retry"] = failure["id"]
+        return response
 
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
@@ -3068,19 +3082,38 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     in_flight = building.state()
     if in_flight is not None:
         return waiting(in_flight, PREVIEW_BUILDING_MESSAGE)
+    if not refresh:
+        failure = preview_build.failure_for(build_key, result_key, retry=request.GET.get("retry"))
+        if failure is not None:
+            return failed(failure)
     finished = building.take_outcome()
     if finished is not None and finished.get("error"):
-        if finished.get("code") in ("cache_miss", "cold_cache", "partial_cache"):
+        # The data the build read, when it got that far; a build that never started is not kept.
+        failed_for = finished.get("result_key")
+        if failed_for and finished.get("after_fill") and finished.get("code") in preview_build.FILL_CODES:
+            fill.take_outcome()
+            return failed(
+                preview_build.keep_failure(
+                    build_key,
+                    failed_for,
+                    error=f"The report's data was loaded and is still not complete: {finished['error']}",
+                    code="warm_failed",
+                )
+            )
+        if finished.get("code") in preview_build.FILL_CODES:
             if can_fill:
                 done = fill.take_outcome()
                 if done is not None and done.get("code") == "cchq_reconnect":
                     return _cchq_reconnect_response()
                 if done is not None and done.get("error"):
-                    if older is not None:
-                        return answer(older, stale=True, refresh_error=done["error"])
-                    return JsonResponse(
-                        {"error": f"The report's data could not be loaded: {done['error']}", "code": "warm_failed"},
-                        status=502,
+                    # Kept for the data as it is now: the fill may have changed some of it before failing.
+                    return failed(
+                        preview_build.keep_failure(
+                            build_key,
+                            result_key,
+                            error=f"The report's data could not be loaded: {done['error']}",
+                            code="warm_failed",
+                        )
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
@@ -3091,8 +3124,24 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                         return answer(older, stale=True, refreshing=True)
                     return warming
                 # The fill finished cleanly since: build again below.
+            elif failed_for and finished["code"] != "cache_miss":
+                # The whole build ran to find this out. (`cache_miss` is found before any work.)
+                return failed(
+                    preview_build.keep_failure(
+                        build_key, failed_for, error=finished["error"], code=finished["code"], status=409
+                    )
+                )
             else:
                 return JsonResponse({"error": finished["error"], "code": finished.get("code")}, status=409)
+        elif failed_for:
+            return failed(
+                preview_build.keep_failure(
+                    build_key,
+                    failed_for,
+                    error=f"The report could not be built: {finished['error']}",
+                    code="build_failed",
+                )
+            )
         else:
             if older is not None:
                 return answer(older, stale=True, refresh_error=finished["error"])

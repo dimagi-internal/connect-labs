@@ -101,7 +101,8 @@ def call_tool(raw_pat: str | None, tool_name: str, arguments: dict | None = None
 
     access = _verify(raw_pat)
     if access is None:
-        return {"error": {"code": "PERMISSION_DENIED", "message": "Invalid or expired token"}}
+        message = MCPAccessToken.refusal(raw_pat, "Invalid or expired token")
+        return {"error": {"code": "PERMISSION_DENIED", "message": message}}
 
     with _as_authenticated(access):
         spec = get_tool(tool_name)

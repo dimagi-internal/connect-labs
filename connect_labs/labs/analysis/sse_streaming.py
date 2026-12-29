@@ -619,7 +619,7 @@ class CeleryTaskStreamView(BaseSSEStreamView):
                     last_state_json = current_json
 
                 # Terminate on final states
-                if state in ("SUCCESS", "FAILURE"):
+                if state in ("SUCCESS", "FAILURE") or progress_data.get("status") == "failed":
                     break
 
                 time.sleep(self.poll_interval)

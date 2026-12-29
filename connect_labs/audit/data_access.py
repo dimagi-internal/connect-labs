@@ -23,7 +23,7 @@ import pandas as pd
 from django.core.cache import cache
 from django.http import HttpRequest
 
-from connect_labs.audit import prior_audit_projection
+from connect_labs.audit import creation_state, prior_audit_projection
 from connect_labs.audit.analysis_config import AUDIT_EXTRACTION_CONFIG
 from connect_labs.audit.image_source import (
     IMAGE_SOURCE_COMMCARE_HQ,
@@ -474,6 +474,8 @@ def mark_audit_creation_cancelled(task_id: str) -> None:
     """
     if task_id:
         cache.set(_audit_cancel_flag_key(task_id), True, timeout=_AUDIT_CANCEL_FLAG_TTL)
+        # The revoke kills it, which is not a loss to tell anybody about.
+        creation_state.forget(task_id)
 
 
 def is_audit_creation_cancelled(task_id: str) -> bool:
@@ -2422,13 +2424,15 @@ class AuditDataAccess(BaseDataAccess):
     def update_audit_creation_job(
         self,
         job_id: int,
-        username: str,
+        username: str | None,
         status: str | None = None,
         progress: dict | None = None,
         result: dict | None = None,
         error: str | None = None,
+        task_id: str | None = None,
     ) -> dict | None:
-        """Update an audit creation job record."""
+        """Update an audit creation job record. `username` None leaves whose it is alone. `task_id`
+        hands it to a new task (a retry): its old error goes."""
         from datetime import datetime, timezone
 
         from connect_labs.labs.models import LocalLabsRecord
@@ -2457,6 +2461,9 @@ class AuditDataAccess(BaseDataAccess):
             data["progress"] = progress
         if result is not None:
             data["result"] = result
+        if task_id is not None:
+            data["task_id"] = task_id
+            data["error"] = None
         if error is not None:
             data["error"] = error
         data["updated_at"] = datetime.now(timezone.utc).isoformat()

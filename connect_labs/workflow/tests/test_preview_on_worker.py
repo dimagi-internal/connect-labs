@@ -269,19 +269,126 @@ def test_refresh_builds_again(monkeypatch):
     assert len(h.queued) == 2
 
 
-@pytest.mark.django_db
-def test_a_failed_build_is_said_once_then_retried(monkeypatch):
-    h = Harness(monkeypatch)
-    h.get()
-    h.build_error = RuntimeError("db went away")
+def _fail_a_build(h, error="db went away"):
+    h.build_error = RuntimeError(error)
     with pytest.raises(RuntimeError):
         h.run_worker()
-    failed = h.get()
-    assert failed.status_code == 502
-    assert "db went away" in json.loads(failed.content)["error"]
-    h.build_error = None
-    assert h.get().status_code == 202, "the reader's Retry queues a new build"
+
+
+@pytest.mark.django_db
+def test_a_failed_build_is_kept_and_said_to_every_viewer_without_building_again(monkeypatch):
+    """The failure was forgotten by the first page to read it, so the next look, or the same page's
+    next poll, started the same doomed build: one report rebuilt for over 20 minutes, 15 Dec 2026."""
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    for _ in range(4):
+        failed = h.get()
+        assert failed.status_code == 502
+        body = json.loads(failed.content)
+        assert "db went away" in body["error"] and "Try again" in body["error"]
+        assert body["retry"] and failed["X-Labs-Preview-Retry"] == body["retry"]
+    assert len(h.queued) == 1, "one failing preview, one build"
+
+
+@pytest.mark.django_db
+def test_a_shared_failure_is_one_build_for_all_viewers(monkeypatch):
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    _fail_a_build(h)
+    assert [h.get(user=u).status_code for u in (7, 8, 9)] == [502, 502, 502]
+    assert len(h.queued) == 1
+
+
+@pytest.mark.django_db
+def test_try_again_builds_once_however_often_it_is_asked(monkeypatch):
+    """`retry` names the failure it spends, so the polls of that retry, and a second viewer pressing
+    the same button, do not each start a build when the new one fails too."""
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    first = json.loads(h.get().content)["retry"]
+    assert h.get(f"?retry={first}").status_code == 202
+    assert h.get(f"?retry={first}").status_code == 202
     assert len(h.queued) == 2
+    _fail_a_build(h, "still broken")
+    again = h.get(f"?retry={first}")
+    assert again.status_code == 502 and "still broken" in json.loads(again.content)["error"]
+    assert json.loads(again.content)["retry"] != first
+    assert h.get("?retry=nonsense").status_code == 502
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_kept_failure_does_not_hold_back_new_data_or_a_changed_run(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    h.fingerprint = "f2"
+    assert h.get().status_code == 202, "new data builds at once"
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    h.state = {"reviewed": True}
+    assert h.get().status_code == 202, "so does a changed run"
+    assert len(h.queued) == 3
+
+
+@pytest.mark.django_db
+def test_a_refresh_builds_past_a_kept_failure(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    _fail_a_build(h)
+    assert h.get().status_code == 502
+    assert h.get("?refresh=1").status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_build_that_could_not_be_queued_is_not_kept_as_a_failure(monkeypatch):
+    """No build ran, so there is nothing to spare: the next look tries the queue again."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+
+    h = Harness(monkeypatch)
+    h.get()
+    _, kwargs = h.queued[-1]
+    WarmSlot(kwargs["build_key"], token=kwargs["claim"]).finish("the background fill could not be queued: x")
+    assert h.get().status_code == 502
+    assert h.get().status_code == 202
+
+
+@pytest.mark.django_db
+def test_a_failed_fill_is_kept_too(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    h.run_fill(failed=[10042])
+    answers = [h.get() for _ in range(3)]
+    assert [a.status_code for a in answers] == [502] * 3
+    assert json.loads(answers[-1].content)["code"] == "warm_failed"
+    assert len(h.queued) == 1 and len(h.fills) == 1 and not h.warm.delay.called
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("code", ["cold_cache", "partial_cache"])
+def test_a_cache_still_incomplete_after_its_fill_is_a_failure_not_another_round(monkeypatch, code):
+    h = Harness(monkeypatch)
+    h.cache_report = {
+        "cold_cache": code == "cold_cache",
+        "partial_cache": code == "partial_cache",
+        "cold_cache_hint": "2 of 3 opportunities have no visits",
+    }
+    h.get()
+    h.run_worker()
+    h.run_fill()
+    h.run_worker()
+    for _ in range(3):
+        answer = h.get()
+        assert answer.status_code == 502 and "no visits" in json.loads(answer.content)["error"]
+    assert h.builds == 2 and len(h.fills) == 1
 
 
 @pytest.mark.django_db
@@ -397,6 +504,9 @@ def test_a_failed_refresh_keeps_showing_the_older_answer_and_says_so(monkeypatch
     assert answer.status_code == 200
     body = json.loads(answer.content)
     assert body["stale"] is True and "db went away" in body["refresh_error"]
+    again = json.loads(h.get().content)
+    assert again["stale"] is True and again["retry"] == body["retry"], "still said, and not built again"
+    assert len(h.queued) == 2
 
 
 @pytest.mark.django_db

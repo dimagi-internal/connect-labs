@@ -2234,14 +2234,40 @@
       return { ok: false, tab: tab.id, error: e.error || 'artifact_failed' };
     }
     const failed = failedQueries(out.results);
-    if (failed.length)
-      tab.pane.firstChild.append(
+    if (failed.length) {
+      // Above the frame, with each reason: a failed query reaches the artifact as no rows,
+      // which its code draws as an empty table, and that reads as the data being gone.
+      const all = failed.length === Object.keys(out.results).length;
+      box.before(
         el(
           'div',
-          { class: 'ex-warn mx-3 mb-2' },
-          `${failed.map((f) => f.query).join(', ')} could not run; the artifact shows what it can.`,
+          { class: 'ex-error mx-3 my-2', 'data-testid': 'artifact-failed' },
+          ...failed.map((f) =>
+            el(
+              'p',
+              {},
+              `${f.query}: ${out.results[f.query].error.message || 'the query failed.'}`,
+            ),
+          ),
+          el(
+            'p',
+            {},
+            all
+              ? 'So there is nothing to draw. This does not mean there is no data.'
+              : 'The rest is drawn below. An empty table there does not mean there is no data.',
+          ),
         ),
       );
+      if (all) {
+        box.replaceChildren();
+        return {
+          ok: false,
+          tab: tab.id,
+          error: failed[0].error,
+          failed,
+        };
+      }
+    }
     const draw = () => drawArtifact(tab, box, out.artifact, out.results);
     if (out.consent) {
       // An agent's draft over production data: its code is the agent's, and what the

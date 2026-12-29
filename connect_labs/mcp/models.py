@@ -6,7 +6,7 @@ MCPAuditLog: Audit trail of every tool call (added in Task D1).
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import UTC, date, timedelta
 
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
@@ -143,6 +143,33 @@ class MCPAccessToken(models.Model):
         if token.expires_at and token.expires_at < timezone.now():
             return None
         return token
+
+    @classmethod
+    def expired_on(cls, raw: str) -> date | None:
+        """The day (UTC) this token stopped working, when expiry is the only thing wrong with it.
+
+        For telling the person who presents it. Needs the token itself, so it tells nobody else
+        anything; None for an unknown or revoked one and for a deactivated person's, which a
+        refusal must not tell apart.
+        """
+        if not raw:
+            return None
+        expires_at = (
+            cls.objects.filter(
+                token_hash=_hash_token(raw), is_active=True, user__is_active=True, expires_at__lt=timezone.now()
+            )
+            .values_list("expires_at", flat=True)
+            .first()
+        )
+        return expires_at.astimezone(UTC).date() if expires_at else None
+
+    @classmethod
+    def refusal(cls, raw: str, otherwise: str) -> str:
+        """What to answer a bearer ``verify`` refused: the day it expired if it did, else ``otherwise``."""
+        day = cls.expired_on(raw)
+        if day is None:
+            return otherwise
+        return f"This token expired on {day.isoformat()} (UTC). Its owner has to make a new one."
 
     def touch(self) -> None:
         """Update last_used_at. Call on every successful request."""

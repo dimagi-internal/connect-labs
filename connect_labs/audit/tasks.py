@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import NamedTuple
 
 from config import celery_app
+from connect_labs.audit import creation_state
 from connect_labs.audit.data_access import (
     AuditCriteria,
     AuditDataAccess,
@@ -1326,6 +1327,7 @@ def _run_duplicate_detection_on_sessions(
 
 
 @celery_app.task(bind=True)
+@creation_state.watched
 def run_audit_creation(
     self,
     access_token: str,
@@ -1734,6 +1736,7 @@ def run_audit_creation(
             message=msg,
         )
 
+        creation_state.making_audits(task_id)
         sessions_created = []
         dup_detection_targets = []
         session_title = criteria.get("title", "")

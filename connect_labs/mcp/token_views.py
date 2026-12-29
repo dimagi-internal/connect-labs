@@ -11,6 +11,8 @@ the mcp_create_token management command.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -23,6 +25,9 @@ from oauth2_provider.models import get_access_token_model, get_application_model
 from . import full_access, token_scopes
 from .models import MCPAccessToken
 from .snippets import build_claude_mcp_add, build_mcp_json_snippet
+
+#: What the form's lifetime starts at. Short on purpose; the form says the day it means.
+FORM_TTL_DAYS = 1
 
 
 def _connected_mcp_clients(user):
@@ -65,10 +70,15 @@ def _render_index(
 ):
     tokens = MCPAccessToken.objects.filter(user=request.user, is_active=True).order_by("-created_at")
     now = timezone.now()
+    made = MCPAccessToken.verify(raw_token) if raw_token else None
     context = {
         "tokens": tokens,
         "connected_clients": _connected_mcp_clients(request.user),
         "now": now,
+        # The form's lifetime until somebody changes it, and the day that is.
+        "form_ttl_days": FORM_TTL_DAYS,
+        "form_stops_on": now + timedelta(days=FORM_TTL_DAYS),
+        "raw_token_expires_at": made.expires_at if made else None,
         "raw_token": raw_token,
         "raw_token_name": raw_token_name,
         # A coaching-pictures token does not work with MCP, so it gets no MCP config.

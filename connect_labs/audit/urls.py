@@ -60,6 +60,11 @@ urlpatterns = [
         name="audit_jobs_list",
     ),
     path(
+        "api/audit/jobs/<int:job_id>/retry/",
+        views.AuditCreationJobRetryAPIView.as_view(),
+        name="audit_job_retry",
+    ),
+    path(
         "api/audit/jobs/<int:job_id>/cancel/",
         views.AuditCreationJobCancelAPIView.as_view(),
         name="audit_job_cancel",

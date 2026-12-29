@@ -115,6 +115,8 @@ export function SandboxFrame(props: SandboxFrameProps) {
   // Reads waiting on a cold cache, by read: a render can have several at once, and
   // they usually share one fill, so one strip says enough.
   const [warmings, setWarmings] = useState<Record<number, Warming>>({});
+  const [retryHref, setRetryHref] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const firstWarming: Warming | undefined = Object.values(warmings)[0];
 
   useEffect(() => {
@@ -200,6 +202,7 @@ export function SandboxFrame(props: SandboxFrameProps) {
               ...n.slice(-2),
               { id: Date.now() + Math.random(), text },
             ]),
+          previewFailed: (href) => setRetryHref(href),
           warming: (id, warming) =>
             setWarmings((all) => {
               const next = { ...all };
@@ -251,6 +254,19 @@ export function SandboxFrame(props: SandboxFrameProps) {
     hostRef.current?.update(props.payload);
   }, [props.payload]);
 
+  // Here rather than in the render: every report has it, a fork or one written before
+  // failures were kept included. The page then reloads and waits on the new build.
+  const tryAgain = async () => {
+    if (!retryHref) return;
+    setRetrying(true);
+    try {
+      await fetch(retryHref, { credentials: 'same-origin' });
+    } catch {
+      // The reload says what is wrong.
+    }
+    window.location.reload();
+  };
+
   if (left) {
     return (
       <div
@@ -280,6 +296,24 @@ export function SandboxFrame(props: SandboxFrameProps) {
           progress={firstWarming.progress}
           elapsedSeconds={firstWarming.elapsedSeconds}
         />
+      )}
+      {retryHref && !firstWarming && (
+        <div
+          className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-4 text-sm text-yellow-700 flex items-center gap-3"
+          data-testid="page-sandbox-build-failed"
+        >
+          <span className="flex-1">
+            The last update of this report&rsquo;s figures failed.
+          </span>
+          <button
+            type="button"
+            className="underline font-medium disabled:opacity-50"
+            disabled={retrying}
+            onClick={tryAgain}
+          >
+            {retrying ? 'Starting…' : 'Try again'}
+          </button>
+        </div>
       )}
       <div ref={containerRef} data-testid="page-sandbox" />
       {notices.length > 0 && (
