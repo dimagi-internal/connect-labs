@@ -15,6 +15,27 @@ def test_no_feature_maps_to_a_developer_doc():
     assert not [f for f in update_docs.FEATURE_TO_DOC_FILE.values() if update_docs.is_developer_doc(f)]
 
 
+def test_every_mapped_help_page_exists_and_is_reached_by_some_path():
+    root = Path(__file__).parents[2]
+    assert [f for f in update_docs.FEATURE_TO_DOC_FILE.values() if not (root / f).is_file()] == []
+    assert set(update_docs.FEATURE_TO_DOC_FILE) <= set(update_docs.PREFIX_TO_FEATURE.values())
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "connect_labs/labsdata/kept.py",
+        "connect_labs/static/labsdata/data.js",
+        "connect_labs/templates/labsdata/index.html",
+    ],
+)
+def test_a_data_page_change_updates_the_data_spaces_page(path):
+    assert (root := Path(__file__).parents[2] / path).is_file(), root
+    assert {update_docs.FEATURE_TO_DOC_FILE[f] for f in update_docs.affected_features([path])} == {
+        "user_docs/data-spaces.md"
+    }
+
+
 def test_a_developer_doc_is_never_rewritten(monkeypatch):
     monkeypatch.setitem(update_docs.FEATURE_TO_DOC_FILE, "Embedding", "user_docs/developers/embedding.md")
     ask = MagicMock()

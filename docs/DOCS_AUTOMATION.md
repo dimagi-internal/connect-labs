@@ -30,6 +30,8 @@ connect_labs/ai/             → AI Features
 connect_labs/mcp/, docs/MCP_SETUP.md, docs/WORKFLOW_EDITOR_QUICKSTART.md
                              → Connect MCP
 connect_labs/labs/synthetic/ → Synthetic Data (help site only; no Confluence page)
+connect_labs/labsdata/, static/ + templates/labsdata/
+                             → Data Spaces (help site only; no Confluence page)
 ```
 
 `docs/SAFE_MODE.md` is deliberately unmapped. Safe Mode is an engineering-only tool and
@@ -59,6 +61,7 @@ user_docs/
   connect-mcp.md         Connect MCP
   connect-safe-mode.md   Excluded from the build (exclude_docs in mkdocs.yml); not published
   synthetic-data.md      Synthetic Data (auto-updated from connect_labs/labs/synthetic/)
+  data-spaces.md         Data page and data spaces (auto-updated from connect_labs/labsdata/)
   reports-with-claude.md (not auto-updated)
   semantic-layer.md, benchmarks.md, cross-program-rollups.md,
   shared-report-templates.md, weekly-trends-and-snapshots.md

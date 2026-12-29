@@ -43,6 +43,10 @@ PREFIX_TO_FEATURE = {
     # Synthetic Data has a help page but no Confluence summary (like Simple
     # Microplan): absent from FEATURE_PAGE_IDS, which main() tolerates.
     "connect_labs/labs/synthetic/": "Synthetic Data",
+    # The Data page and data spaces: a help page, no Confluence summary either.
+    "connect_labs/labsdata/": "Data Spaces",
+    "connect_labs/static/labsdata/": "Data Spaces",
+    "connect_labs/templates/labsdata/": "Data Spaces",
     # docs/SAFE_MODE.md is deliberately NOT mapped: Safe Mode is an engineering-only
     # tool and no longer appears on the help site, so a change to it must not trigger
     # a rewrite of a user-facing page.
@@ -70,6 +74,7 @@ FEATURE_TO_DOC_FILE = {
     "AI Features": "user_docs/ai-features.md",
     "Connect MCP": "user_docs/connect-mcp.md",
     "Synthetic Data": "user_docs/synthetic-data.md",
+    "Data Spaces": "user_docs/data-spaces.md",
 }
 
 # Developer documentation: technical pages for engineers on OTHER systems (claims, HTTP,

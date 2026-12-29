@@ -8,7 +8,7 @@ A **Data Space** is a SQL workbench over raw Connect visit data. It has a table 
     Anyone who wants to check a number on a dashboard against the visits behind it, explore an opportunity's data, or keep a set of useful queries where their team can find them.
 
 !!! warning "New, and still changing"
-    The Data and Data Spaces on 24 October 2026 are new and changing daily.  Expect rough edges. Post in **#connect-labs** when something doesn't behave as this page says.
+    The Data page and Data Spaces opened on 24 October 2026 and still change often. Expect rough edges. Post in **#connect-labs** when something doesn't behave as this page says.
 
 ---
 
@@ -20,6 +20,11 @@ When you choose your sources, the page gives you these tables to query:
 | --- | --- | --- |
 | `visits` | One row per Connect visit, with every visit column and the full submitted form (`form_json`) | Always, for the opportunities you chose |
 | `p_<alias>` | One table per visit-based pipeline of the workflow you chose (`p_approved_visits`, `p_flw_summary`; see [Which pipelines become tables](#which-pipelines-become-tables)). These are the **same stored rows the workflow's dashboard draws from** | When you choose a workflow |
+| `sem_<entity>` (such as `sem_baby`) | One row per case, with every property the programme's [indicator definitions](semantic-layer.md) work out for it | When the workflow has a semantic registry that reads only Connect visits, or you add one |
+| `sem_indicators` | Every indicator, by name, for the programme, each opportunity, each worker and each month, and for each LLO where Labs knows them | With `sem_<entity>` |
+| `t_<name>` | A table your team saved from a query (see [Save a step as a table](#save-a-step-as-a-table)) | In a saved space |
+
+**For a number the programme already defines, use the `sem_` tables.** They use the same definitions as the workflow's report, so you don't have to rebuild an indicator from the form. If the left rail shows no `sem_` tables, any indicator you work out in SQL is your own version of it.
 
 The left rail lists each table and its columns (click a name to put it into the editor), along with the form fields of the chosen opportunities, how often each is filled in, and the values each categorical field takes.
 
@@ -37,10 +42,14 @@ The left rail lists each table and its columns (click a name to put it into the 
 
 You can only choose sources you currently have access to. For a workflow, that means **every** opportunity it covers.
 
+**Adding to a workflow.** Once a workflow is chosen, the search box under your sources offers more **pipelines** and, if none is in use yet, a **semantic registry** (a programme's set of indicator definitions). A registry finds its pipelines by the short name (alias) you give them, so use the names it expects. In a saved space, a manager does this with **Update sources…**.
+
 ### 2. Query, or ask the assistant
 
 - **Write SQL** in the editor on the canvas and click **Run** (⌘↵ / Ctrl+↵). Set **max rows** to limit what comes back, and use **Download CSV** to take the result away.
-- **Ask the assistant** in the panel on the right, in plain words: *"How many approved visits per worker last week?"*, *"Which work areas have visits but none approved?"* It writes the SQL, runs it on the page **as you**, and opens the result in a new canvas tab. The assistant, once you enable it for your user in Canopy, uses your credentials to read the sources the page has selected leverages using a Zero Data Retention key.
+- **Check a big query first** with **Estimate**. It says roughly how long the query will take and whether it fits the time limit, without running it.
+- **Open a visit** to read the whole form. Questions and answers appear in the form's own words, and hidden and calculated values are folded away below them.
+- **Ask the assistant** in the panel on the right, in plain words: *"How many approved visits per worker last week?"*, *"Which work areas have visits but none approved?"* It writes the SQL, runs it on the page **as you**, and opens the result in a new canvas tab. You allow it once, in Canopy. After that it reads only the sources selected on the page, with your access. It runs on machines set aside for sensitive data, with an AI key meant for zero data retention.
 
 The canvas keeps your last few results as tabs, so the assistant opening something new never loses your work.
 
@@ -62,7 +71,15 @@ A space doesn't need sharing. **By default, anyone who holds every one of the sp
 - Someone missing **even one** of the space's sources cannot open it at all. There is no partial view, so everyone who opens a chart sees the same numbers.
 - If someone loses access to an opportunity, they lose the space with it.
 
-**No rows are stored.** A saved query keeps its SQL and its chart settings, and runs again, live, as whoever opens it.
+**A saved query stores no rows.** It keeps its SQL and its chart settings, and runs again, live, as whoever opens it. A [saved table](#save-a-step-as-a-table) does hold rows, for as long as its source data lasts, and only people who hold every source can read them.
+
+### Save a step as a table
+
+A long analysis is easier in steps. In a saved space, click **Save query**, tick **Save as a dataspace table that later queries read**, and give it a name starting with `t_`, such as `t_households`. Labs builds it in the background, and later queries in the space can read it: `SELECT … FROM t_households`.
+
+- **Rows are temporary.** They last only as long as the source data they came from, about an hour. While someone is working in the space, Labs keeps them up to date. Opening the space rebuilds a table that has expired.
+- **Stale** means the visits or pipelines have changed since the table was built. Click **Rebuild** to refresh it.
+- **Limits:** 100,000 rows and 50 MB for one table; 25 tables, 500,000 rows and 250 MB for the whole space. If a build goes over, filter or group the query and save it again.
 
 ---
 
@@ -72,6 +89,7 @@ The person who creates a space is its first **manager**. Managers can:
 
 - **Update sources…**: change what the space reads. Adding a source locks out everyone who doesn't hold it, and Labs cannot tell you in advance who that will be, so the page asks you to confirm. Only a person can change sources; the assistant never can.
 - **Who can open**: **Anyone with access to the sources** (the default) or **Only managers**. This setting can only *narrow* who gets in. It can never let in someone who doesn't hold the data.
+- **Query time limit**: how long one query may run in this space, from 20 seconds (the default) up to 120. Raise it only when a query needs it, because long queries slow the shared database.
 - **Managers**: add or remove other managers.
 - **Archive space…**: it disappears for everyone who can open it.
 - Delete any item in the space.
@@ -222,9 +240,11 @@ When an export includes a case field, the zip gains **`cases.csv`**: one row per
 
 | What you see | Why, and what to do |
 | --- | --- |
-| A `p_` table is empty, or says its data has expired | A pipeline's stored rows last about an hour after the pipeline last ran, and it runs when the workflow's live page loads. Open the workflow's run page, then come back, or ask the assistant to rebuild it. |
+| A `p_` table is empty, or says its data has expired | A pipeline's stored rows last about an hour after the pipeline last ran, and it runs when the workflow's live page loads. In a saved space, Labs keeps them ready for 12 hours after someone last used the space. Otherwise, open the workflow's run page, then come back, or ask the assistant to rebuild it. |
 | A pipeline you expected isn't a table | It isn't built from Connect visits (see [Which pipelines become tables](#which-pipelines-become-tables)). It's listed, but not queryable here. |
 | A workflow isn't offered under **Use a workflow…** | It has no runs yet, or it covers an opportunity you don't hold. |
+| There are no `sem_` tables | The workflow has no semantic registry, or its registry reads something other than Connect visits. Try adding a registry to the sources. Without a workflow there are none. |
+| A query runs out of time | Click **Estimate** to see what it reads. Choose fewer opportunities, or save the first step as a table. A manager can raise the space's **Query time limit**. |
 | `flw_name` is empty for a worker | Connect has no display name for them, or labs couldn't read the opportunity's worker list as you. Reopen the page to try again. |
 | A space a teammate mentions isn't in your switcher | You're missing at least one of its sources, or its managers set it to **Only managers**. A space you can't open isn't shown at all. |
 | "Failed to load pipeline" on a workflow's edit page | On a programme-owned workflow, the edit page's pipeline tab looks every pipeline up under the workflow's first opportunity. That fails for pipelines that belong to another opportunity. Open the pipeline directly instead, at `/labs/workflow/pipeline/<id>/edit/?opportunity_id=<the pipeline's opportunity>`, or use the Data page. |
@@ -235,5 +255,6 @@ When an export includes a case field, the zip gains **`cases.csv`**: one row per
 ## Related pages
 
 - [Connect MCP](connect-mcp.md): connecting Claude to Labs, and what it may read on each address.
+- [Semantic layer](semantic-layer.md): what the indicator definitions are and who can change them.
 - [Workflow Engine](workflow-engine.md#what-a-pipeline-is): what a pipeline is, where to edit one, and how workflows and their pipelines fit together.
 - [Reports with Claude](reports-with-claude.md): building and changing reports by talking to Claude.
