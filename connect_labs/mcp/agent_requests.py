@@ -52,8 +52,9 @@ from .models import AgentTokenRequest, MCPAccessToken
 
 log = logging.getLogger(__name__)
 
-#: How long the person has to answer.
-APPROVAL_WINDOW = timedelta(minutes=30)
+#: How long the person has to answer (the owner's choice): they are often away when it is asked. The token's
+#: hour starts when they approve, however long the request waited.
+APPROVAL_WINDOW = timedelta(hours=4)
 #: How many unanswered requests one agent account may have open.
 MAX_PENDING = 3
 REASON_MAX = 200

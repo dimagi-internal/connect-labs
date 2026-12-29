@@ -99,7 +99,7 @@ A process with no browser uses a Personal Access Token (PAT) instead:
 | **For** | An app you add yourself | A script or headless agent | Claude Code on your machine | An agent on your computer doing one job you asked for | An agent anywhere else (a cloud runner, a Slack or email turn) doing one job you asked for |
 | **Works from** | Your MCP app | Anywhere | Your computer | Your computer only (`127.0.0.1` callback) | Any runner |
 | **You approve** | On the sign-in page | On the token page | On the token page | On the token page | On `/labs/mcp/agent-requests/<ref>/`, with your passkey at either level |
-| **Lasts** | Until you disconnect it | What you set (1 to 365 days) | 90 days | 1 hour, no renewal | 1 hour, no renewal (the request waits 30 minutes) |
+| **Lasts** | Until you disconnect it | What you set (1 to 365 days) | 90 days | 1 hour, no renewal | 1 hour, no renewal (the request waits 4 hours) |
 | **Listed under** | Apps you've signed in | Your active tokens | Your active tokens | Your active tokens | Your active tokens |
 
 An agent that is not on your computer (a cloud runner, a remote box) cannot receive a token on

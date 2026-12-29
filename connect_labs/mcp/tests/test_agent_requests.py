@@ -643,6 +643,22 @@ def test_an_account_cannot_approve_its_own_request(client, agent, canopy):
 
 
 @pytest.mark.django_db
+def test_a_request_waits_four_hours_and_the_token_still_lasts_one(client, agent, person, canopy):
+    _, raw = agent
+    private, public = _keypair()
+    ref = _ask(client, raw, public).json()["ref"]
+    req = AgentTokenRequest.objects.get(ref=ref)
+    assert timedelta(hours=3, minutes=59) < req.expires_at - timezone.now() <= timedelta(hours=4)
+    # Answered in its last minute: the hour starts then, not when it was asked.
+    AgentTokenRequest.objects.filter(ref=ref).update(expires_at=timezone.now() + timedelta(minutes=1))
+    client.post(_page(ref), {"action": "approve"})
+    assert _passkey_given(client, canopy, ref).status_code == 200
+    token = MCPAccessToken.verify(_token_for(private, _claim(client, raw, ref).json()))
+    left = token.expires_at - timezone.now()
+    assert timedelta(minutes=59) < left <= MCPAccessToken.TEMPORARY_LIFETIME == timedelta(hours=1)
+
+
+@pytest.mark.django_db
 def test_an_old_request_cannot_be_approved(client, agent, person, canopy):
     _, raw = agent
     _, public = _keypair()

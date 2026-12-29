@@ -590,9 +590,10 @@ Resources:
       Description: >-
         Labs agent read-write (canopy: labs-readwrite). AdministratorAccess
         minus guardrails; production DB and backups kept.
-      # An hour: keys taken off a runner stop working soon. A grant longer than that
+      # canopy asks for an hour (keys taken off a runner stop working soon), or two when the request says
+      # the work is long-running and its approver read so. A grant longer than that
       # gets new keys from its approver (canopy-web "Make new keys for this grant").
-      MaxSessionDuration: 3600
+      MaxSessionDuration: 7200
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess'
         - !Ref ReadWriteDenyPolicy

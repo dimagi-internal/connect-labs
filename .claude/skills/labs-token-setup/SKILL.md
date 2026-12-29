@@ -13,7 +13,7 @@ Seamless flow for creating an MCP Personal Access Token and wiring it into Claud
 |---|---|---|---|---|
 | `setup_labs_token.py <url>` (this page's Procedure) | the person, in their own Claude Code | the person's computer | 90 days | localhost callback → `claude mcp add` |
 | `setup_labs_token.py <url> --temporary` | the person, one job | the person's computer only (the browser and the agent on one machine) | 1 hour | localhost callback → a file |
-| `request_agent_token.py ask` / `collect` | the person, one job | **any runner**: a cloud runner, a Slack or email turn, a remote box | 1 hour; the request waits 30 minutes | sealed to the agent's key |
+| `request_agent_token.py ask` / `collect` | the person, one job | **any runner**: a cloud runner, a Slack or email turn, a remote box | 1 hour; the request waits 4 hours | sealed to the agent's key |
 
 An agent's OWN token (ACE's `labs-token-mint`, minting for `ace@dimagi-ai.com`) is none of
 these: it shows what the agent's account sees, never the person's view. When an agent's own
