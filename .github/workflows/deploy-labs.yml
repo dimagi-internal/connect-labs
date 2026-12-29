@@ -96,6 +96,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      issues: read # the deploy-hold issues
     steps:
       - name: Refuse deploys from non-main refs
         run: |
@@ -107,6 +108,22 @@ jobs:
             exit 1
           fi
           echo "ref OK — proceeding to deploy"
+
+      # A deploy ships main's tip, so a merged change that needs a chosen moment, or
+      # that is known to be broken, goes live in the next deploy whoever starts it. An
+      # open issue labelled `deploy-hold` refuses every deploy until it is closed.
+      # Unreadable issues refuse too: dispatch again. (canopy-web has the same step.)
+      - name: Refuse while a deploy hold is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          HOLD=$(gh issue list --label deploy-hold --state open --json title,url \
+            --jq '.[] | "\(.title): \(.url)"')
+          if [ -n "$HOLD" ]; then
+            echo "::error::Deploys are on hold. Whoever opened the hold closes it when main is ready to go live; then dispatch again. ${HOLD//$'\n'/; }"
+            exit 1
+          fi
 
   # PHASE 1 — build. Cancellable on purpose: nothing here has touched AWS state
   # beyond pushing an image, so a superseded run is pure wasted runner time and

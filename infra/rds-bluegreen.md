@@ -91,8 +91,8 @@ that is a brief I/O freeze (seconds). It is not otherwise visible.
    Take a final manual snapshot of it before deleting (`labs-jj-postgres-old1-final`).
    To stop paying for it sooner, stop it once the snapshot is done: its automated
    backups stay restorable, but RDS starts a stopped instance again after 7 days.
-   The agent policy stops an agent deleting `labs-jj-postgres`, not `-old1`; deleting
-   `-old1` is still a person's call. Then delete the blue/green deployment object
+   A person deletes it: the agent policy refuses an agent every database not named
+   `labs-jj-agent-*`, because its automated backups go with it. Then delete the blue/green deployment object
    (`aws rds delete-blue-green-deployment`, without `--delete-target`).
 
 8. **Reconcile labs-core** (the stack still describes an unencrypted instance). Editing
@@ -122,8 +122,8 @@ that is a brief I/O freeze (seconds). It is not otherwise visible.
 
 ## Rollback
 
-- Before switchover: `aws rds delete-blue-green-deployment --delete-target` removes green;
-  nothing on blue changed.
+- Before switchover: `aws rds delete-blue-green-deployment --delete-target` removes green
+  (a person runs it: an agent may not delete green either); nothing on blue changed.
 - A switchover that times out rolls itself back.
 - After switchover: writes went to the new instance. `-old1` is read-only and frozen at
   the switchover point, so going back loses every write since. A rollback past that point
