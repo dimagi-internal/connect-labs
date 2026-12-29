@@ -455,7 +455,11 @@ fully operational: **AdministratorAccess** with these guardrails (explicit denie
 - no CloudTrail stop/delete/update;
 - no database instance or snapshot can be deleted unless it is named `labs-jj-agent-*`
   (deleting an instance takes its automated backups with it); no automated backup or
-  cluster can be deleted; no snapshot sharing or export;
+  cluster can be deleted; no snapshot sharing or export. **Two gaps**, both in
+  `rds:ModifyDBInstance`, which stays allowed because agents need it: it can rename a
+  database, also to a name that may be deleted, and it can set backup retention to 0,
+  which removes the automated backups. Neither is refused, only recorded in CloudTrail.
+  Manual snapshots not named `labs-jj-agent-*` survive both;
 - cost (`labs-jj-agent-readwrite-cost-deny`): nothing outside us-east-1 but the global
   services; no GPU, accelerator, FPGA, high-memory, HPC or Mac instances, and no
   SageMaker, GameLift, Braket, Deadline, EMR or Redshift; Bedrock only for the

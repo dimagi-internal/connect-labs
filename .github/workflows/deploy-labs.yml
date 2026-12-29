@@ -112,6 +112,7 @@ jobs:
       # A deploy ships main's tip, so a merged change that needs a chosen moment, or
       # that is known to be broken, goes live in the next deploy whoever starts it. An
       # open issue labelled `deploy-hold` refuses every deploy until it is closed.
+      # Only an issue: the label on a pull request, open or merged, holds nothing.
       # Unreadable issues refuse too: dispatch again. (canopy-web has the same step.)
       - name: Refuse while a deploy hold is open
         env:
@@ -121,7 +122,7 @@ jobs:
           HOLD=$(gh issue list --label deploy-hold --state open --json title,url \
             --jq '.[] | "\(.title): \(.url)"')
           if [ -n "$HOLD" ]; then
-            echo "::error::Deploys are on hold. Whoever opened the hold closes it when main is ready to go live; then dispatch again. ${HOLD//$'\n'/; }"
+            echo "::error::Deploys are on hold. Whoever opened the hold closes it when main is ready to go live; then dispatch again. Only an open issue holds deploys: the label on a pull request does nothing. ${HOLD//$'\n'/; }"
             exit 1
           fi
 

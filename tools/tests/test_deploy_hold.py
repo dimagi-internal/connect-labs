@@ -36,6 +36,8 @@ def test_an_open_hold_refuses_the_deploy_and_is_named(tmp_path):
     [error] = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
     assert "Redis switch: https://example.test/1" in error and "https://example.test/2" in error
     assert "--label deploy-hold" in asked and "--state open" in asked
+    # Somebody who put the label on a pull request has held nothing, and has to be told so.
+    assert "Only an open issue holds deploys" in error and "on a pull request does nothing" in error
 
 
 def test_no_hold_lets_it_through(tmp_path):
