@@ -11,11 +11,11 @@ from unittest.mock import MagicMock
 
 import pytest
 from celery.exceptions import WorkerLostError, WorkerShutdown, WorkerTerminate
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.test import RequestFactory
 
 from connect_labs.audit import creation_state, tasks, views
-from connect_labs.audit.data_access import mark_audit_creation_cancelled
+from connect_labs.audit.data_access import is_audit_creation_cancelled, mark_audit_creation_cancelled
 
 TASK = "11111111-1111-1111-1111-111111111111"
 KWARGS = {"access_token": "sekret", "username": "maker", "opportunities": [{"id": 7}], "criteria": {"title": "A"}}
@@ -276,3 +276,112 @@ def test_the_sweep_logs_only_what_was_lost(caplog):
     cache.delete(creation_state._beat("beating"))  # killed with its whole machine
     assert creation_state.report_all_lost() == 1
     assert len(_losses(caplog)) == 1
+
+
+def _alive():
+    creation_state.remember(TASK, "maker", KWARGS)
+    cache.set(creation_state._beat(TASK), True, 60)
+    cache.set(creation_state._started(TASK), True, 60)
+
+
+def _on_first_read_of_the_beat(monkeypatch, do):
+    """The first read of the beat finds nothing, after `do` has happened."""
+    backend = type(caches["default"])
+    real, seen = backend.get, []
+
+    def get(self, key, *args, **kwargs):
+        if key == creation_state._beat(TASK) and not seen:
+            seen.append(key)
+            do()
+            return None
+        return real(self, key, *args, **kwargs)
+
+    monkeypatch.setattr(backend, "get", get)
+    return seen
+
+
+@pytest.mark.parametrize("what", ["it ended", "the cache did not answer"])
+def test_one_missed_beat_does_not_fail_a_finished_or_live_creation(api, monkeypatch, what):
+    _alive()
+    seen = _on_first_read_of_the_beat(
+        monkeypatch, (lambda: creation_state.forget(TASK)) if what == "it ended" else (lambda: None)
+    )
+    assert api["list"]()[0]["status"] == "running"
+    assert seen and api["job"]["status"] == "running"
+
+
+def test_a_first_run_that_begins_making_audits_during_try_again_is_not_doubled(api, monkeypatch):
+    """Its beats lapsed but it is alive, and gets past its own check as Try again is pressed."""
+    _kill()
+    backend = type(caches["default"])
+    real = backend.add
+
+    def add(self, key, *args, **kwargs):
+        if key == f"audit_creation:retried:{TASK}":
+            creation_state.making_audits(TASK)
+        return real(self, key, *args, **kwargs)
+
+    monkeypatch.setattr(backend, "add", add)
+    assert api["retry"]()[0] == 409
+    assert api["sent"] == [] and api["job"]["task_id"] == TASK
+    assert not is_audit_creation_cancelled(TASK), "the run that is making them may go on"
+
+
+def test_try_again_marks_the_first_run_stopped_before_it_looks_whether_it_made_audits(api, monkeypatch):
+    _kill()
+    backend = type(caches["default"])
+    real, marked = backend.get, []
+
+    def get(self, key, *args, **kwargs):
+        if key == creation_state._making(TASK):
+            marked.append(is_audit_creation_cancelled(TASK))
+        return real(self, key, *args, **kwargs)
+
+    monkeypatch.setattr(backend, "get", get)
+    assert api["retry"]()[0] == 200
+    assert marked[-1] is True
+
+
+def test_try_again_is_refused_when_the_first_run_cannot_be_told_to_stop(api, monkeypatch):
+    _kill()
+    backend = type(caches["default"])
+    real = backend.set
+    monkeypatch.setattr(
+        backend, "set", lambda self, key, *a, **k: None if "cancelled" in key else real(self, key, *a, **k)
+    )
+    assert api["retry"]()[0] == 409
+    assert api["sent"] == []
+
+
+def test_a_retry_that_cannot_be_queued_leaves_the_first_run_unmarked(api, monkeypatch):
+    _kill()
+    monkeypatch.setattr(tasks.run_audit_creation, "apply_async", MagicMock(side_effect=ConnectionError))
+    assert api["retry"]()[0] == 500
+    assert not is_audit_creation_cancelled(TASK)
+
+
+def test_a_creation_stopped_as_it_begins_making_audits_makes_none(monkeypatch):
+    """Try again lands between its cancel check and its mark that audits are being made."""
+    from connect_labs.audit.tests.test_run_audit_creation_run_checkpoints import _patch_audit_stack
+
+    created = []
+    _patch_audit_stack(monkeypatch, created, [])
+    monkeypatch.setattr(creation_state, "making_audits", lambda task_id: mark_audit_creation_cancelled(task_id))
+    result = tasks.run_audit_creation.apply(
+        task_id=TASK,
+        kwargs={
+            "access_token": "tok",
+            "username": "maker",
+            "opportunities": [{"id": 7, "name": "A"}],
+            "criteria": {
+                "audit_type": "date_range",
+                "start_date": "2026-06-22",
+                "end_date": "2026-06-28",
+                "sample_percentage": 100,
+                "granularity": "per_flw",
+            },
+            "visit_ids": [101],
+            "flw_visit_ids": {"flwA": [101]},
+        },
+    ).result
+    assert created == [] and result["cancelled"] is True

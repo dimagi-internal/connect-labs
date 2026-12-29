@@ -478,6 +478,18 @@ def mark_audit_creation_cancelled(task_id: str) -> None:
         creation_state.forget(task_id)
 
 
+def ask_audit_creation_to_stop(task_id: str) -> bool:
+    """The same flag, for a creation taken for dead that may be alive: what is known of it is kept. False when
+    the flag could not be written."""
+    cache.set(_audit_cancel_flag_key(task_id), True, timeout=_AUDIT_CANCEL_FLAG_TTL)
+    return is_audit_creation_cancelled(task_id)
+
+
+def let_audit_creation_go_on(task_id: str) -> None:
+    """Take back `ask_audit_creation_to_stop`."""
+    cache.delete(_audit_cancel_flag_key(task_id))
+
+
 def is_audit_creation_cancelled(task_id: str) -> bool:
     """True if this audit-creation task has been flagged cancelled."""
     return bool(task_id) and bool(cache.get(_audit_cancel_flag_key(task_id)))

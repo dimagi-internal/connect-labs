@@ -89,11 +89,19 @@ def forget(task_id: str) -> None:
 
 
 def lost(task_id: str | None) -> bool:
-    """It started, never ended, and nothing is working on it."""
-    if not task_id or not cache.get(_started(task_id)) or cache.get(_beat(task_id)):
+    """It started, never ended, and nothing is working on it.
+
+    Both marks in one read, and twice: a creation that ends takes both away, and a cache that does not answer
+    has no "started" either, so neither is taken for a loss."""
+    if not task_id or not (_silent(task_id) and _silent(task_id)):
         return False
     report_lost(task_id)
     return True
+
+
+def _silent(task_id: str) -> bool:
+    marks = cache.get_many([_started(task_id), _beat(task_id)])
+    return _started(task_id) in marks and _beat(task_id) not in marks
 
 
 #: Every watched creation gets the next number, and its id is kept under it: one list all workers can add to.
@@ -160,17 +168,31 @@ def lost_message(task_id: str, *, retry: bool = False) -> str:
 
 def take_for_retry(task_id: str, username: str) -> dict | None:
     """The kwargs to start a lost creation again with, for the person who asked for it, once: a second
-    click gets None. None too when it is not lost or cannot safely run again."""
+    click gets None. None too when it is not lost or cannot safely run again.
+
+    The first run may be alive after all, its beats lapsed. It is told to stop BEFORE its "making audits" mark
+    is read, and it looks whether it was told AFTER it sets that mark (``run_audit_creation``): whichever comes
+    first, one of the two sees the other, so the audits are not made twice."""
+    from connect_labs.audit.data_access import ask_audit_creation_to_stop
+
     if not can_retry(task_id, username):
         return None
-    kept = cache.get(_request(task_id))
-    if not kept or not cache.add(f"audit_creation:retried:{task_id}", True, KEEP_SECONDS):
+    if not cache.add(f"audit_creation:retried:{task_id}", True, KEEP_SECONDS):
         return None
-    return kept["kwargs"]
+    if ask_audit_creation_to_stop(task_id):
+        # One read: with the request in it the cache answered, so a missing mark is truly missing.
+        marks = cache.get_many([_request(task_id), _making(task_id)])
+        if _request(task_id) in marks and _making(task_id) not in marks:
+            return marks[_request(task_id)]["kwargs"]
+    give_back(task_id)
+    return None
 
 
 def give_back(task_id: str) -> None:
-    """The retry could not be started: it may be asked for again."""
+    """The retry could not be started: it may be asked for again, and the first run may go on."""
+    from connect_labs.audit.data_access import let_audit_creation_go_on
+
+    let_audit_creation_go_on(task_id)
     cache.delete(f"audit_creation:retried:{task_id}")
 
 

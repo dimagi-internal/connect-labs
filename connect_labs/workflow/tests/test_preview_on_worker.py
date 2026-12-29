@@ -388,7 +388,9 @@ def _refused(status=401):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("how", ["sign-in ended", "wrapped", "pipeline not readable", "run not readable"])
+@pytest.mark.parametrize(
+    "how", ["sign-in ended", "wrapped", "pipeline not readable", "run not readable", "not a member"]
+)
 def test_a_failure_of_one_viewers_access_is_theirs_alone(monkeypatch, how):
     from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
 
@@ -407,6 +409,8 @@ def test_a_failure_of_one_viewers_access_is_theirs_alone(monkeypatch, how):
         elif how == "pipeline not readable":
             h.build_error = SnapshotBuildError("pipeline_not_readable", "not yours")
             h.build_error.__cause__ = _refused(404)
+        elif how == "not a member":
+            h.build_error = PermissionError("Not a verified member of that CommCare project.")
         with contextlib.suppress(Exception):
             h.run_worker()
     assert h.get(user=7).status_code == 502
@@ -432,6 +436,84 @@ def test_a_fill_that_lost_one_viewers_sign_in_does_not_tell_another_to_reconnect
     h.run_fill(failed=[10042])
     assert h.get(user=8).status_code == 202
     assert h.warm.delay.call_args.kwargs["user_id"] == 8
+
+
+def _pipeline_fails_with(monkeypatch, error):
+    """The fill's pipeline run ends in `error`, inside the real `execute_pipeline` and `ensure_visit_cache`."""
+    from unittest.mock import MagicMock
+
+    from connect_labs.workflow import visit_cache
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    pda = PipelineDataAccess.__new__(PipelineDataAccess)
+    pda.get_definition = lambda pid: error and SimpleNamespace(schema={"fields": []}, name="visits")
+    pda._schema_to_config = lambda schema, pid: None
+    pda._analysis_pipeline = lambda *a, **k: SimpleNamespace(
+        stream_analysis_ignore_events=MagicMock(side_effect=error)
+    )
+    slots = (lambda opp, pid: MagicMock(), lambda opp, pid: 1, pda.execute_pipeline)
+    monkeypatch.setattr(visit_cache, "_default_slot", lambda *a, **k: slots)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "how, own",
+    [
+        ("refused", True),
+        ("no access", True),
+        ("pipeline not found", True),
+        ("not in the Drive source's opportunity", True),
+        ("project not theirs", True),
+        ("server error", False),
+        ("a file of the machine", False),
+    ],
+)
+def test_a_pipeline_one_viewer_was_refused_is_not_everybodys_failed_load(monkeypatch, how, own):
+    from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
+    from connect_labs.workflow import visit_cache
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    error = RuntimeError("Analysis pipeline failed: Connect said no")
+    error.__cause__ = {
+        "refused": _refused(401),
+        "no access": _refused(403),
+        "server error": _refused(500),
+        "project not theirs": PermissionError("This sign-in can read CommCare projects only."),
+        "a file of the machine": PermissionError(13, "Permission denied"),
+        "not in the Drive source's opportunity": GDriveSourceError("you are not a member", refused_viewer=True),
+    }.get(how)
+    h = Harness(monkeypatch, config={"preview_on_worker": True, "preview_shared": True})
+    h.get(user=7)
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    _pipeline_fails_with(monkeypatch, None if how == "pipeline not found" else error)
+    monkeypatch.setattr(visit_cache, "workflow_pipeline_ids", lambda definition: [11])
+    monkeypatch.setattr("connect_labs.workflow.data_access.WorkflowDataAccess", h.dao())
+    token, kwargs = h.fills[-1]
+    visit_cache.warm_visit_cache_in_background(token, **{**kwargs, "user_id": 7})
+    assert h.get(user=7).status_code == 502
+    assert h.get(user=8).status_code == (202 if own else 502)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_build_past_its_time_limit_says_so_in_plain_words(monkeypatch, wrapped):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SoftTimeLimitExceeded()
+    if wrapped:
+        h.build_error = SnapshotBuildError("builder_failed", "the builder failed: SoftTimeLimitExceeded()")
+        h.build_error.__cause__ = SoftTimeLimitExceeded()
+    with contextlib.suppress(SoftTimeLimitExceeded):
+        h.run_worker()
+    outcome = cache.get(h.queued[-1][1]["build_key"] + ":outcome")
+    answer = json.loads(h.get().content)["error"]
+    assert "took longer than Labs allows" in answer
+    assert "SoftTimeLimit" not in answer + outcome["error"]
 
 
 @pytest.mark.django_db

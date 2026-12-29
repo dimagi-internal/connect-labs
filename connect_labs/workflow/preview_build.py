@@ -620,7 +620,10 @@ _REFUSED_STATUSES = (401, 403, 404)
 
 
 def belongs_to_viewer(exc: BaseException | None) -> bool:
-    """Whether a build failed for who it ran as (an ended sign-in, no access), so another viewer's may work."""
+    """Whether a build failed for who it ran as (an ended sign-in, no access), so another viewer's may work.
+
+    An exception may say so itself with `refused_viewer`: one made from the text of another has no cause left
+    to read it from. A `PermissionError` with an errno is the machine's, over a file, not a person's."""
     from connect_labs.labs.connect_tokens import ConnectReLoginRequired
     from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
     from connect_labs.labs.integrations.commcare.cchq_tokens import CCHQReLoginRequired
@@ -629,6 +632,8 @@ def belongs_to_viewer(exc: BaseException | None) -> bool:
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
         if isinstance(exc, (ConnectReLoginRequired, CCHQReLoginRequired, CCHQAuthError)):
+            return True
+        if getattr(exc, "refused_viewer", False) or (isinstance(exc, PermissionError) and exc.errno is None):
             return True
         status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
         if status in _REFUSED_STATUSES:
@@ -732,11 +737,12 @@ def _keeping_its_failure(slot, outcome: dict, *, build_key: str, user_id: int | 
             keep_failure(build_key, outcome["result_key"], error=error, code=code, status=status, user_id=whose)
             outcome["kept"] = True
 
+    from connect_labs.workflow.cache_warm import failure_words
+
     try:
         yield
     except Exception as exc:
-        reason = str(exc) or type(exc).__name__
-        keep(f"The report could not be built: {reason}", own=belongs_to_viewer(exc))
+        keep(f"The report could not be built: {failure_words(exc)}", own=belongs_to_viewer(exc))
         raise
     error, code = outcome.get("error"), outcome.get("code")
     if not error:
@@ -775,7 +781,7 @@ def _build_once(
 
     With `shared_prefix` the answer is kept for every viewer of the run (no user, no names: those are
     added per reader by `personalise`); `user_id` is then only whose stored token builds it."""
-    from connect_labs.workflow.cache_warm import WarmSlot
+    from connect_labs.workflow.cache_warm import WarmSlot, failure_words
     from connect_labs.workflow.data_access import WorkflowDataAccess
     from connect_labs.workflow.snapshot_runtime import SnapshotBuildError, build_snapshot_for_run, cache_state
 
@@ -811,10 +817,10 @@ def _build_once(
             try:
                 built = build_snapshot_for_run(data_access, run, program_id=program_id)
             except SnapshotBuildError as e:
-                outcome["error"] = e.message
+                outcome["error"] = failure_words(e)
                 outcome["code"] = e.code
                 outcome["own"] = e.code == "definition_not_found" or belongs_to_viewer(e)
-                return {"status": "failed", "code": e.code, "error": e.message}
+                return {"status": "failed", "code": e.code, "error": outcome["error"]}
             cache_report = cache_state(built["opportunity_ids"])
             if cache_report.get("cold_cache") or cache_report.get("partial_cache"):
                 # Not kept: a partial answer is about to be made whole by the fill behind it.

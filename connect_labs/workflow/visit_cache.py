@@ -256,6 +256,24 @@ def _feed_only(managers) -> bool:
     return True
 
 
+class PipelineRunFailed(RuntimeError):
+    """A pipeline's run ended in an error, which `execute_pipeline` returns as text. `refused_viewer`: it was
+    who it ran as that was refused, so another person's run may work (`belongs_to_viewer` reads it)."""
+
+    def __init__(self, message: str, *, refused_viewer: bool = False):
+        super().__init__(message)
+        self.refused_viewer = refused_viewer
+
+
+def _raise_if_failed(pipeline_id: int, result: dict) -> None:
+    metadata = result.get("metadata") or {}
+    if metadata.get("error"):
+        raise PipelineRunFailed(
+            f"pipeline {pipeline_id} failed: {metadata['error']}",
+            refused_viewer=bool(metadata.get("refused_viewer")),
+        )
+
+
 def ensure_visit_cache(
     data_access,
     definition_id: int,
@@ -372,9 +390,7 @@ def ensure_visit_cache(
                         f"{len(pipeline_ids)} up to date."
                     )
                     result = run_pipeline(opp, pid) or {}
-                    error = (result.get("metadata") or {}).get("error")
-                    if error:
-                        raise RuntimeError(f"pipeline {pid} failed: {error}")
+                    _raise_if_failed(pid, result)
                     slot["raw"] = "maintained" if _is_feed(mgr) else "filled by run"
                     slot["computed"] = "held" if (result.get("metadata") or {}).get("from_cache") else "recomputed"
                     slot["rows"] = len(result.get("rows") or [])
@@ -402,9 +418,7 @@ def ensure_visit_cache(
                 filled_by_run = not after
                 stage(f"Loading visit data: {where}preparing data set {pipeline_index} of {len(pipeline_ids)}.")
                 result = run_pipeline(opp, pid) or {}
-                error = (result.get("metadata") or {}).get("error")
-                if error:
-                    raise RuntimeError(f"pipeline {pid} failed: {error}")
+                _raise_if_failed(pid, result)
                 slot["computed"] = "held" if (result.get("metadata") or {}).get("from_cache") else "recomputed"
                 slot["rows"] = len(result.get("rows") or [])
                 if filled_by_run:

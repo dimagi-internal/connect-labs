@@ -44,6 +44,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 from django.http import JsonResponse
 
@@ -67,6 +68,19 @@ LIVE_SECONDS = 6 * 60 * 60
 # How many such deaths in LOST_WINDOW_SECONDS are retried before readers are told instead.
 MAX_LOST_RUNS = 2
 LOST_WINDOW_SECONDS = 60 * 60
+
+
+def failure_words(exc: BaseException) -> str:
+    """What a reader is told of an exception that ended a fill or a build. Celery's own text for one stopped
+    by its time limit is "SoftTimeLimitExceeded()"."""
+    cause: BaseException | None = exc
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, SoftTimeLimitExceeded):
+            return "it took longer than Labs allows, so it was stopped."
+        cause = cause.__cause__ or cause.__context__
+    return str(exc) or type(exc).__name__
 
 
 class WarmSlot:
@@ -217,7 +231,7 @@ class WarmSlot:
         try:
             yield outcome
         except Exception as exc:
-            outcome["error"] = str(exc) or type(exc).__name__
+            outcome["error"] = failure_words(exc)
             raise
         finally:
             stop.set()

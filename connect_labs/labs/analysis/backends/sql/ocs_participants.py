@@ -232,11 +232,13 @@ def check_ocs_participants_access(data_source, request=None, access_token=None, 
     if owns is None:
         raise OCSParticipantsSourceError(
             f"cannot confirm who is reading it or which organization manages program {program_id}, "
-            "so it is not read. Sign in and retry."
+            "so it is not read. Sign in and retry.",
+            refused_viewer=True,
         )
     if not owns:
         raise OCSParticipantsSourceError(
-            f"only members of the organization that manages program {program_id} can read this source."
+            f"only members of the organization that manages program {program_id} can read this source.",
+            refused_viewer=True,
         )
 
 
