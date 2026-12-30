@@ -11,11 +11,14 @@ from typing import Any
 
 #: A part whose JSON is at most this long is given as it is.
 KEEP_CHARS = 1_000
+#: The part sizes tried in turn until the outline fits, so only the largest parts go when that is enough.
+KEEP_STEPS = (16_000, 10_000, 5_000, KEEP_CHARS, 200, 50)
 #: An object with more keys than this is counted, not listed.
 MAX_KEYS = 60
-#: The longest answer sent to Claude Code. It refuses an MCP answer over 25,000 tokens by default (the agent gets
-#: the name of a saved file instead). JSON full of ids and numbers runs at about 2.5 characters a token, and the
-#: text block repeats the answer as JSON inside JSON, whose extra escapes add up to a fifth.
+#: The longest answer sent to an agent (``server._reads_as_agent``). Claude Code, which canopy's agents run on too,
+#: refuses an MCP answer over 25,000 tokens by default (the agent gets the name of a saved file instead). JSON full
+#: of ids and numbers runs at about 2.5 characters a token, and the text block repeats the answer as JSON inside
+#: JSON, whose extra escapes add up to a fifth.
 AGENT_ANSWER_CHARS = 50_000
 #: ``answer_path`` for the whole answer however long it is.
 WHOLE = "*"
@@ -68,7 +71,7 @@ def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
     notes = notes_of(answer)
     room = limit - 2_000 - _chars(notes)  # for what is said beside the outline
     example = ""
-    for keep in (KEEP_CHARS, 200, 50):
+    for keep in KEEP_STEPS:
         short = {k: outline(v, keep) for k, v in answer.items()}
         if _chars(short) <= room:
             break

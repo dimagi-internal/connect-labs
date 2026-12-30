@@ -589,11 +589,18 @@ def _delegation_audit(actor_header: str = "") -> dict:
     }
 
 
+def _reads_as_agent(headers) -> bool:
+    """Whether an agent reads this call's answer itself: Claude Code calling directly, or an agent's turn
+    through canopy, which vouches for it with ``Canopy-Execution`` (a person's own View carries
+    ``Canopy-View`` instead). Decides only how a long answer is laid out, so the header is not verified."""
+    return headers.get("user-agent", "").startswith("claude-code/") or "canopy-execution" in headers
+
+
 def _answer(spec, structured: dict, path: str | None, limit: int | None) -> dict:
     """What a call that only reads sends back: the part at ``path`` when the caller asked for one, and an outline
     with how to read each part when that is longer than ``limit``, the most this caller can receive (``outline``).
 
-    ``limit`` is set for Claude Code only (``RegistryTool.run``). A script or a View reads fields out of the answer
+    ``limit`` is set for an agent only (``_reads_as_agent``). A script or a View reads fields out of the answer
     without looking at it, so for them a long answer stays whole."""
     from . import outline
 
@@ -1069,7 +1076,7 @@ class RegistryTool(Tool):
         # Read on the event loop, where FastMCP's request context lives.
         headers = get_http_headers()
         actor_header = (headers.get("canopy-actor") or "")[:100]
-        answer_limit = AGENT_ANSWER_CHARS if headers.get("user-agent", "").startswith("claude-code/") else None
+        answer_limit = AGENT_ANSWER_CHARS if _reads_as_agent(headers) else None
         return await sync_to_async(_closing_connections(_run_registry_tool), thread_sensitive=True)(
             self.spec, arguments, progress, actor_header, answer_limit
         )
