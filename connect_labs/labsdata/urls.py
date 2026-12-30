@@ -134,6 +134,7 @@ urlpatterns = [
     path("api/visits/", views.VisitsView.as_view(), name="visits"),
     path("api/question-labels/", views.QuestionLabelsView.as_view(), name="question_labels"),
     path("api/workflows/", views.WorkflowsView.as_view(), name="workflows"),
+    path("api/indicator-workflows/", views.IndicatorWorkflowsView.as_view(), name="indicator_workflows"),
     path("api/registries/", views.RegistriesView.as_view(), name="registries"),
     path("api/pipelines/", views.AddablePipelinesView.as_view(), name="addable_pipelines"),
     path("api/drill/", views.DrillView.as_view(), name="drill"),

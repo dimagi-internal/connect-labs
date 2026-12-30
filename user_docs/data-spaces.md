@@ -24,7 +24,7 @@ When you choose your sources, the page gives you these tables to query:
 | `sem_indicators` | Every indicator, by name, for the programme, each opportunity, each worker and each month, and for each LLO where Labs knows them | With `sem_<entity>` |
 | `t_<name>` | A table your team saved from a query (see [Save a step as a table](#save-a-step-as-a-table)) | In a saved space |
 
-**For a number the programme already defines, use the `sem_` tables.** They use the same definitions as the workflow's report, so you don't have to rebuild an indicator from the form. If the left rail shows no `sem_` tables, any indicator you work out in SQL is your own version of it.
+**For a number the programme already defines, use the `sem_` tables.** They use the same definitions as the workflow's report, so you don't have to rebuild an indicator from the form. If the left rail shows no `sem_` tables, any indicator you work out in SQL is your own version of it. When a workflow you can open already defines them for the opportunities you chose, the page [offers it](#1-open-the-data-page-and-choose-your-sources).
 
 The left rail lists each table and its columns (click a name to put it into the editor), along with the form fields of the chosen opportunities, how often each is filled in, and the values each categorical field takes.
 
@@ -40,6 +40,8 @@ The left rail lists each table and its columns (click a name to put it into the 
 2. Choose **programmes, opportunities or a workflow**. To query a workflow's pipelines, click **Use a workflow…** and pick it. Only workflows that have at least one run are offered, because a workflow with no run has no stored pipeline rows.
 3. The left rail fills with the tables you can query and their columns.
 
+**When a workflow already defines the indicators.** If you choose programmes or opportunities, and a workflow you can open defines the programme's indicators for them, the page names it under your sources. Click **Use this workflow** to get its `sem_` tables. It replaces what you chose, so the page says when the workflow also reads opportunities you didn't choose. Remove the workflow to go back to your own choice. The assistant can tell you about the workflow, but only you can switch to it.
+
 You can only choose sources you currently have access to. For a workflow, that means **every** opportunity it covers.
 
 **Adding to a workflow.** Once a workflow is chosen, the search box under your sources offers more **pipelines** and, if none is in use yet, a **semantic registry** (a programme's set of indicator definitions). A registry finds its pipelines by the short name (alias) you give them, so use the names it expects. In a saved space, a manager does this with **Update sources…**.
@@ -49,7 +51,7 @@ You can only choose sources you currently have access to. For a workflow, that m
 - **Write SQL** in the editor on the canvas and click **Run** (⌘↵ / Ctrl+↵). Set **max rows** to limit what comes back, and use **Download CSV** to take the result away.
 - **Check a big query first** with **Estimate**. It says roughly how long the query will take and whether it fits the time limit, without running it.
 - **Open a visit** to read the whole form. Questions and answers appear in the form's own words, and hidden and calculated values are folded away below them.
-- **Ask the assistant** in the panel on the right, in plain words: *"How many approved visits per worker last week?"*, *"Which work areas have visits but none approved?"* It writes the SQL, runs it on the page **as you**, and opens the result in a new canvas tab. You allow it once, in Canopy. After that it reads only the sources selected on the page, with your access. It runs on machines set aside for sensitive data, with an AI key meant for zero data retention.
+- **Ask the assistant** in the panel on the right, in plain words: *"How many approved visits per worker last week?"*, *"Which work areas have visits but none approved?"* It writes the SQL, runs it on the page **as you**, and opens the result in a new canvas tab. You allow it once, in Canopy. After that it reads only the sources selected on the page, with your access. It runs on machines set aside for sensitive data, with an AI account that has zero data retention.
 
 The canvas keeps your last few results as tabs, so the assistant opening something new never loses your work.
 

@@ -86,6 +86,8 @@ function mount({
   // The space's kept tables (GET tables/).
   tables = [],
   draftGenerated = true,
+  // The reports that bring the programme's indicators (POST indicator-workflows/).
+  offers = [],
   // The workflow sandbox host (static/js/space-artifact.tsx), or none (switched off).
   sandbox = { src: '/labs/sandbox/render/', origin: 'https://labs.example' },
 } = {}) {
@@ -110,6 +112,7 @@ function mount({
     <div id="ex-space-notice"></div>
     <div id="ex-chips"></div><div class="ex-picker"><input id="ex-add"><div id="ex-add-results"></div></div>
     <button id="ex-wf-btn">Workflow</button><span id="ex-wf-hint"></span><div id="ex-wf-list"></div>
+    <div id="ex-indicator-offer" hidden></div>
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
     <button id="ex-sources-cancel" hidden>Cancel</button>
     <div id="ex-cache"></div><div id="ex-tables"></div><span id="ex-tables-hint"></span>
@@ -150,6 +153,7 @@ function mount({
     spacesUrl: '/sp/',
     spacePageUrl: '/labs/data/space/0/',
     spaceApiUrl: '/sp/0/',
+    indicatorWorkflowsUrl: '/iw/',
     registriesUrl: '/r/',
     pipelinesUrl: '/pl/',
     artifactDraftUrl: '/draft',
@@ -220,6 +224,7 @@ function mount({
       return ok({
         conversation: { id: 9, session_id: JSON.parse(init.body).session_id },
       });
+    if (url === '/iw/') return ok({ workflows: offers });
     if (url === '/sp/') return ok({ space: { id: 77 } });
     if (url === '/s/' || url.endsWith('/items/') || url.endsWith('/artifacts/'))
       return ok({ saved: { id: 1, version: 2 } });
@@ -1843,5 +1848,62 @@ describe('a visit opened for reading', () => {
       ).toBe('Signs');
       expect(record.querySelector('.ex-folded')).toBeNull();
     }
+  });
+});
+
+describe('the offer of a report that defines the indicators', () => {
+  const OFFER = {
+    id: 9,
+    name: 'KMC programme report',
+    scope: { program_id: 40 },
+    covers: [7],
+    chosen: 1,
+    also_reads: 2,
+    indicators: 12,
+  };
+  const box = (document) => document.getElementById('ex-indicator-offer');
+  const described = (posts) =>
+    posts.filter((p) => p.url === '/d').map((p) => p.body);
+
+  it('says what the report brings, and that it reads more than was chosen', async () => {
+    const { document, posts } = mount({ offers: [OFFER] });
+    await settle();
+    expect(posts.find((p) => p.url === '/iw/').body.opportunity_ids).toEqual([
+      7,
+    ]);
+    expect(box(document).hidden).toBe(false);
+    expect(box(document).textContent).toContain('KMC programme report');
+    expect(box(document).textContent).toContain('12 indicators');
+    expect(box(document).textContent).toContain(
+      'Also reads 2 opportunities you did not choose',
+    );
+  });
+
+  it('is taken only by the person, and removing it gives back what they chose', async () => {
+    const { document, posts } = mount({ offers: [OFFER] });
+    await settle();
+    expect(described(posts).some((b) => b.workflow)).toBe(false);
+    box(document).querySelector('button').click();
+    await settle();
+    expect(described(posts).at(-1).workflow).toMatchObject({
+      id: 9,
+      program_id: 40,
+    });
+    expect(described(posts).at(-1).opportunity_ids || []).toEqual([]);
+    expect(box(document).hidden).toBe(true);
+    document.querySelector('#ex-chips .ex-chip.wf button').click();
+    await settle();
+    expect(described(posts).at(-1).opportunity_ids).toEqual([7]);
+    expect(box(document).hidden).toBe(false);
+  });
+
+  it('is not shown when there is none, or on a space whose sources are fixed', async () => {
+    const none = mount({ offers: [] });
+    await settle();
+    expect(box(none.document).hidden).toBe(true);
+    const inSpace = mount({ offers: [OFFER], space: SPACE });
+    await settle();
+    expect(box(inSpace.document).hidden).toBe(true);
+    expect(inSpace.posts.some((p) => p.url === '/iw/')).toBe(false);
   });
 });

@@ -469,6 +469,15 @@ class WorkflowsView(_JsonView):
         return service.workflows(caller, space)
 
 
+class IndicatorWorkflowsView(_JsonView):
+    """Workflows that would bring the programme's indicators to the opportunities chosen."""
+
+    def handle(self, request, body):
+        caller = _caller(request)
+        space = spaces.generate(caller, body.get("opportunity_ids"), program_ids=body.get("program_ids") or None)
+        return service.indicator_workflows(caller, space)
+
+
 class RegistriesView(_JsonView):
     """Semantic registries the person can read, to add to a workflow source (Update sources)."""
 

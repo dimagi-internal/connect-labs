@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labsdata import display as result_display
-from connect_labs.labsdata import guidance, kept, limits, page_holds, service, spaces
+from connect_labs.labsdata import guidance, indicator_offer, kept, limits, page_holds, service, spaces
 from connect_labs.labsdata.engine import MAX_VISITS_PER_READ, QueryError
 from connect_labs.labsdata.scope import ScopeError
 from connect_labs.labsdata.validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -455,6 +455,11 @@ def query(
         # In the result itself, so the card reads it from the kept result: a sensitive
         # conversation may keep no tool input.
         out["display"] = shown
+    offers = indicator_offer.find(caller, space.selection)
+    if offers:
+        # Most callers go straight to a query, so data_describe's pointer alone is not seen.
+        out["indicator_workflows"] = indicator_offer.for_agent(offers)
+        out["notes"] = [*(out.get("notes") or []), indicator_offer.AGENT_NOTE]
     if not (agent or keep_result):
         # Nobody will read it back: the rows go inline, and labs keeps no copy of them.
         return out
