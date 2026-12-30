@@ -90,6 +90,8 @@ class SemanticRelations:
     entity: str
     entity_label: str
     row_id: str
+    #: The workflow's pipelines the registry reads (``_built_from``).
+    built_from: list[dict] = field(default_factory=list)
     _catalog: list[dict] | None = field(default=None, repr=False)
 
     @property
@@ -128,6 +130,30 @@ def _missing_pipeline(alias: str, configs: dict[str, tuple[dict, Any]]) -> str:
         f"the workflow has no pipeline with the alias {alias!r}, which the registry reads its "
         f"entities from (the workflow's pipeline aliases: {have})"
     )
+
+
+def _built_from(model, configs: dict[str, tuple[dict, Any]], used: set[str]) -> list[dict]:
+    """Which pipelines the registry's figures come from, and what each gives: the entity
+    pipeline every row, any other only the columns named."""
+    columns: dict[str, list[str]] = {}
+    for column, alias in model.extra_fields.items():
+        columns.setdefault(alias, []).append(column)
+    for lookup in model.lookups:
+        columns.setdefault(lookup.pipeline, []).extend(lookup.fields or {})
+    out = []
+    for alias in [model.entity_pipeline, *sorted(set(columns) - {model.entity_pipeline})]:
+        if alias not in used:
+            continue
+        entry = configs[alias][0]
+        gives = (
+            f"every visit of each {model.entity_name}, and every column not named under another pipeline"
+            if alias == model.entity_pipeline
+            else sorted(set(columns[alias]))
+        )
+        out.append(
+            {"alias": alias, "pipeline_id": entry.get("pipeline_id"), "name": entry.get("name"), "gives": gives}
+        )
+    return out
 
 
 def bind(
@@ -208,6 +234,9 @@ def bind(
         from connect_labs.semantic.layer1 import LOOKUPS_KEY
 
         extra[LOOKUPS_KEY] = lookups
+    used = {model.entity_pipeline}
+    used |= {alias for column, alias in model.extra_fields.items() if column in extra}
+    used |= {lookup.pipeline for lookup in model.lookups if lookup.name in lookups}
     binding = registry_binding(definition)
     return SemanticRelations(
         registry={k: v for k, v in binding.items() if k != "note"},
@@ -220,6 +249,7 @@ def bind(
         entity=relation_name(model.entity_name),
         entity_label=model.entity_name,
         row_id=model.row_id,
+        built_from=_built_from(model, configs, used),
     )
 
 
@@ -359,6 +389,14 @@ def describe(sem: SemanticRelations) -> dict:
     """The semantic relations as data_describe returns them."""
     return {
         "registry": sem.registry,
+        "built_from": {
+            "pipelines": sem.built_from,
+            "note": (
+                "The workflow's pipelines these figures are built from, by alias. They are worked out live from "
+                "`visits`, not from the pipelines' stored rows: a p_ relation with no current rows does not affect "
+                "them. semantic_registry_explain gives one indicator's whole chain."
+            ),
+        },
         "graded_as_of": "today, or data_query's `as_of` (a saved run's period end reproduces that run)",
         "relations": {
             sem.entity: {

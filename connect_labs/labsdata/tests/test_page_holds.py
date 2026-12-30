@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from connect_labs.labsdata import page_holds
+from connect_labs.labsdata import access, page_holds, workflow_context
 from connect_labs.labsdata.models import PageHold
 
 RUN_PAGE = "labs:workflow:run:data"
@@ -291,3 +291,111 @@ def test_page_definitions_reads_the_workflow_as_the_person():
     assert defs.workflow_id == 9027 and defs.pipeline_ids == {19776, 30001}
     assert defs.registry_ids == {25526, 777}
     assert {("program_id", 10121), ("opportunity_id", 962), ("organization_id", 4)} <= defs.scopes
+
+
+# --- a page that is a data space: held to the space's access, chosen workflow or not ----------
+
+WF = {"id": 9, "program_id": 40}
+SPACE_PAGES = [{"page_key": page_holds.DATA_PAGE}, {"page_key": "labsdata:space", "space_id": 7}]
+
+
+def _space_page(**page):
+    hold = PageHold(**{"opportunity_ids": [1, 2], **page})
+    return mock.patch.object(page_holds, "current", return_value=hold)
+
+
+@pytest.mark.parametrize("page", SPACE_PAGES)
+def test_a_workflow_not_chosen_is_read_when_it_reads_only_the_pages_opportunities(page):
+    sid = page.get("space_id")
+    with _space_page(**page):
+        page_holds.hold_to_page(_opened([1, 2], space_id=sid, workflow=WF))
+        page_holds.hold_to_page(_opened([2], space_id=sid, workflow=WF))
+        with pytest.raises(page_holds.OutsidePage, match="Workflow 9 also reads opportunity 3") as e:
+            page_holds.hold_to_page(_opened([1, 2, 3], space_id=sid, workflow=WF))
+    assert e.value.outside == [3]
+
+
+def test_another_workflow_on_a_page_that_chose_one_is_judged_by_what_it_reads():
+    chosen = {"id": 5, "program_id": 40}
+    with (
+        _space_page(page_key=page_holds.DATA_PAGE, workflow=chosen, opportunity_ids=None),
+        mock.patch.object(page_holds, "_workflow_opportunities", return_value=[1, 2]),
+    ):
+        page_holds.hold_to_page(_opened([1, 2, 3], workflow=chosen))  # its own: whatever it reads now
+        page_holds.hold_to_page(_opened([1], workflow=WF))
+        with pytest.raises(page_holds.OutsidePage):
+            page_holds.hold_to_page(_opened([1, 3], workflow=WF))
+
+
+def test_a_page_showing_nothing_gives_no_workflow_either():
+    with _space_page(page_key=page_holds.DATA_PAGE, opportunity_ids=[]):
+        with pytest.raises(page_holds.OutsidePage):
+            page_holds.hold_to_page(_opened([1], workflow=WF))
+
+
+def test_a_workflows_recipe_is_held_by_what_the_workflow_reads():
+    reads = {9: [1, 2], 10: [1, 3], 11: []}
+
+    def read(caller, wid, *, opportunity_id, program_id):
+        if wid not in reads:
+            raise workflow_context.WorkflowNotFound("no")
+        return None, "t", {"program_id": program_id}, reads[wid]
+
+    ask = {"caller": "person", "program_id": 40}
+    with mock.patch.object(workflow_context, "read_workflow", side_effect=read):
+        with _space_page(page_key=page_holds.DATA_PAGE):
+            page_holds.hold_workflow(9, **ask)
+            for wid in (10, 11, 12):  # reads more; reads nothing; cannot be read
+                with pytest.raises(page_holds.OutsidePage):
+                    page_holds.hold_workflow(wid, **ask)
+        # A run page is its workflow's alone, however alike another one is.
+        with _held(workflow={"id": 5, "program_id": 40}, opportunity_ids=[1, 2]):
+            with pytest.raises(page_holds.OutsidePage, match="not this page's"):
+                page_holds.hold_workflow(9, **ask)
+
+
+INSIDE = access.Access(
+    opportunity_ids=(1, 2),
+    workflows=(
+        {
+            "workflow": WF,
+            "registry_id": 55,
+            "indicators": [],
+            "pipelines": [{"alias": "visits", "pipeline_id": 70, "home_scope": {"opportunity_id": 962}}],
+        },
+    ),
+)
+
+
+def test_a_data_page_reads_the_definitions_of_the_workflows_its_space_gives():
+    def denied(tool, **arguments):
+        return page_holds.run_denial(tool, arguments, user="person")
+
+    with (
+        _space_page(page_key=page_holds.DATA_PAGE),
+        mock.patch.object(page_holds, "space_access", return_value=INSIDE),
+        mock.patch.object(page_holds, "_covering_registries", return_value=set()),
+    ):
+        assert denied("semantic_registry_explain", registry_id=55, program_id=40) is None
+        assert denied("semantic_registry_list", program_id=40) is None
+        assert denied("pipeline_sql", pipeline_id=70, opportunity_id=962) is None
+        assert page_holds.allowed_registry_ids("person") == {55}
+        assert denied("semantic_registry_get", registry_id=56) is not None
+        assert denied("semantic_registry_get", registry_id=55, program_id=41) is not None
+        assert denied("pipeline_get", pipeline_id=71, program_id=40) is not None
+        # Reading is all it gives: no edit reaches a workflow the person has not opened.
+        edit = {"tool": "semantic_registry_update", "arguments": {"registry_id": 55, "program_id": 40}}
+        assert page_holds.run_denial("workflow_edit_propose", edit, user="person") is not None
+
+
+def test_a_space_whose_access_cannot_be_read_gives_nothing_more():
+    from connect_labs.labsdata import spaces
+
+    with (
+        _space_page(page_key=page_holds.DATA_PAGE),
+        mock.patch.object(page_holds, "_caller_for", return_value="caller"),
+        mock.patch.object(page_holds, "_covering_registries", return_value=set()),
+        mock.patch.object(spaces, "generate", side_effect=RuntimeError("down")),
+    ):
+        assert page_holds.run_denial("semantic_registry_get", {"registry_id": 55}, user="person") is not None
+        assert page_holds.allowed_registry_ids("person") == frozenset()

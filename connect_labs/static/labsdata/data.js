@@ -14,11 +14,11 @@
 // canopy's docked panel. The agent switches the canvas with page actions
 // (registerAgentActions, below), which run here, as the person, and return no rows.
 (function () {
-  'use strict';
+  "use strict";
   const cfg = window.LABSDATA;
   // The workflow sandbox artifacts are drawn in ({src, origin, mode}), or null when it is off.
   if (cfg.sandbox === undefined) {
-    const node = document.getElementById('ex-artifact-sandbox');
+    const node = document.getElementById("ex-artifact-sandbox");
     try {
       cfg.sandbox = node ? JSON.parse(node.textContent) : null;
     } catch (e) {
@@ -26,11 +26,11 @@
     }
   }
   const options = JSON.parse(
-    document.getElementById('labsdata-options').textContent,
+    document.getElementById("labsdata-options").textContent,
   );
   const $ = (id) => document.getElementById(id);
   let lastResult = null;
-  let lastSql = '';
+  let lastSql = "";
   let described = null;
   // Clicking a cell opens the rows behind it; ``trail`` is how to get back. Each
   // entry is a result as it was shown: its SQL, its rows, and the line above it.
@@ -57,7 +57,7 @@
   // The canvas's tabs: the editor (always first, never closed) and the last few things
   // shown -- a saved query, the agent's query, a visit. {id, kind, title, pane}.
   const tabs = [];
-  let activeTab = 'editor';
+  let activeTab = "editor";
   let tabSeq = 0;
   const MAX_TABS = 6;
 
@@ -72,7 +72,7 @@
     state.workflow = w
       ? {
           ...w,
-          name: (space.sources.workflow && space.sources.workflow.name) || '',
+          name: (space.sources.workflow && space.sources.workflow.name) || "",
         }
       : null;
     state.programs = w ? [] : [...(space.program_ids || [])];
@@ -131,8 +131,8 @@
   function el(tag, attrs, ...children) {
     const node = document.createElement(tag);
     Object.entries(attrs || {}).forEach(([k, v]) => {
-      if (k === 'class') node.className = v;
-      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      if (k === "class") node.className = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
       else node.setAttribute(k, v);
     });
     children
@@ -141,7 +141,7 @@
         node.append(
           c instanceof Node
             ? c
-            : document.createTextNode(c == null ? '' : String(c)),
+            : document.createTextNode(c == null ? "" : String(c)),
         ),
       );
     return node;
@@ -153,13 +153,13 @@
 
   async function post(url, body) {
     const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf },
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": cfg.csrf },
       body: JSON.stringify(body),
     });
     const data = await res
       .json()
-      .catch(() => ({ error: 'bad_response', message: `HTTP ${res.status}` }));
+      .catch(() => ({ error: "bad_response", message: `HTTP ${res.status}` }));
     if (!res.ok) throw data;
     return data;
   }
@@ -174,15 +174,15 @@
     // A space's page is its own address: the selection is not in the URL.
     if (!space) {
       const url = new URL(window.location.href);
-      ['opps', 'programs', 'workflow'].forEach((k) =>
+      ["opps", "programs", "workflow"].forEach((k) =>
         url.searchParams.delete(k),
       );
       if (state.workflow)
-        url.searchParams.set('workflow', workflowParam(state.workflow));
+        url.searchParams.set("workflow", workflowParam(state.workflow));
       if (state.programs.length)
-        url.searchParams.set('programs', state.programs.join(','));
-      if (state.opps.length) url.searchParams.set('opps', state.opps.join(','));
-      window.history.replaceState(null, '', url);
+        url.searchParams.set("programs", state.programs.join(","));
+      if (state.opps.length) url.searchParams.set("opps", state.opps.join(","));
+      window.history.replaceState(null, "", url);
     }
     pushPageState();
   }
@@ -196,27 +196,27 @@
   // can widen what it may read -- not by opening a saved query, not by naming sources.
   // Labs signed the page's first selection when it drew it, so loading reports nothing.
   const GESTURES = new Set([
-    'click',
-    'keydown',
-    'keyup',
-    'change',
-    'input',
-    'submit',
-    'pointerup',
+    "click",
+    "keydown",
+    "keyup",
+    "change",
+    "input",
+    "submit",
+    "pointerup",
   ]);
   function isGesture(e) {
     return (
       !!e &&
-      typeof window.Event === 'function' &&
+      typeof window.Event === "function" &&
       e instanceof window.Event &&
       GESTURES.has(e.type)
     );
   }
-  let reported = '';
+  let reported = "";
   function reportSelection(gesture) {
     if (!isGesture(gesture))
       throw new Error(
-        'The selection changes only by the person’s own click; it reports nothing otherwise.',
+        "The selection changes only by the person’s own click; it reports nothing otherwise.",
       );
     if (space || !cfg.pageHoldsUrl || !cfg.panelPageToken) return;
     const body = {
@@ -228,7 +228,7 @@
     if (key === reported) return;
     reported = key;
     post(cfg.pageHoldsUrl, body).catch(() => {
-      reported = '';
+      reported = "";
     });
   }
 
@@ -248,7 +248,7 @@
         filters: {
           opportunity_ids: ids,
           ...(space ? { space_id: space.id } : selectionBody()),
-          canvas: tab ? `${tab.kind}: ${tab.title}` : 'editor',
+          canvas: tab ? `${tab.kind}: ${tab.title}` : "editor",
         },
       });
     }
@@ -259,27 +259,27 @@
   // A chip; with no onRemove it is locked (a space's source, outside Update sources).
   function chip(label, sub, onRemove, extraClass) {
     return el(
-      'span',
+      "span",
       {
         class:
-          'ex-chip' +
-          (extraClass ? ' ' + extraClass : '') +
-          (onRemove ? '' : ' locked'),
+          "ex-chip" +
+          (extraClass ? " " + extraClass : "") +
+          (onRemove ? "" : " locked"),
       },
       label,
-      sub ? el('small', {}, sub) : '',
+      sub ? el("small", {}, sub) : "",
       onRemove
         ? el(
-            'button',
+            "button",
             {
-              type: 'button',
-              title: 'Remove',
-              'aria-label': `Remove ${label}`,
+              type: "button",
+              title: "Remove",
+              "aria-label": `Remove ${label}`,
               onclick: onRemove,
             },
-            '×',
+            "×",
           )
-        : '',
+        : "",
     );
   }
 
@@ -289,7 +289,7 @@
   }
 
   function renderChips() {
-    const box = $('ex-chips');
+    const box = $("ex-chips");
     box.replaceChildren();
     const locked = inSpace();
     if (state.workflow) {
@@ -297,8 +297,8 @@
       const n = described && described.workflow ? selected().length : null;
       box.append(
         chip(
-          `Workflow: ${w.name || '#' + w.id}`,
-          n ? `${n} opp${n === 1 ? '' : 's'}` : '',
+          `Workflow: ${w.name || "#" + w.id}`,
+          n ? `${n} opp${n === 1 ? "" : "s"}` : "",
           locked
             ? null
             : (e) => {
@@ -310,14 +310,14 @@
                 }
                 changed(e);
               },
-          'wf',
+          "wf",
         ),
       );
       // Pipelines the space adds to the workflow's own, each under its alias.
       (w.pipelines || []).forEach((p) =>
         box.append(
           chip(
-            `Pipeline: ${p.name || '#' + p.pipeline_id}`,
+            `Pipeline: ${p.name || "#" + p.pipeline_id}`,
             `as ${p.alias}`,
             locked
               ? null
@@ -330,7 +330,7 @@
                   };
                   changed(e);
                 },
-            'wf',
+            "wf",
           ),
         ),
       );
@@ -339,7 +339,7 @@
       if (r)
         box.append(
           chip(
-            `Registry: ${r.name || '#' + r.registry_id}`,
+            `Registry: ${r.name || "#" + r.registry_id}`,
             `#${r.registry_id}`,
             locked
               ? null
@@ -347,7 +347,7 @@
                   state.workflow = { ...state.workflow, registry: null };
                   changed(e);
                 },
-            'wf',
+            "wf",
           ),
         );
     }
@@ -356,7 +356,7 @@
       box.append(
         chip(
           p ? p.name : `Program ${pid}`,
-          'program',
+          "program",
           locked
             ? null
             : (e) => {
@@ -383,55 +383,55 @@
     });
     if (!box.childNodes.length)
       box.append(
-        el('span', { class: 'ex-muted text-sm' }, 'Nothing chosen yet.'),
+        el("span", { class: "ex-muted text-sm" }, "Nothing chosen yet."),
       );
     // A space's sources are fixed until the person chooses Update sources.
-    const picker = $('ex-add').closest('.ex-picker');
+    const picker = $("ex-add").closest(".ex-picker");
     if (picker) picker.hidden = locked;
     // Only a space's managers change its sources (spaces.require_manager decides; this
     // only hides what a member could not do).
-    show('ex-sources-edit', isManager() && !state.editingSources);
-    show('ex-space-more', isManager() && !state.editingSources);
-    show('ex-sources-save', !!space && state.editingSources);
-    show('ex-sources-cancel', !!space && state.editingSources);
+    show("ex-sources-edit", isManager() && !state.editingSources);
+    show("ex-space-more", isManager() && !state.editingSources);
+    show("ex-sources-save", !!space && state.editingSources);
+    show("ex-sources-cancel", !!space && state.editingSources);
     // With a workflow the box adds pipelines and a semantic registry (a workflow brings
     // its own opportunities, so programs and opportunities are not offered beside it).
     const hasRegistry = !!(state.workflow && state.workflow.registry);
-    $('ex-add').disabled = false;
-    $('ex-add').placeholder = !state.workflow
-      ? 'add a program or opportunity…'
+    $("ex-add").disabled = false;
+    $("ex-add").placeholder = !state.workflow
+      ? "add a program or opportunity…"
       : hasRegistry
-        ? 'add a pipeline…'
-        : 'add a pipeline or semantic registry…';
-    $('ex-wf-btn').hidden = !!state.workflow || locked;
-    $('ex-wf-hint').textContent =
+        ? "add a pipeline…"
+        : "add a pipeline or semantic registry…";
+    $("ex-wf-btn").hidden = !!state.workflow || locked;
+    $("ex-wf-hint").textContent =
       state.workflow || locked
-        ? ''
+        ? ""
         : hasSelection()
-          ? 'from the programs and opportunities chosen'
-          : 'choose a program or opportunity first';
-    $('ex-wf-btn').disabled = !hasSelection();
+          ? "from the programs and opportunities chosen"
+          : "choose a program or opportunity first";
+    $("ex-wf-btn").disabled = !hasSelection();
   }
 
   // Semantic registries the person can read (GET registries), loaded once on first use.
   let registryList = null;
-  let registryError = '';
+  let registryError = "";
   async function loadRegistries() {
     if (registryList || !cfg.registriesUrl) return;
     try {
       registryList = (await getJson(cfg.registriesUrl)).registries || [];
-      registryError = '';
+      registryError = "";
     } catch (e) {
-      registryError = e.message || 'Could not list registries.';
+      registryError = e.message || "Could not list registries.";
     }
   }
 
   // Pipelines the person can read to add to the workflow (GET pipelines), per workflow.
   let pipelineList = null;
-  let pipelineError = '';
-  let pipelineFor = '';
+  let pipelineError = "";
+  let pipelineFor = "";
   function workflowKey(w) {
-    return `${w.id}:${w.opportunity_id || ''}:${w.program_id || ''}`;
+    return `${w.id}:${w.opportunity_id || ""}:${w.program_id || ""}`;
   }
   async function loadPipelines(w) {
     if (!cfg.pipelinesUrl) return;
@@ -439,25 +439,25 @@
     if (pipelineFor === key && (pipelineList || pipelineError)) return;
     pipelineFor = key;
     pipelineList = null;
-    pipelineError = '';
+    pipelineError = "";
     const params = new URLSearchParams({ workflow_id: w.id });
-    if (w.opportunity_id) params.set('opportunity_id', w.opportunity_id);
-    else if (w.program_id) params.set('program_id', w.program_id);
+    if (w.opportunity_id) params.set("opportunity_id", w.opportunity_id);
+    else if (w.program_id) params.set("program_id", w.program_id);
     try {
       pipelineList =
         (await getJson(`${cfg.pipelinesUrl}?${params}`)).pipelines || [];
     } catch (e) {
-      pipelineError = e.message || 'Could not list pipelines.';
+      pipelineError = e.message || "Could not list pipelines.";
     }
   }
 
   // An alias suggestion from a pipeline's name: lower-case letters, digits and _.
   function aliasFrom(name) {
-    const a = (name || '')
+    const a = (name || "")
       .toLowerCase()
-      .replace(/[^a-z0-9_]+/g, '_')
-      .replace(/^[^a-z]+|_+$/g, '');
-    return a.slice(0, 60) || 'pipeline';
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^[^a-z]+|_+$/g, "");
+    return a.slice(0, 60) || "pipeline";
   }
 
   // Add a pipeline under the alias the person types: a semantic registry reads its
@@ -466,9 +466,9 @@
     const alias = (
       window.prompt(
         `Add “${p.name}” as which alias? A semantic registry finds its pipelines by alias ` +
-          '(the KMC registries read “children”, and “visits” for weight).',
+          "(the KMC registries read “children”, and “visits” for weight).",
         aliasFrom(p.name),
-      ) || ''
+      ) || ""
     )
       .trim()
       .toLowerCase();
@@ -494,20 +494,20 @@
     if ((!registryList && !registryError) || pipelinesPending) {
       box.append(
         el(
-          'p',
-          { class: 'px-3 py-2 text-sm ex-muted' },
-          'Finding pipelines and registries…',
+          "p",
+          { class: "px-3 py-2 text-sm ex-muted" },
+          "Finding pipelines and registries…",
         ),
       );
       box.hidden = false;
       Promise.all([loadRegistries(), loadPipelines(w)]).then(() => {
-        if (document.activeElement === $('ex-add')) renderPicker();
+        if (document.activeElement === $("ex-add")) renderPicker();
       });
       return;
     }
     const hit = (text) => !q || text.toLowerCase().includes(q);
     if (pipelineError)
-      box.append(el('div', { class: 'ex-error' }, pipelineError));
+      box.append(el("div", { class: "ex-error" }, pipelineError));
     const added = new Set((w.pipelines || []).map((p) => p.pipeline_id));
     (pipelineList || [])
       .filter((p) => !p.in_workflow && !added.has(p.id))
@@ -516,28 +516,28 @@
       .forEach((p) =>
         box.append(
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-option',
+              type: "button",
+              class: "ex-option",
               onclick: (e) => addPipeline(p, e),
             },
-            el('span', { class: 'kind' }, 'Pipeline'),
+            el("span", { class: "kind" }, "Pipeline"),
             p.name,
-            el('small', {}, `#${p.id} · ${p.where}`),
+            el("small", {}, `#${p.id} · ${p.where}`),
           ),
         ),
       );
     if (w.registry) {
       if (!box.childNodes.length)
         box.append(
-          el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'),
+          el("p", { class: "px-3 py-2 text-sm ex-muted" }, "No match."),
         );
       box.hidden = false;
       return;
     }
     if (registryError) {
-      box.append(el('div', { class: 'ex-error' }, registryError));
+      box.append(el("div", { class: "ex-error" }, registryError));
       box.hidden = false;
       return;
     }
@@ -547,30 +547,30 @@
       .forEach((r) =>
         box.append(
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-option',
+              type: "button",
+              class: "ex-option",
               onclick: (e) => {
                 state.workflow = { ...state.workflow, registry: r.registry };
                 closePicker();
                 changed(e);
               },
             },
-            el('span', { class: 'kind' }, 'Registry'),
+            el("span", { class: "kind" }, "Registry"),
             r.name || `Registry ${r.id}`,
-            el('small', {}, `#${r.id}${r.is_shared ? ' · shared' : ''}`),
+            el("small", {}, `#${r.id}${r.is_shared ? " · shared" : ""}`),
           ),
         ),
       );
     if (!box.childNodes.length)
-      box.append(el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'));
+      box.append(el("p", { class: "px-3 py-2 text-sm ex-muted" }, "No match."));
     box.hidden = false;
   }
 
   function renderPicker() {
-    const box = $('ex-add-results');
-    const q = $('ex-add').value.trim().toLowerCase();
+    const box = $("ex-add-results");
+    const q = $("ex-add").value.trim().toLowerCase();
     box.replaceChildren();
     if (state.workflow) {
       renderRegistryPicker(box, q);
@@ -588,22 +588,22 @@
     programs.forEach((p) =>
       box.append(
         el(
-          'button',
+          "button",
           {
-            type: 'button',
-            class: 'ex-option',
+            type: "button",
+            class: "ex-option",
             onclick: (e) => {
               state.programs.push(p.id);
               closePicker();
               changed(e);
             },
           },
-          el('span', { class: 'kind' }, 'Program'),
+          el("span", { class: "kind" }, "Program"),
           p.name || `Program ${p.id}`,
           el(
-            'small',
+            "small",
             {},
-            `${p.opportunities} opportunit${p.opportunities === 1 ? 'y' : 'ies'} you hold`,
+            `${p.opportunities} opportunit${p.opportunities === 1 ? "y" : "ies"} you hold`,
           ),
         ),
       ),
@@ -611,37 +611,37 @@
     opps.forEach((o) =>
       box.append(
         el(
-          'button',
+          "button",
           {
-            type: 'button',
-            class: 'ex-option',
+            type: "button",
+            class: "ex-option",
             onclick: (e) => {
               state.opps.push(o.id);
               closePicker();
               changed(e);
             },
           },
-          el('span', { class: 'kind' }, 'Opp'),
+          el("span", { class: "kind" }, "Opp"),
           o.name,
-          el('small', {}, `${o.llo || '—'} · #${o.id}`),
+          el("small", {}, `${o.llo || "—"} · #${o.id}`),
         ),
       ),
     );
     if (!box.childNodes.length)
-      box.append(el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'));
+      box.append(el("p", { class: "px-3 py-2 text-sm ex-muted" }, "No match."));
     box.hidden = false;
   }
 
   function closePicker() {
-    $('ex-add').value = '';
-    $('ex-add-results').hidden = true;
+    $("ex-add").value = "";
+    $("ex-add-results").hidden = true;
   }
 
   async function showWorkflows() {
-    const box = $('ex-wf-list');
+    const box = $("ex-wf-list");
     box.hidden = false;
     box.replaceChildren(
-      el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'Finding workflows…'),
+      el("p", { class: "px-3 py-2 text-sm ex-muted" }, "Finding workflows…"),
     );
     try {
       const data = await post(cfg.workflowsUrl, {
@@ -649,30 +649,30 @@
         program_ids: state.programs,
       });
       box.replaceChildren();
-      const list = el('div');
+      const list = el("div");
       if (data.workflows.length > 8) {
-        const filter = el('input', {
-          class: 'ex-search',
-          placeholder: 'filter workflows',
-          'aria-label': 'Filter workflows',
+        const filter = el("input", {
+          class: "ex-search",
+          placeholder: "filter workflows",
+          "aria-label": "Filter workflows",
         });
-        filter.addEventListener('input', () => {
+        filter.addEventListener("input", () => {
           const q = filter.value.trim().toLowerCase();
-          list.querySelectorAll('.ex-option').forEach((b) => {
+          list.querySelectorAll(".ex-option").forEach((b) => {
             b.hidden = !!q && !b.textContent.toLowerCase().includes(q);
           });
         });
-        box.append(el('div', { class: 'p-2' }, filter));
+        box.append(el("div", { class: "p-2" }, filter));
         setTimeout(() => filter.focus());
       }
       box.append(list);
       data.workflows.forEach((w) =>
         list.append(
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-option',
+              type: "button",
+              class: "ex-option",
               onclick: (e) => {
                 state.workflow = { id: w.id, name: w.name, ...w.scope };
                 state.opps = [];
@@ -683,9 +683,9 @@
             },
             w.name || `Workflow ${w.id}`,
             el(
-              'small',
+              "small",
               {},
-              `#${w.id} · ${w.pipelines} pipeline${w.pipelines === 1 ? '' : 's'}`,
+              `#${w.id} · ${w.pipelines} pipeline${w.pipelines === 1 ? "" : "s"}`,
             ),
           ),
         ),
@@ -693,25 +693,25 @@
       if (!data.workflows.length)
         box.append(
           el(
-            'p',
-            { class: 'px-3 py-2 text-sm ex-muted' },
-            'No workflows in these programs or opportunities.',
+            "p",
+            { class: "px-3 py-2 text-sm ex-muted" },
+            "No workflows in these programs or opportunities.",
           ),
         );
       if (data.scopes_not_searched.length)
         box.append(
           el(
-            'p',
-            { class: 'px-3 py-2 text-xs ex-muted' },
+            "p",
+            { class: "px-3 py-2 text-xs ex-muted" },
             `Searched the first ${data.scopes_searched.length} programs and opportunities only; narrow the selection to see the rest.`,
           ),
         );
     } catch (e) {
       box.replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          e.message || 'Could not list workflows.',
+          "div",
+          { class: "ex-error" },
+          e.message || "Could not list workflows.",
         ),
       );
     }
@@ -722,84 +722,107 @@
   let replacedByOffer = null;
 
   // Workflows that already define the program's indicators for the opportunities chosen.
-  // Only the person takes one: it replaces the selection, and the agent is held to that.
+  // Only the person takes one as the page's selection. The assistant may read one that covers
+  // nothing else without that (labsdata/access.py), so the page says which. A space's sources are
+  // fixed, so there the offer only says what the assistant can already use.
   let offerSeq = 0;
   async function offerIndicators() {
-    const box = $('ex-indicator-offer');
+    const box = $("ex-indicator-offer");
     if (!box) return;
     const seq = ++offerSeq;
     box.hidden = true;
     box.replaceChildren();
     if (
       !cfg.indicatorWorkflowsUrl ||
-      inSpace() ||
       state.workflow ||
-      !hasSelection()
+      !hasSelection() ||
+      (inSpace() && (space.workflow || !cfg.panelPageToken))
     )
       return;
+    const fixed = inSpace();
     let offers;
     try {
-      offers = (await post(cfg.indicatorWorkflowsUrl, selectionBody()))
-        .workflows;
+      offers = (
+        await post(
+          cfg.indicatorWorkflowsUrl,
+          fixed ? { opportunity_ids: space.opportunity_ids } : selectionBody(),
+        )
+      ).workflows;
     } catch (e) {
       return; // An offer only: without it the page works as it did.
     }
-    if (seq !== offerSeq || !offers || !offers.length) return;
+    if (seq !== offerSeq || !offers) return;
+    if (fixed) offers = offers.filter((w) => !w.also_reads);
+    if (!offers.length) return;
     const { chosen, covers } = offers[0];
+    const which = fixed ? "in this space" : "you chose";
     const some =
       covers.length < chosen
-        ? `for ${covers.length} of the ${chosen} opportunities you chose`
+        ? `for ${covers.length} of the ${chosen} opportunities ${which}`
         : chosen === 1
-          ? 'for this opportunity'
-          : `for all ${chosen} opportunities you chose`;
+          ? "for this opportunity"
+          : `for all ${chosen} opportunities ${which}`;
     box.append(
       el(
-        'div',
+        "div",
         {},
-        `${offers.length === 1 ? 'A workflow already defines' : 'These workflows already define'} the program’s indicators ${some}. Use ${offers.length === 1 ? 'it' : 'one'} to query them by name.`,
+        `${offers.length === 1 ? "A workflow already defines" : "These workflows already define"} the program’s indicators ${some}. ` +
+          (fixed
+            ? "Ask the assistant for an indicator by name."
+            : `Use ${offers.length === 1 ? "it" : "one"} to query them by name.`),
       ),
     );
     offers.forEach((w) =>
       box.append(
         el(
-          'div',
-          { class: 'mt-2' },
-          el('b', {}, w.name),
+          "div",
+          { class: "mt-2" },
+          el("b", {}, w.name),
           el(
-            'div',
+            "div",
             {},
-            `${w.indicators} indicator${w.indicators === 1 ? '' : 's'}` +
+            `${w.indicators} indicator${w.indicators === 1 ? "" : "s"}` +
               (w.also_reads
-                ? `. Also reads ${w.also_reads} opportunit${w.also_reads === 1 ? 'y' : 'ies'} you did not choose`
-                : ''),
+                ? `. Also reads ${w.also_reads} opportunit${w.also_reads === 1 ? "y" : "ies"} you did not choose` +
+                  (cfg.panelPageToken
+                    ? ", so the assistant uses it only if you do"
+                    : "")
+                : cfg.panelPageToken && !fixed
+                  ? ". The assistant can already use it"
+                  : ""),
           ),
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'ex-btn ghost mt-1',
-              'aria-label': `Use this workflow: ${w.name}`,
-              onclick: (e) => {
-                const before = { opps: state.opps, programs: state.programs };
-                state.workflow = { id: w.id, name: w.name, ...w.scope };
-                state.opps = [];
-                state.programs = [];
-                changed(e);
-                replacedByOffer = before;
-              },
-            },
-            'Use this workflow',
-          ),
+          fixed
+            ? null
+            : el(
+                "button",
+                {
+                  type: "button",
+                  class: "ex-btn ghost mt-1",
+                  "aria-label": `Use this workflow: ${w.name}`,
+                  onclick: (e) => takeWorkflow(w, e),
+                },
+                "Use this workflow",
+              ),
         ),
       ),
     );
     box.hidden = false;
   }
 
+  // The person takes a workflow as the page's selection (`gesture`: their click).
+  function takeWorkflow({ id, name, scope }, gesture) {
+    const before = { opps: state.opps, programs: state.programs };
+    state.workflow = { id, name, ...scope };
+    state.opps = [];
+    state.programs = [];
+    changed(gesture);
+    replacedByOffer = before;
+  }
+
   // The person changed the selection (`gesture`: their click). On a space's page while
   // its sources are edited nothing is reported: the space's agent is held to the space.
   function changed(gesture) {
-    $('ex-wf-list').hidden = true;
+    $("ex-wf-list").hidden = true;
     replacedByOffer = null;
     described = null;
     renderChips();
@@ -822,25 +845,25 @@
         emptyAtConnect.add(l.opportunity_id);
       else emptyAtConnect.delete(l.opportunity_id);
     });
-    const box = $('ex-cache');
+    const box = $("ex-cache");
     box.replaceChildren();
     const total = opps.reduce((n, o) => n + (o.cached_visits || 0), 0);
     if (opps.length > 1)
       box.append(
         el(
-          'div',
-          { class: 'mb-1' },
-          el('b', {}, `${opps.length} opportunities`),
+          "div",
+          { class: "mb-1" },
+          el("b", {}, `${opps.length} opportunities`),
           ` — ${total.toLocaleString()} visits cached`,
         ),
       );
     opps.slice(0, opps.length > 6 ? 0 : 6).forEach((o) => {
       const line = el(
-        'div',
+        "div",
         {},
-        el('b', {}, o.opportunity_name),
+        el("b", {}, o.opportunity_name),
         ` — ${o.cached_visits.toLocaleString()} visits cached`,
-        o.latest_visit_date ? `, latest ${o.latest_visit_date}` : '',
+        o.latest_visit_date ? `, latest ${o.latest_visit_date}` : "",
       );
       box.append(line);
     });
@@ -855,21 +878,21 @@
     // Said by name whatever the count: with more than six sources the lines above are
     // not drawn, and "Load 1" alone does not say which one.
     const names = (list) =>
-      list.map((o) => o.opportunity_name || `#${o.opportunity_id}`).join(', ');
+      list.map((o) => o.opportunity_name || `#${o.opportunity_id}`).join(", ");
     if (empty.length)
       box.append(
         el(
-          'div',
-          { class: 'mt-2 ex-muted' },
+          "div",
+          { class: "mt-2 ex-muted" },
           `Connect has no visits yet for ${names(empty)}, so there is nothing to load; it counts as zero.`,
         ),
       );
     if (missing.length) {
       box.append(
-        el('div', { class: 'mt-2 ex-muted' }, `Not loaded: ${names(missing)}.`),
+        el("div", { class: "mt-2 ex-muted" }, `Not loaded: ${names(missing)}.`),
         el(
-          'button',
-          { class: 'ex-btn ghost mt-2', onclick: () => describe(true) },
+          "button",
+          { class: "ex-btn ghost mt-2", onclick: () => describe(true) },
           `Load ${missing.length} from Connect`,
         ),
       );
@@ -879,8 +902,8 @@
       .forEach((l) =>
         box.append(
           el(
-            'div',
-            { class: 'ex-error mt-2' },
+            "div",
+            { class: "ex-error mt-2" },
             `${nameOf(l.opportunity_id)}: ${l.error}`,
           ),
         ),
@@ -888,7 +911,7 @@
   }
 
   function insertAtCursor(text) {
-    const ta = $('ex-sql');
+    const ta = $("ex-sql");
     const start = ta.selectionStart;
     ta.value =
       ta.value.slice(0, start) + text + ta.value.slice(ta.selectionEnd);
@@ -900,7 +923,7 @@
   // brings them, visits, and a workflow's pipelines. A name inserts the relation, a column
   // inserts the column, an indicator inserts its name as SQL text.
   function renderTables(data) {
-    const box = $('ex-tables');
+    const box = $("ex-tables");
     box.replaceChildren();
     const semantic = data.semantic || {};
     const indicators = semantic.indicators || [];
@@ -912,24 +935,24 @@
     rels.forEach(([name, rel], i) => {
       const cols = rel.columns.map((c) =>
         el(
-          'button',
+          "button",
           {
-            type: 'button',
-            class: 'ex-col',
-            title: [c.type, c.means].filter(Boolean).join(' — '),
+            type: "button",
+            class: "ex-col",
+            title: [c.type, c.means].filter(Boolean).join(" — "),
             onclick: () => insertAtCursor(c.name),
           },
           c.name,
         ),
       );
       const head = el(
-        'summary',
+        "summary",
         {},
         el(
-          'button',
+          "button",
           {
-            type: 'button',
-            class: 'ex-name',
+            type: "button",
+            class: "ex-name",
             onclick: (e) => {
               e.preventDefault();
               insertAtCursor(name);
@@ -938,73 +961,73 @@
           name,
         ),
         el(
-          'span',
-          { class: 'meta' },
-          ` ${rel.pipeline ? rel.pipeline.name + ' · ' : ''}${rel.grain}`,
+          "span",
+          { class: "meta" },
+          ` ${rel.pipeline ? rel.pipeline.name + " · " : ""}${rel.grain}`,
         ),
       );
       const stale = (rel.stale_opportunities || []).length;
       box.append(
         el(
-          'details',
+          "details",
           {
-            class: 'ex-table-entry',
-            ...(i === 0 && rels.length === 1 ? { open: '' } : {}),
+            class: "ex-table-entry",
+            ...(i === 0 && rels.length === 1 ? { open: "" } : {}),
           },
           head,
-          name === 'sem_indicators' && indicators.length
+          name === "sem_indicators" && indicators.length
             ? el(
-                'div',
-                { class: 'mt-1' },
+                "div",
+                { class: "mt-1" },
                 el(
-                  'div',
-                  { class: 'meta' },
+                  "div",
+                  { class: "meta" },
                   `${indicators.length} indicators, for the indicator column:`,
                 ),
                 indicators.map((m) =>
                   el(
-                    'button',
+                    "button",
                     {
-                      type: 'button',
-                      class: 'ex-col',
+                      type: "button",
+                      class: "ex-col",
                       title: [m.title, m.plain || m.definition]
                         .filter(Boolean)
-                        .join(' — '),
+                        .join(" — "),
                       onclick: () =>
                         insertAtCursor(`'${m.indicator.replace(/'/g, "''")}'`),
                     },
                     m.indicator,
                   ),
                 ),
-                el('div', { class: 'meta mt-1' }, 'Columns:'),
+                el("div", { class: "meta mt-1" }, "Columns:"),
               )
-            : '',
-          el('div', { class: 'mt-1' }, cols),
+            : "",
+          el("div", { class: "mt-1" }, cols),
           stale
             ? el(
-                'div',
-                { class: 'ex-warn' },
+                "div",
+                { class: "ex-warn" },
                 `No current results for ${stale} of ${Object.keys(rel.rows_by_opportunity).length} opportunities: ` +
-                  'the workflow has not been run since its pipeline changed. Open the workflow to compute them.',
+                  "the workflow has not been run since its pipeline changed. Open the workflow to compute them.",
               )
-            : '',
+            : "",
         ),
       );
     });
     (data.pipelines_not_offered || []).forEach((p) =>
       box.append(
         el(
-          'div',
-          { class: 'ex-table-entry ex-muted' },
-          `${p.name || p.alias || '#' + p.pipeline_id}: not offered — ${p.reason}`,
+          "div",
+          { class: "ex-table-entry ex-muted" },
+          `${p.name || p.alias || "#" + p.pipeline_id}: not offered — ${p.reason}`,
         ),
       ),
     );
     const names = rels.map(([n]) => n);
-    $('ex-tables-hint').replaceChildren(
-      'Query ',
-      ...names.flatMap((n, i) => [i ? ', ' : '', el('code', {}, n)]),
-      '.',
+    $("ex-tables-hint").replaceChildren(
+      "Query ",
+      ...names.flatMap((n, i) => [i ? ", " : "", el("code", {}, n)]),
+      ".",
     );
   }
 
@@ -1028,10 +1051,10 @@
     syncUrlAndPanel();
     if (!loadMissing) offerIndicators();
     if (!hasSelection()) {
-      $('ex-cache').textContent =
-        'Choose programs, opportunities or a workflow.';
-      $('ex-tables').replaceChildren(
-        el('p', { class: 'px-3 pb-3 text-sm ex-muted' }, '—'),
+      $("ex-cache").textContent =
+        "Choose programs, opportunities or a workflow.";
+      $("ex-tables").replaceChildren(
+        el("p", { class: "px-3 pb-3 text-sm ex-muted" }, "—"),
       );
       return;
     }
@@ -1039,11 +1062,11 @@
     const missing = described
       ? described.opportunities.filter((o) => !o.cached_visits).length
       : 0;
-    $('ex-cache').textContent = loadMissing
+    $("ex-cache").textContent = loadMissing
       ? missing
-        ? `Loading ${missing} opportunit${missing === 1 ? 'y' : 'ies'} from Connect… You can keep working; a result run before this finishes leaves ${missing === 1 ? 'it' : 'them'} out.`
-        : 'Loading from Connect…'
-      : 'Reading…';
+        ? `Loading ${missing} opportunit${missing === 1 ? "y" : "ies"} from Connect… You can keep working; a result run before this finishes leaves ${missing === 1 ? "it" : "them"} out.`
+        : "Loading from Connect…"
+      : "Reading…";
     if (loadMissing) {
       loading = true;
       repaintLoadWatchers();
@@ -1056,11 +1079,11 @@
       });
     } catch (e) {
       if (seq === describeSeq)
-        $('ex-cache').replaceChildren(
+        $("ex-cache").replaceChildren(
           el(
-            'div',
-            { class: 'ex-error' },
-            e.message || 'Could not read this selection.',
+            "div",
+            { class: "ex-error" },
+            e.message || "Could not read this selection.",
           ),
         );
       return;
@@ -1097,7 +1120,7 @@
   }
 
   function renderResult(data) {
-    const box = $('ex-result');
+    const box = $("ex-result");
     box.replaceChildren();
     const drillable = (data.drill && data.drill.columns) || [];
     const table = resultTable(data, {
@@ -1111,7 +1134,7 @@
       shown: display,
       rerun: () => run({ keepTrail: true }),
     });
-    $('ex-csv').disabled = !data.rows.length;
+    $("ex-csv").disabled = !data.rows.length;
   }
 
   // The chart a result's display asked for (`display.chart`), drawn by the module the
@@ -1120,10 +1143,10 @@
   function chartOf(data, shown, width) {
     const C = window.LabsResultChart;
     if (!C || !shown || !shown.chart || !data.rows || !data.rows.length)
-      return '';
+      return "";
     const view = C.view(data, shown);
     const axes = view.axes();
-    if (!axes.fromDisplay) return '';
+    if (!axes.fromDisplay) return "";
     return view.draw({ ...axes, rows: data.rows, width });
   }
 
@@ -1132,32 +1155,32 @@
   function chartAndTable(data, shown, tableWrap) {
     const html = chartOf(data, shown, chartWidth());
     if (!html) return [tableWrap];
-    const chartBox = el('div', { class: 'ex-chart' });
+    const chartBox = el("div", { class: "ex-chart" });
     // Every value in it was escaped by the module (result_chart.js esc).
     chartBox.innerHTML = html;
     tableWrap.hidden = true;
-    const tabs = el('div', { class: 'ex-viewtabs', role: 'tablist' });
+    const tabs = el("div", { class: "ex-viewtabs", role: "tablist" });
     const pick = (which) => {
-      chartBox.hidden = which !== 'chart';
-      tableWrap.hidden = which !== 'table';
+      chartBox.hidden = which !== "chart";
+      tableWrap.hidden = which !== "table";
       tabs
-        .querySelectorAll('button')
+        .querySelectorAll("button")
         .forEach((b) =>
-          b.setAttribute('aria-selected', String(b.dataset.view === which)),
+          b.setAttribute("aria-selected", String(b.dataset.view === which)),
         );
     };
-    ['chart', 'table'].forEach((which) =>
+    ["chart", "table"].forEach((which) =>
       tabs.append(
         el(
-          'button',
+          "button",
           {
-            type: 'button',
-            role: 'tab',
-            'data-view': which,
-            'aria-selected': String(which === 'chart'),
+            type: "button",
+            role: "tab",
+            "data-view": which,
+            "aria-selected": String(which === "chart"),
             onclick: () => pick(which),
           },
-          which === 'chart' ? 'Chart' : 'Table',
+          which === "chart" ? "Chart" : "Table",
         ),
       ),
     );
@@ -1166,7 +1189,7 @@
 
   // The width a chart has: the canvas's, less the card's padding.
   function chartWidth() {
-    const canvas = $('ex-canvas') || $('ex-panes');
+    const canvas = $("ex-canvas") || $("ex-panes");
     const w = canvas && canvas.clientWidth;
     return w ? Math.max(320, w - 26) : 800;
   }
@@ -1180,19 +1203,19 @@
   ) {
     const n = data.opportunities.length;
     const opps = data.workflow
-      ? `${data.workflow.name} (${n} opportunit${n === 1 ? 'y' : 'ies'})`
+      ? `${data.workflow.name} (${n} opportunit${n === 1 ? "y" : "ies"})`
       : data.opportunities.length > 3
         ? `${data.opportunities.length} opportunities`
-        : data.opportunities.map((o) => o.name).join(', ');
+        : data.opportunities.map((o) => o.name).join(", ");
     // A result over opportunities with nothing cached is not a result about them: a 0
     // here means "not loaded", and it must say so where the number is, not only in the
     // Sources card further down the rail.
     const unloaded = (data.opportunities || []).filter(
-      (o) => 'cached_at' in o && !o.cached_at && !emptyAtConnect.has(o.id),
+      (o) => "cached_at" in o && !o.cached_at && !emptyAtConnect.has(o.id),
     );
-    let notLoaded = '';
+    let notLoaded = "";
     if (unloaded.length) {
-      const action = el('span');
+      const action = el("span");
       const loadsBefore = loadsDone;
       // What to do about it, as the load stands: loading now (a space loads its sources
       // when it opens), loaded since this ran (run it again), or not loaded (load them).
@@ -1206,35 +1229,35 @@
             ),
           );
         if (loading)
-          action.replaceChildren('They are loading from Connect now…');
+          action.replaceChildren("They are loading from Connect now…");
         else if (loaded && rerun)
           action.replaceChildren(
-            'They have loaded now: ',
+            "They have loaded now: ",
             el(
-              'button',
-              { type: 'button', class: 'ex-link', onclick: rerun },
-              'run it again',
+              "button",
+              { type: "button", class: "ex-link", onclick: rerun },
+              "run it again",
             ),
-            '.',
+            ".",
           );
         else
           action.replaceChildren(
             el(
-              'button',
+              "button",
               {
-                type: 'button',
-                class: 'ex-link',
+                type: "button",
+                class: "ex-link",
                 onclick: () => describe(true),
               },
-              'Load them from Connect',
+              "Load them from Connect",
             ),
-            ', then run it again.',
+            ", then run it again.",
           );
       };
       paint();
       notLoaded = el(
-        'div',
-        { class: 'ex-warn', style: 'margin: 8px 12px' },
+        "div",
+        { class: "ex-warn", style: "margin: 8px 12px" },
         unloaded.length === n
           ? `None of these ${n} opportunities is loaded yet, so this result counts nothing — it is not a real zero. `
           : `${unloaded.length} of ${n} opportunities aren't loaded yet, so this result leaves out their visits. `,
@@ -1244,24 +1267,24 @@
     }
     box.append(
       el(
-        'div',
-        { class: 'ex-card' },
-        trailEl || '',
+        "div",
+        { class: "ex-card" },
+        trailEl || "",
         notLoaded,
         ...chartAndTable(
           data,
           shown,
-          el('div', { class: 'ex-table-wrap' }, table),
+          el("div", { class: "ex-table-wrap" }, table),
         ),
         el(
-          'div',
-          { class: 'ex-status' },
-          el('b', {}, `${data.row_count.toLocaleString()} rows`),
-          data.truncated ? ' (truncated — raise max rows or aggregate)' : '',
-          ` · ${data.elapsed_ms} ms · over ${space ? space.name + ': ' : ''}${opps}`,
+          "div",
+          { class: "ex-status" },
+          el("b", {}, `${data.row_count.toLocaleString()} rows`),
+          data.truncated ? " (truncated — raise max rows or aggregate)" : "",
+          ` · ${data.elapsed_ms} ms · over ${space ? space.name + ": " : ""}${opps}`,
           (drillable || []).some(Boolean)
-            ? ' · click a number to see the rows behind it'
-            : '',
+            ? " · click a number to see the rows behind it"
+            : "",
         ),
       ),
     );
@@ -1270,40 +1293,40 @@
   // A cell as the result's display says (labsdata/display.py FORMATS): number_N,
   // percent_N (a fraction), currency_N, compact_N, date, month. No format: as before.
   function formatValue(v, format, currency) {
-    if (!format) return typeof v === 'number' ? v.toLocaleString() : v;
-    if (format === 'date' || format === 'month') {
+    if (!format) return typeof v === "number" ? v.toLocaleString() : v;
+    if (format === "date" || format === "month") {
       const d = new Date(String(v).length === 10 ? `${v}T00:00:00Z` : v);
       if (Number.isNaN(d.getTime())) return v;
       const opts =
-        format === 'month'
-          ? { month: 'short', year: 'numeric', timeZone: 'UTC' }
+        format === "month"
+          ? { month: "short", year: "numeric", timeZone: "UTC" }
           : {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-              timeZone: 'UTC',
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "UTC",
             };
-      return d.toLocaleDateString('en-GB', opts);
+      return d.toLocaleDateString("en-GB", opts);
     }
-    const n = typeof v === 'number' ? v : Number(v);
-    if (v === '' || Number.isNaN(n)) return v;
-    const [kind, places] = format.split('_');
+    const n = typeof v === "number" ? v : Number(v);
+    if (v === "" || Number.isNaN(n)) return v;
+    const [kind, places] = format.split("_");
     const digits = Math.max(0, Math.min(4, Number(places) || 0));
     const opts = {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     };
     try {
-      if (kind === 'percent')
-        return n.toLocaleString(undefined, { ...opts, style: 'percent' });
-      if (kind === 'currency')
+      if (kind === "percent")
+        return n.toLocaleString(undefined, { ...opts, style: "percent" });
+      if (kind === "currency")
         return n.toLocaleString(undefined, {
           ...opts,
-          style: 'currency',
+          style: "currency",
           currency,
         });
-      if (kind === 'compact')
-        return n.toLocaleString(undefined, { ...opts, notation: 'compact' });
+      if (kind === "compact")
+        return n.toLocaleString(undefined, { ...opts, notation: "compact" });
       return n.toLocaleString(undefined, opts);
     } catch (e) {
       return n.toLocaleString();
@@ -1328,53 +1351,53 @@
           labels.columns[c].format) ||
         null,
     );
-    const currency = (labels && labels.currency) || 'USD';
-    const table = el('table', { class: 'ex-table' });
+    const currency = (labels && labels.currency) || "USD";
+    const table = el("table", { class: "ex-table" });
     table.append(
       el(
-        'thead',
+        "thead",
         {},
         el(
-          'tr',
+          "tr",
           {},
           data.columns.map((c) => {
             const shown = label(c);
-            return el('th', shown === c ? {} : { title: c }, shown);
+            return el("th", shown === c ? {} : { title: c }, shown);
           }),
         ),
       ),
     );
-    const tbody = el('tbody');
-    const visitCol = data.columns.indexOf('visit_id');
+    const tbody = el("tbody");
+    const visitCol = data.columns.indexOf("visit_id");
     data.rows.forEach((r) =>
       tbody.append(
         el(
-          'tr',
+          "tr",
           {},
           r.map((v, i) =>
             el(
-              'td',
+              "td",
               onDrill && drillable[i] && i !== visitCol
                 ? {
-                    class: 'ex-drill',
+                    class: "ex-drill",
                     title:
-                      'See the rows behind this, and the SQL that selects them',
+                      "See the rows behind this, and the SQL that selects them",
                     onclick: () => onDrill(r, i, data.columns[i]),
                   }
                 : {
                     title:
-                      typeof v === 'object' && v !== null
+                      typeof v === "object" && v !== null
                         ? JSON.stringify(v)
-                        : String(v ?? ''),
+                        : String(v ?? ""),
                   },
               v === null
-                ? el('span', { class: 'ex-muted' }, 'null')
+                ? el("span", { class: "ex-muted" }, "null")
                 : i === visitCol
                   ? el(
-                      'button',
+                      "button",
                       {
-                        class: 'ex-link',
-                        title: 'Open this visit, form and all',
+                        class: "ex-link",
+                        title: "Open this visit, form and all",
                         onclick: () =>
                           openVisit(
                             String(v),
@@ -1383,7 +1406,7 @@
                       },
                       String(v),
                     )
-                  : typeof v === 'object'
+                  : typeof v === "object"
                     ? JSON.stringify(v)
                     : formatValue(v, formats[i], currency),
             ),
@@ -1397,48 +1420,48 @@
 
   // What the shown result is, when it was reached by clicking a cell, and the way back.
   function renderTrail() {
-    if (!banner && !trail.length) return '';
+    if (!banner && !trail.length) return "";
     const parts = [];
     if (trail.length)
       parts.push(
         el(
-          'button',
-          { type: 'button', class: 'ex-link', onclick: back },
-          '← Back to your query',
+          "button",
+          { type: "button", class: "ex-link", onclick: back },
+          "← Back to your query",
         ),
       );
     if (banner) {
       parts.push(
         el(
-          'span',
+          "span",
           {},
           `Rows behind ${banner.column} = `,
-          el('b', {}, formatCell(banner.value)),
-          banner.group ? ` for ${banner.group}` : '',
-          `: ${banner.rows_behind.toLocaleString()} row${banner.rows_behind === 1 ? '' : 's'}`,
+          el("b", {}, formatCell(banner.value)),
+          banner.group ? ` for ${banner.group}` : "",
+          `: ${banner.rows_behind.toLocaleString()} row${banner.rows_behind === 1 ? "" : "s"}`,
         ),
       );
       if (banner.matches === true)
-        parts.push(el('span', { class: 'ok' }, '✓ matches the cell'));
+        parts.push(el("span", { class: "ok" }, "✓ matches the cell"));
       else if (banner.matches === false)
         parts.push(
           el(
-            'span',
-            { class: 'off' },
+            "span",
+            { class: "off" },
             `✗ the cell says ${formatCell(banner.value)} — check the query's conditions`,
           ),
         );
       else
         parts.push(
-          el('span', { class: 'ex-muted' }, `(${banner.description})`),
+          el("span", { class: "ex-muted" }, `(${banner.description})`),
         );
     }
-    return el('div', { class: 'ex-trail' }, parts);
+    return el("div", { class: "ex-trail" }, parts);
   }
 
   function formatCell(v) {
-    if (v === null || v === undefined) return 'null';
-    return typeof v === 'number' ? v.toLocaleString() : String(v);
+    if (v === null || v === undefined) return "null";
+    return typeof v === "number" ? v.toLocaleString() : String(v);
   }
 
   async function drillInto(row, column, columnName) {
@@ -1450,26 +1473,26 @@
         column,
       });
       const groupCols = (lastResult.drill.kinds || [])
-        .map((kind, i) => (kind === 'group' && i !== column ? i : -1))
+        .map((kind, i) => (kind === "group" && i !== column ? i : -1))
         .filter((i) => i >= 0)
         .map((i) => `${lastResult.columns[i]} = ${formatCell(row[i])}`);
       trail.push({ sql: lastSql, result: lastResult, banner });
       banner = {
         column: columnName,
         value: row[column],
-        group: groupCols.join(', '),
+        group: groupCols.join(", "),
         rows_behind: d.rows_behind,
         matches: d.matches,
         description: d.description,
       };
-      $('ex-sql').value = d.sql;
+      $("ex-sql").value = d.sql;
       await run({ keepTrail: true });
     } catch (e) {
-      $('ex-result').prepend(
+      $("ex-result").prepend(
         el(
-          'div',
-          { class: 'ex-error mb-2' },
-          e.message || 'Could not open the rows behind that cell.',
+          "div",
+          { class: "ex-error mb-2" },
+          e.message || "Could not open the rows behind that cell.",
         ),
       );
     }
@@ -1481,48 +1504,48 @@
     banner = prev.banner;
     lastSql = prev.sql;
     lastResult = prev.result;
-    $('ex-sql').value = prev.sql;
+    $("ex-sql").value = prev.sql;
     renderResult(prev.result);
   }
 
   // ---- the canvas: tabs -----------------------------------------------------
 
   function renderTabs() {
-    const strip = $('ex-tabs');
+    const strip = $("ex-tabs");
     if (!strip) return;
     strip.replaceChildren(
       ...tabs.map((t) =>
         el(
-          'div',
+          "div",
           {
-            class: 'ex-tab',
-            role: 'tab',
-            'data-tab': t.id,
-            'aria-selected': String(t.id === activeTab),
+            class: "ex-tab",
+            role: "tab",
+            "data-tab": t.id,
+            "aria-selected": String(t.id === activeTab),
           },
-          t.kind === 'editor' ? '' : el('span', { class: 'kind' }, t.kind),
+          t.kind === "editor" ? "" : el("span", { class: "kind" }, t.kind),
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-tab-open',
+              type: "button",
+              class: "ex-tab-open",
               title: t.title,
               onclick: () => showTab(t.id),
             },
-            el('span', {}, t.title),
+            el("span", {}, t.title),
           ),
-          t.kind === 'editor'
-            ? ''
+          t.kind === "editor"
+            ? ""
             : el(
-                'button',
+                "button",
                 {
-                  type: 'button',
-                  class: 'x',
-                  title: 'Close',
-                  'aria-label': `Close ${t.title}`,
+                  type: "button",
+                  class: "x",
+                  title: "Close",
+                  "aria-label": `Close ${t.title}`,
                   onclick: () => closeTab(t.id),
                 },
-                '×',
+                "×",
               ),
         ),
       ),
@@ -1530,7 +1553,7 @@
   }
 
   function showTab(id) {
-    if (!tabs.some((t) => t.id === id)) id = 'editor';
+    if (!tabs.some((t) => t.id === id)) id = "editor";
     activeTab = id;
     tabs.forEach((t) => (t.pane.hidden = t.id !== id));
     renderTabs();
@@ -1541,15 +1564,15 @@
   // tab goes once there are more than MAX_TABS.
   function openTab(kind, title) {
     const id = `t${++tabSeq}`;
-    const pane = el('div', {
-      class: 'ex-pane flex flex-col gap-4',
-      'data-tab': id,
+    const pane = el("div", {
+      class: "ex-pane flex flex-col gap-4",
+      "data-tab": id,
     });
-    $('ex-panes').append(pane);
+    $("ex-panes").append(pane);
     const tab = { id, kind, title: String(title || kind).slice(0, 120), pane };
     tabs.push(tab);
     while (tabs.length > MAX_TABS + 1) {
-      const oldest = tabs.findIndex((t) => t.kind !== 'editor');
+      const oldest = tabs.findIndex((t) => t.kind !== "editor");
       dropTab(tabs[oldest]);
       tabs.splice(oldest, 1);
     }
@@ -1564,87 +1587,104 @@
   }
 
   function closeTab(id) {
-    const i = tabs.findIndex((t) => t.id === id && t.kind !== 'editor');
+    const i = tabs.findIndex((t) => t.id === id && t.kind !== "editor");
     if (i < 0) return;
     dropTab(tabs[i]);
     tabs.splice(i, 1);
-    if (activeTab === id) showTab('editor');
+    if (activeTab === id) showTab("editor");
     else renderTabs();
   }
 
   // A tab opened from the rail (a saved query, low on a long rail or above the canvas
   // on a phone) is out of sight: bring the canvas's tab strip into view.
   function revealCanvas() {
-    const strip = $('ex-tabs');
-    if (!strip || typeof strip.getBoundingClientRect !== 'function') return;
+    const strip = $("ex-tabs");
+    if (!strip || typeof strip.getBoundingClientRect !== "function") return;
     const r = strip.getBoundingClientRect();
     if (r.top < 0 || r.top > window.innerHeight * 0.6)
-      strip.scrollIntoView({ block: 'start' });
+      strip.scrollIntoView({ block: "start" });
   }
 
   // A query shown in its own tab: run here, as the person, over the page's selection
   // (or the given one: a personal saved query brings its own). No drill-down -- "Open
   // in editor" for that -- and the person's editor is left as it was.
   async function openQueryTab({
-    kind = 'query',
+    kind = "query",
     title,
     sql,
     display: shown = null,
     max_rows,
     selection = null,
+    through = null,
   }) {
-    const tab = openTab(kind, title || 'Query');
-    const rows = Number(max_rows) || Number($('ex-max').value) || 500;
-    const body = { ...(selection || selectionBody()), sql, max_rows: rows };
+    const tab = openTab(kind, title || "Query");
+    const rows = Number(max_rows) || Number($("ex-max").value) || 500;
+    // `through`: a workflow the person has not chosen, whose tables this query names. On a
+    // space's page the space is read through it (the server refuses one reading more).
+    const body = {
+      ...(through
+        ? { ...(inSpace() ? { space_id: space.id } : {}), workflow: through }
+        : selection || selectionBody()),
+      sql,
+      max_rows: rows,
+    };
     const out = el(
-      'div',
+      "div",
       {},
-      el('p', { class: 'text-sm ex-muted' }, 'Running…'),
+      el("p", { class: "text-sm ex-muted" }, "Running…"),
     );
     tab.pane.append(
       el(
-        'div',
-        { class: 'ex-card' },
+        "div",
+        { class: "ex-card" },
         el(
-          'div',
-          { class: 'ex-pane-head' },
-          el('h2', {}, tab.title),
+          "div",
+          { class: "ex-pane-head" },
+          el("h2", {}, tab.title),
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-btn ghost',
-              onclick: () => {
-                $('ex-sql').value = sql;
-                $('ex-max').value = rows;
+              type: "button",
+              class: "ex-btn ghost",
+              // The editor reads the page's selection, which lacks a `through` workflow's
+              // tables: opening it there takes the workflow. A space's sources are fixed.
+              ...(through && inSpace() ? { hidden: "" } : {}),
+              onclick: (e) => {
+                if (through) {
+                  const { id, ...scope } = through;
+                  takeWorkflow({ id, name: "", scope }, e);
+                }
+                $("ex-sql").value = sql;
+                $("ex-max").value = rows;
                 display = shown;
-                showTab('editor');
+                showTab("editor");
                 run();
               },
             },
-            'Open in editor',
+            through ? "Use its workflow and open in editor" : "Open in editor",
           ),
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-btn ghost',
+              type: "button",
+              class: "ex-btn ghost",
+              ...(through ? { hidden: "" } : {}),
               onclick: () =>
                 openSaveDialog({
-                  name: title || '',
+                  name: title || "",
                   sql,
                   display: shown,
                   max_rows: rows,
                 }),
             },
-            'Save…',
+            "Save…",
           ),
         ),
         el(
-          'details',
+          "details",
           {},
-          el('summary', { class: 'px-3 py-1 text-xs ex-muted' }, 'SQL'),
-          el('pre', { class: 'ex-pane-sql' }, sql),
+          el("summary", { class: "px-3 py-1 text-xs ex-muted" }, "SQL"),
+          el("pre", { class: "ex-pane-sql" }, sql),
         ),
       ),
       out,
@@ -1665,7 +1705,7 @@
         shown,
         rerun: () => {
           out.replaceChildren(
-            el('p', { class: 'text-sm ex-muted' }, 'Running…'),
+            el("p", { class: "text-sm ex-muted" }, "Running…"),
           );
           runInto(out, body, shown);
         },
@@ -1673,33 +1713,33 @@
       return { ok: true };
     } catch (e) {
       out.replaceChildren(
-        el('div', { class: 'ex-error' }, e.message || 'The query failed.'),
+        el("div", { class: "ex-error" }, e.message || "The query failed."),
       );
-      return { ok: false, error: e.error || 'query_failed' };
+      return { ok: false, error: e.error || "query_failed" };
     }
   }
 
   // The visit laid out for reading (visit_view.js), over the record it was read from.
   function visitBody(visit, scopeOf) {
     const { facts } = window.LabsVisitView;
-    const form = el('div', {}, visitForm(visit));
+    const form = el("div", {}, visitForm(visit));
     relabel(visit, scopeOf, form);
     return el(
-      'div',
-      { class: 'ex-visit' },
+      "div",
+      { class: "ex-visit" },
       el(
-        'dl',
-        { class: 'ex-facts' },
+        "dl",
+        { class: "ex-facts" },
         facts(visit).map(([k, v]) =>
-          el('div', {}, el('dt', {}, k), el('dd', {}, v)),
+          el("div", {}, el("dt", {}, k), el("dd", {}, v)),
         ),
       ),
       form,
       el(
-        'details',
+        "details",
         {},
-        el('summary', {}, 'The record as stored'),
-        el('pre', { class: 'ex-json' }, JSON.stringify(visit, null, 2)),
+        el("summary", {}, "The record as stored"),
+        el("pre", { class: "ex-json" }, JSON.stringify(visit, null, 2)),
       ),
     );
   }
@@ -1709,20 +1749,20 @@
     const { sections } = window.LabsVisitView;
     const pairs = (rows) =>
       el(
-        'dl',
-        { class: 'ex-pairs' },
+        "dl",
+        { class: "ex-pairs" },
         rows
           .map((r) => [
             // Where the answer sits in form_json (and a cut label in full) stays on hover.
-            el('dt', { title: r.hint }, r.label),
+            el("dt", { title: r.hint }, r.label),
             el(
-              'dd',
+              "dd",
               {},
               Array.isArray(r.value)
                 ? el(
-                    'ul',
+                    "ul",
                     {},
-                    r.value.map((v) => el('li', {}, v)),
+                    r.value.map((v) => el("li", {}, v)),
                   )
                 : r.value,
             ),
@@ -1732,15 +1772,15 @@
     const all = sections(visit, labels);
     return [
       el(
-        'div',
-        { class: 'ex-sections' },
+        "div",
+        { class: "ex-sections" },
         all
           .filter((s) => !s.folded)
           .map((s) =>
             el(
-              'section',
+              "section",
               {},
-              el('h3', { title: s.hint || '' }, s.title),
+              el("h3", { title: s.hint || "" }, s.title),
               pairs(s.rows),
             ),
           ),
@@ -1749,9 +1789,9 @@
         .filter((s) => s.folded)
         .map((s) =>
           el(
-            'details',
-            { class: 'ex-folded' },
-            el('summary', {}, `${s.title} (${s.rows.length})`),
+            "details",
+            { class: "ex-folded" },
+            el("summary", {}, `${s.title} (${s.rows.length})`),
             pairs(s.rows),
           ),
         ),
@@ -1767,7 +1807,7 @@
       const labels = await post(cfg.questionLabelsUrl, {
         ...scopeOf,
         opportunity_id: visit.opportunity_id,
-        xmlns: form['@xmlns'] || '',
+        xmlns: form["@xmlns"] || "",
       });
       if (labels.available)
         into.replaceChildren(...visitForm(visit, labels.questions));
@@ -1779,8 +1819,8 @@
   // Row level: the whole visit -- every column and the full submitted form -- in a tab,
   // so a number can be checked against the visits behind it.
   async function openVisit(visitId, opportunityIds) {
-    const tab = openTab('visit', `Visit ${visitId}`);
-    tab.pane.append(el('p', { class: 'text-sm ex-muted' }, 'Loading visit…'));
+    const tab = openTab("visit", `Visit ${visitId}`);
+    tab.pane.append(el("p", { class: "text-sm ex-muted" }, "Loading visit…"));
     const scopeOf = inSpace()
       ? { space_id: space.id }
       : {
@@ -1801,15 +1841,15 @@
       const visit = data.visits[0];
       tab.pane.replaceChildren(
         el(
-          'div',
-          { class: 'ex-card' },
-          el('div', { class: 'ex-bar' }, el('b', {}, `Visit ${visitId}`)),
+          "div",
+          { class: "ex-card" },
+          el("div", { class: "ex-bar" }, el("b", {}, `Visit ${visitId}`)),
           visit
             ? visitBody(visit, scopeOf)
             : el(
-                'div',
-                { class: 'ex-error' },
-                'Not in these opportunities’ cached visits.',
+                "div",
+                { class: "ex-error" },
+                "Not in these opportunities’ cached visits.",
               ),
         ),
       );
@@ -1817,12 +1857,12 @@
     } catch (e) {
       tab.pane.replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          e.message || 'Could not load the visit.',
+          "div",
+          { class: "ex-error" },
+          e.message || "Could not load the visit.",
         ),
       );
-      return { ok: false, tab: tab.id, error: e.error || 'visit_failed' };
+      return { ok: false, tab: tab.id, error: e.error || "visit_failed" };
     }
   }
 
@@ -1833,36 +1873,36 @@
       banner = null;
     }
     if (!hasSelection()) {
-      $('ex-result').replaceChildren(
+      $("ex-result").replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          'Choose a program, an opportunity or a workflow.',
+          "div",
+          { class: "ex-error" },
+          "Choose a program, an opportunity or a workflow.",
         ),
       );
       return;
     }
-    $('ex-run').disabled = true;
-    $('ex-result').replaceChildren(
-      el('p', { class: 'text-sm ex-muted' }, 'Running…'),
+    $("ex-run").disabled = true;
+    $("ex-result").replaceChildren(
+      el("p", { class: "text-sm ex-muted" }, "Running…"),
     );
     try {
-      const sql = $('ex-sql').value;
+      const sql = $("ex-sql").value;
       lastResult = await post(cfg.queryUrl, {
         ...selectionBody(),
         sql,
-        max_rows: Number($('ex-max').value) || 500,
+        max_rows: Number($("ex-max").value) || 500,
       });
       lastSql = sql;
       renderResult(lastResult);
     } catch (e) {
       lastResult = null;
-      $('ex-csv').disabled = true;
-      $('ex-result').replaceChildren(
-        el('div', { class: 'ex-error' }, e.message || 'The query failed.'),
+      $("ex-csv").disabled = true;
+      $("ex-result").replaceChildren(
+        el("div", { class: "ex-error" }, e.message || "The query failed."),
       );
     } finally {
-      $('ex-run').disabled = false;
+      $("ex-run").disabled = false;
     }
   }
 
@@ -1870,65 +1910,65 @@
   // (labsdata/explain.py). Shown where a result goes; nothing is run, so the last result
   // is left as it was for the CSV button.
   const VERDICT_TEXT = {
-    fits: 'Should fit the time limit.',
+    fits: "Should fit the time limit.",
     close:
-      'Close to the time limit — consider the rewrite below before running.',
-    over: 'Likely to time out — rewrite it before running.',
+      "Close to the time limit — consider the rewrite below before running.",
+    over: "Likely to time out — rewrite it before running.",
   };
   function renderExplain(out) {
     const est = out.estimate || {};
     const lines = [
       el(
-        'p',
-        { class: 'text-sm' },
-        el('b', {}, VERDICT_TEXT[est.verdict] || ''),
+        "p",
+        { class: "text-sm" },
+        el("b", {}, VERDICT_TEXT[est.verdict] || ""),
       ),
     ];
     if (est.seconds !== undefined) {
       lines.push(
         el(
-          'p',
-          { class: 'text-sm ex-muted' },
+          "p",
+          { class: "text-sm ex-muted" },
           `About ${est.seconds}s of ${est.time_limit_seconds}s: ${Number(
             est.visits_in_scope || 0,
           ).toLocaleString()} visits, each form unpacked ${
             est.form_unpacks_per_visit
-          } time(s). Reads ${(out.relations || []).join(', ') || '—'}.`,
+          } time(s). Reads ${(out.relations || []).join(", ") || "—"}.`,
         ),
       );
     }
     ((out.plan && out.plan.warnings) || [])
       .concat(out.hints || [])
-      .forEach((h) => lines.push(el('div', { class: 'ex-warn' }, h)));
-    lines.push(el('p', { class: 'text-xs ex-muted' }, est.basis || ''));
-    $('ex-result').replaceChildren(
-      el('div', { class: 'flex flex-col gap-2 p-3' }, lines),
+      .forEach((h) => lines.push(el("div", { class: "ex-warn" }, h)));
+    lines.push(el("p", { class: "text-xs ex-muted" }, est.basis || ""));
+    $("ex-result").replaceChildren(
+      el("div", { class: "flex flex-col gap-2 p-3" }, lines),
     );
   }
   async function estimate() {
     if (!hasSelection()) return run();
-    $('ex-explain').disabled = true;
-    $('ex-result').replaceChildren(
-      el('p', { class: 'text-sm ex-muted' }, 'Estimating…'),
+    $("ex-explain").disabled = true;
+    $("ex-result").replaceChildren(
+      el("p", { class: "text-sm ex-muted" }, "Estimating…"),
     );
     try {
       renderExplain(
         await post(cfg.explainUrl, {
           ...selectionBody(),
-          sql: $('ex-sql').value,
-          max_rows: Number($('ex-max').value) || 500,
+          sql: $("ex-sql").value,
+          max_rows: Number($("ex-max").value) || 500,
         }),
       );
     } catch (e) {
-      $('ex-result').replaceChildren(
+      $("ex-result").replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          e.message || 'Could not estimate the query.',
+          "div",
+          { class: "ex-error" },
+          e.message || "Could not estimate the query.",
         ),
       );
     } finally {
-      $('ex-explain').disabled = false;
+      $("ex-explain").disabled = false;
     }
   }
 
@@ -1940,16 +1980,16 @@
   const FORMULA_PREFIX = /^[=+\-@\t\r]/;
   const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
   function csvCell(v) {
-    if (v === null || v === undefined) return '';
-    let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-    const numeric = typeof v === 'number' || PLAIN_NUMBER.test(s);
-    if (!numeric && FORMULA_PREFIX.test(s.normalize('NFKC'))) s = `'${s}`;
+    if (v === null || v === undefined) return "";
+    let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    const numeric = typeof v === "number" || PLAIN_NUMBER.test(s);
+    if (!numeric && FORMULA_PREFIX.test(s.normalize("NFKC"))) s = `'${s}`;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
   function toCsv(columns, rows) {
     return (
-      [columns, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') +
-      '\r\n'
+      [columns, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") +
+      "\r\n"
     );
   }
   function csv() {
@@ -1957,13 +1997,13 @@
     const stamp = new Date()
       .toISOString()
       .slice(0, 19)
-      .replace(/[-:]/g, '')
-      .replace('T', '-');
-    const a = el('a', {
+      .replace(/[-:]/g, "")
+      .replace("T", "-");
+    const a = el("a", {
       href: URL.createObjectURL(
         // The BOM makes Excel read the file as UTF-8 (names and answers in any script).
-        new Blob(['\ufeff', toCsv(lastResult.columns, lastResult.rows)], {
-          type: 'text/csv;charset=utf-8',
+        new Blob(["\ufeff", toCsv(lastResult.columns, lastResult.rows)], {
+          type: "text/csv;charset=utf-8",
         }),
       ),
       download: `labs-data-${stamp}.csv`,
@@ -1984,56 +2024,56 @@
       versions,
       onOpenVersion = openSpaceItem,
       title = q.sql,
-      what = 'saved query',
-      idAttr = 'data-query-id',
+      what = "saved query",
+      idAttr = "data-query-id",
     },
   ) {
     const row = el(
-      'div',
-      { class: 'ex-saved-row', [idAttr]: q.id },
+      "div",
+      { class: "ex-saved-row", [idAttr]: q.id },
       el(
-        'button',
-        { class: 'open', title, onclick: (e) => onOpen(q, e) },
+        "button",
+        { class: "open", title, onclick: (e) => onOpen(q, e) },
         q.name,
-        q.version > 1 ? el('small', {}, ` v${q.version}`) : '',
-        q.saved_by ? el('small', {}, ` · ${q.saved_by}`) : '',
+        q.version > 1 ? el("small", {}, ` v${q.version}`) : "",
+        q.saved_by ? el("small", {}, ` · ${q.saved_by}`) : "",
       ),
       // A space's item says whether this person may delete it (managers: any; members:
       // their own). A personal query is always the person's own.
       q.can_delete === false
-        ? ''
+        ? ""
         : el(
-            'button',
+            "button",
             {
-              class: 'del',
+              class: "del",
               title: `Delete this ${what} (every version)`,
               onclick: () => onDelete(q),
             },
-            '✕',
+            "✕",
           ),
     );
     if (!versions || versions.length < 2) return row;
     return el(
-      'div',
+      "div",
       {},
       row,
       el(
-        'details',
-        { class: 'ex-versions' },
-        el('summary', {}, `${versions.length} versions`),
+        "details",
+        { class: "ex-versions" },
+        el("summary", {}, `${versions.length} versions`),
         ...versions.map((v) =>
           el(
-            'div',
+            "div",
             {},
             el(
-              'button',
+              "button",
               {
-                type: 'button',
+                type: "button",
                 onclick: () => onOpenVersion(v.id),
               },
               `v${v.version}`,
             ),
-            ` · ${v.saved_by || ''} · ${(v.created_at || '').slice(0, 10)}`,
+            ` · ${v.saved_by || ""} · ${(v.created_at || "").slice(0, 10)}`,
           ),
         ),
       ),
@@ -2041,37 +2081,37 @@
   }
 
   function emptyLine(text) {
-    return el('p', { class: 'px-3 pb-3 text-sm ex-muted' }, text);
+    return el("p", { class: "px-3 pb-3 text-sm ex-muted" }, text);
   }
 
   async function getJson(url) {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
     const data = await res
       .json()
-      .catch(() => ({ error: 'bad_response', message: `HTTP ${res.status}` }));
+      .catch(() => ({ error: "bad_response", message: `HTTP ${res.status}` }));
     if (!res.ok) throw data;
     return data;
   }
 
   async function loadSaved() {
     if (!cfg.savedUrl) return;
-    const box = $('ex-saved');
+    const box = $("ex-saved");
     try {
       const data = await getJson(cfg.savedUrl);
       mySaved = data.saved || [];
       box.replaceChildren();
       // On a space's page "My queries" shows only when the person has some: empty, it
       // reads as if the space had nothing in it.
-      if (space) show('ex-saved-card', mySaved.length > 0);
+      if (space) show("ex-saved-card", mySaved.length > 0);
       if (!mySaved.length) {
-        box.append(emptyLine('None yet. Save a query to run it again.'));
+        box.append(emptyLine("None yet. Save a query to run it again."));
         return;
       }
       mySaved.forEach((q) =>
         box.append(savedRow(q, { onOpen: openSaved, onDelete: deleteSaved })),
       );
     } catch (e) {
-      box.replaceChildren(emptyLine('Could not load saved queries.'));
+      box.replaceChildren(emptyLine("Could not load saved queries."));
     }
   }
 
@@ -2090,7 +2130,7 @@
   // -- and what the page's agent may read -- as it is.
   function openSavedInTab(q) {
     return openQueryTab({
-      kind: 'saved',
+      kind: "saved",
       title: q.name,
       sql: q.sql,
       display: q.display || null,
@@ -2109,18 +2149,18 @@
     // Refused before anything changes: only the person's own click moves the selection.
     if (!isGesture(gesture))
       throw new Error(
-        'Only the person’s own click opens a saved query as the page’s selection.',
+        "Only the person’s own click opens a saved query as the page’s selection.",
       );
     state.workflow = sel.workflow || null;
     state.opps = state.workflow ? [] : [...(sel.opportunity_ids || [])];
     state.programs = state.workflow ? [] : [...(sel.program_ids || [])];
-    $('ex-sql').value = q.sql;
-    $('ex-max').value = q.max_rows;
+    $("ex-sql").value = q.sql;
+    $("ex-max").value = q.max_rows;
     display = q.display || null;
     described = null;
     renderChips();
     reportSelection(gesture);
-    showTab('editor');
+    showTab("editor");
     await describe(false);
     await run();
     return { ok: !!lastResult };
@@ -2135,20 +2175,20 @@
   }
 
   function spaceApi(id, suffix) {
-    return idUrl(cfg.spaceApiUrl, id) + (suffix || '');
+    return idUrl(cfg.spaceApiUrl, id) + (suffix || "");
   }
 
   async function loadSpaceItems() {
     if (!space) return;
-    const box = $('ex-space-items');
+    const box = $("ex-space-items");
     try {
-      const data = await getJson(spaceApi(space.id, 'items/'));
+      const data = await getJson(spaceApi(space.id, "items/"));
       spaceItems = data.items || [];
       box.replaceChildren();
       if (!spaceItems.length) {
         box.append(
           emptyLine(
-            'Nothing saved in this space yet. Save a query here and everyone who can open the space sees it.',
+            "Nothing saved in this space yet. Save a query here and everyone who can open the space sees it.",
           ),
         );
         return;
@@ -2163,7 +2203,7 @@
         ),
       );
     } catch (e) {
-      box.replaceChildren(emptyLine(e.message || 'Could not load this space.'));
+      box.replaceChildren(emptyLine(e.message || "Could not load this space."));
     }
   }
 
@@ -2183,16 +2223,16 @@
   }
 
   async function fetchSpaceArtifacts() {
-    const box = $('ex-artifacts');
+    const box = $("ex-artifacts");
     if (!space || !box) return;
     try {
-      const data = await getJson(spaceApi(space.id, 'artifacts/'));
+      const data = await getJson(spaceApi(space.id, "artifacts/"));
       spaceArtifacts = data.artifacts || [];
       box.replaceChildren();
       if (!spaceArtifacts.length) {
         box.append(
           emptyLine(
-            'None yet. Ask the agent for a small dashboard over this space, then save it here.',
+            "None yet. Ask the agent for a small dashboard over this space, then save it here.",
           ),
         );
         return;
@@ -2204,15 +2244,15 @@
             onDelete: deleteSpaceArtifact,
             versions: a.versions,
             onOpenVersion: openSpaceArtifact,
-            title: `Reads ${(a.queries || []).map((q) => q.name).join(', ')}`,
-            what: 'artifact',
-            idAttr: 'data-artifact-id',
+            title: `Reads ${(a.queries || []).map((q) => q.name).join(", ")}`,
+            what: "artifact",
+            idAttr: "data-artifact-id",
           }),
         ),
       );
     } catch (e) {
       box.replaceChildren(
-        emptyLine(e.message || 'Could not load the artifacts.'),
+        emptyLine(e.message || "Could not load the artifacts."),
       );
     }
   }
@@ -2238,12 +2278,12 @@
           artifactHost = null;
           reject(
             new Error(
-              'The sandbox that draws artifacts did not load. Reload the page.',
+              "The sandbox that draws artifacts did not load. Reload the page.",
             ),
           );
         }, HOST_WAIT_MS);
         document.addEventListener(
-          'labs-artifact:ready',
+          "labs-artifact:ready",
           () => {
             clearTimeout(timer);
             resolve(window.LabsArtifact);
@@ -2259,9 +2299,9 @@
     if (!cfg.sandbox) {
       box.replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          'Artifacts are drawn only in the page sandbox, which is switched off on this server.',
+          "div",
+          { class: "ex-error" },
+          "Artifacts are drawn only in the page sandbox, which is switched off on this server.",
         ),
       );
       return false;
@@ -2270,7 +2310,7 @@
     try {
       host = await whenArtifactHost();
     } catch (e) {
-      box.replaceChildren(el('div', { class: 'ex-error' }, e.message));
+      box.replaceChildren(el("div", { class: "ex-error" }, e.message));
       return false;
     }
     if (!box.isConnected) return false; // its tab was closed meanwhile
@@ -2290,7 +2330,7 @@
   function failedQueries(results) {
     return Object.entries(results || {})
       .filter(([, r]) => r && r.error)
-      .map(([name, r]) => ({ query: name, error: r.error.code || 'failed' }));
+      .map(([name, r]) => ({ query: name, error: r.error.code || "failed" }));
   }
 
   // A tab for an artifact: its head (name, the queries it reads, Save for a draft), then
@@ -2298,38 +2338,38 @@
   // person answers before the frame is drawn.
   async function openArtifactTab({ kind, title, queries, run, onSave }) {
     const tab = openTab(kind, title);
-    const reads = el('details', {});
+    const reads = el("details", {});
     const showQueries = (list) =>
       reads.replaceChildren(
         el(
-          'summary',
-          { class: 'px-3 py-1 text-xs ex-muted' },
-          `Reads ${list.map((q) => q.name).join(', ') || '…'}`,
+          "summary",
+          { class: "px-3 py-1 text-xs ex-muted" },
+          `Reads ${list.map((q) => q.name).join(", ") || "…"}`,
         ),
         ...list.map((q) =>
-          el('pre', { class: 'ex-pane-sql' }, `-- ${q.name}\n${q.sql}`),
+          el("pre", { class: "ex-pane-sql" }, `-- ${q.name}\n${q.sql}`),
         ),
       );
     const box = el(
-      'div',
-      { class: 'ex-artifact-frame' },
-      el('p', { class: 'text-sm ex-muted px-3 py-2' }, 'Running its queries…'),
+      "div",
+      { class: "ex-artifact-frame" },
+      el("p", { class: "text-sm ex-muted px-3 py-2" }, "Running its queries…"),
     );
     tab.pane.append(
       el(
-        'div',
-        { class: 'ex-card' },
+        "div",
+        { class: "ex-card" },
         el(
-          'div',
-          { class: 'ex-pane-head' },
-          el('h2', {}, tab.title),
+          "div",
+          { class: "ex-pane-head" },
+          el("h2", {}, tab.title),
           onSave
             ? el(
-                'button',
-                { type: 'button', class: 'ex-btn ghost', onclick: onSave },
-                'Save…',
+                "button",
+                { type: "button", class: "ex-btn ghost", onclick: onSave },
+                "Save…",
               )
-            : '',
+            : "",
         ),
         reads,
         box,
@@ -2346,12 +2386,12 @@
     } catch (e) {
       box.replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          e.message || 'Its queries could not run.',
+          "div",
+          { class: "ex-error" },
+          e.message || "Its queries could not run.",
         ),
       );
-      return { ok: false, tab: tab.id, error: e.error || 'artifact_failed' };
+      return { ok: false, tab: tab.id, error: e.error || "artifact_failed" };
     }
     const failed = failedQueries(out.results);
     if (failed.length) {
@@ -2360,21 +2400,21 @@
       const all = failed.length === Object.keys(out.results).length;
       box.before(
         el(
-          'div',
-          { class: 'ex-error mx-3 my-2', 'data-testid': 'artifact-failed' },
+          "div",
+          { class: "ex-error mx-3 my-2", "data-testid": "artifact-failed" },
           ...failed.map((f) =>
             el(
-              'p',
+              "p",
               {},
-              `${f.query}: ${out.results[f.query].error.message || 'the query failed.'}`,
+              `${f.query}: ${out.results[f.query].error.message || "the query failed."}`,
             ),
           ),
           el(
-            'p',
+            "p",
             {},
             all
-              ? 'So there is nothing to draw. This does not mean there is no data.'
-              : 'The rest is drawn below. An empty table there does not mean there is no data.',
+              ? "So there is nothing to draw. This does not mean there is no data."
+              : "The rest is drawn below. An empty table there does not mean there is no data.",
           ),
         ),
       );
@@ -2395,16 +2435,16 @@
       // draws it, not the agent.
       box.replaceChildren(
         el(
-          'div',
-          { class: 'ex-notice mx-3 my-2' },
+          "div",
+          { class: "ex-notice mx-3 my-2" },
           out.consent,
-          ' ',
+          " ",
           el(
-            'button',
+            "button",
             {
-              type: 'button',
-              class: 'ex-btn ghost ml-2',
-              'data-testid': 'artifact-draw',
+              type: "button",
+              class: "ex-btn ghost ml-2",
+              "data-testid": "artifact-draw",
               onclick: (e) => {
                 const button = e.currentTarget;
                 button.disabled = true;
@@ -2415,7 +2455,7 @@
                 });
               },
             },
-            'Draw it',
+            "Draw it",
           ),
         ),
       );
@@ -2431,7 +2471,7 @@
   // click: a draft the agent shows waits for "Draw it", one the agent opens does too, and the
   // agent may propose saving only a draft the person drew (`drawnDrafts`).
   const CONSENT =
-    'The agent opened this. Its code runs in the sandbox over your data, which is not synthetic.';
+    "The agent opened this. Its code runs in the sandbox over your data, which is not synthetic.";
   const drawnDrafts = new Set();
   function draftKey({ code, queries }) {
     return JSON.stringify([
@@ -2444,9 +2484,9 @@
   // the person, checked again as at its save. `byAgent`: the agent asked (page_openItem).
   function openSpaceArtifact(id, { byAgent = false } = {}) {
     const a = findSpaceArtifact(Number(id));
-    if (!a) return Promise.resolve({ ok: false, error: 'not_found' });
+    if (!a) return Promise.resolve({ ok: false, error: "not_found" });
     return openArtifactTab({
-      kind: 'artifact',
+      kind: "artifact",
       title: a.version > 1 ? `${a.name} (v${a.version})` : a.name,
       queries: [],
       run: async () => {
@@ -2466,7 +2506,7 @@
   // its code goes from here straight into the frame.
   function openArtifactDraft({ name, code, queries }) {
     return openArtifactTab({
-      kind: 'draft',
+      kind: "draft",
       title: name,
       queries,
       onSave: () => openArtifactSaveDialog({ name, code, queries }),
@@ -2480,7 +2520,7 @@
           results: data.results,
           consent: data.all_generated
             ? null
-            : 'The agent drafted this artifact. Its code runs in the sandbox over your data, which is not synthetic.',
+            : "The agent drafted this artifact. Its code runs in the sandbox over your data, which is not synthetic.",
           onDrawn: () => drawnDrafts.add(draftKey({ code, queries })),
         };
       },
@@ -2510,100 +2550,100 @@
   let keptPoll = null;
 
   function keptLine(t) {
-    if (t.status === 'failed')
-      return `Build failed: ${t.error || 'see the space'}`;
-    if ((t.status === 'queued' || t.status === 'building') && t.expired)
-      return 'Expired with its source data · rebuilding…';
-    if (t.status === 'queued' || t.status === 'building')
+    if (t.status === "failed")
+      return `Build failed: ${t.error || "see the space"}`;
+    if ((t.status === "queued" || t.status === "building") && t.expired)
+      return "Expired with its source data · rebuilding…";
+    if (t.status === "queued" || t.status === "building")
       return t.built_at
         ? `Rebuilding… (${t.row_count} rows kept)`
-        : 'Building…';
+        : "Building…";
     if (t.expired)
-      return 'Expired with its source data · rebuilt when the space is opened';
-    const when = (t.built_at || '').slice(0, 16).replace('T', ' ');
-    const until = (t.expires_at || '').slice(11, 16);
-    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}${until ? ` · expires ${until}` : ''}`;
+      return "Expired with its source data · rebuilt when the space is opened";
+    const when = (t.built_at || "").slice(0, 16).replace("T", " ");
+    const until = (t.expires_at || "").slice(11, 16);
+    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}${until ? ` · expires ${until}` : ""}`;
   }
 
   function keptRow(t) {
     const buttons = [
       el(
-        'button',
+        "button",
         {
-          type: 'button',
-          class: 'ex-btn ghost',
-          title: 'Build it again from its sources now',
+          type: "button",
+          class: "ex-btn ghost",
+          title: "Build it again from its sources now",
           onclick: () => rebuildKeptTable(t),
         },
-        'Rebuild',
+        "Rebuild",
       ),
     ];
     if (t.can_change)
       buttons.push(
         el(
-          'button',
+          "button",
           {
-            class: 'del',
-            title: 'Delete this table and its rows',
+            class: "del",
+            title: "Delete this table and its rows",
             onclick: () => deleteKeptTable(t),
           },
-          '✕',
+          "✕",
         ),
       );
     return el(
-      'div',
-      { class: 'ex-saved-row', 'data-table-id': t.id },
+      "div",
+      { class: "ex-saved-row", "data-table-id": t.id },
       el(
-        'button',
+        "button",
         {
-          class: 'open',
-          title: t.sql || '',
+          class: "open",
+          title: t.sql || "",
           onclick: () =>
             openQueryTab({
-              kind: 'query',
+              kind: "query",
               title: t.name,
               sql: `SELECT * FROM ${t.name} LIMIT 500`,
             }),
         },
         t.name,
-        el('small', {}, ` · ${keptLine(t)}`),
+        el("small", {}, ` · ${keptLine(t)}`),
         t.stale
           ? el(
-              'small',
+              "small",
               {
-                class: 'ex-warn',
-                title: (t.stale_reasons || []).join('\n'),
+                class: "ex-warn",
+                title: (t.stale_reasons || []).join("\n"),
               },
-              ' · stale',
+              " · stale",
             )
-          : '',
+          : "",
       ),
       ...buttons,
     );
   }
 
   async function loadKeptTables() {
-    const box = $('ex-kept-tables');
+    const box = $("ex-kept-tables");
     if (!space || !box) return;
     clearTimeout(keptPoll);
     try {
-      const data = await getJson(spaceApi(space.id, 'tables/'));
+      const data = await getJson(spaceApi(space.id, "tables/"));
       keptTables = data.tables || [];
       box.replaceChildren();
       if (!keptTables.length)
         box.append(
           emptyLine(
-            'None yet. Save a query as a dataspace table (Save, then “Save as a dataspace table”) and later queries read it by name.',
+            "None yet. Save a query as a dataspace table (Save, then “Save as a dataspace table”) and later queries read it by name.",
           ),
         );
       keptTables.forEach((t) => box.append(keptRow(t)));
       // A build runs on the worker: look again until none is pending.
       if (
-        keptTables.some((t) => t.status === 'queued' || t.status === 'building')
+        keptTables.some((t) => t.status === "queued" || t.status === "building")
       )
         keptPoll = setTimeout(loadKeptTables, 5000);
     } catch (e) {
-      box.replaceChildren(emptyLine(e.message || 'Could not load the tables.'));
+      box.replaceChildren(emptyLine(e.message || "Could not load the tables."));
     }
   }
 
@@ -2648,102 +2688,102 @@
   function openPanelSession() {
     const host = panelHost();
     if (!host) return panelSession;
-    if (typeof host.session === 'function') return host.session();
+    if (typeof host.session === "function") return host.session();
     const w = host.widget;
-    return w && typeof w.currentSession === 'function'
+    return w && typeof w.currentSession === "function"
       ? w.currentSession()
       : panelSession;
   }
 
   function spaceResource() {
-    return space ? `labs-data-space://${space.id}` : '';
+    return space ? `labs-data-space://${space.id}` : "";
   }
 
   function defaultConversationLabel() {
     const d = new Date();
-    return `Conversation, ${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${d.getFullYear()}`;
+    return `Conversation, ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.getFullYear()}`;
   }
 
   function renderConversationSave() {
-    const btn = $('ex-conversation-save');
-    const hint = $('ex-conversation-hint');
+    const btn = $("ex-conversation-save");
+    const hint = $("ex-conversation-hint");
     if (!btn || !hint) return;
     const s = openPanelSession();
     let ok = false;
     let text;
-    if (!s) text = 'Start or open a conversation in the panel to save it here.';
+    if (!s) text = "Start or open a conversation in the panel to save it here.";
     else if (s.resource !== spaceResource())
       text =
-        'The conversation open in the panel was started on another page. Only one started on this space can be saved here.';
+        "The conversation open in the panel was started on another page. Only one started on this space can be saved here.";
     else if (spaceConversations.some((c) => c.session_id === s.id))
-      text = 'The conversation open in the panel is saved here.';
+      text = "The conversation open in the panel is saved here.";
     else {
       ok = true;
       text =
-        'Saves a link to the conversation open in the panel, never its words. Whoever opens it sees it only if canopy lets them.';
+        "Saves a link to the conversation open in the panel, never its words. Whoever opens it sees it only if canopy lets them.";
     }
     btn.disabled = !ok;
     hint.textContent = text;
-    const label = $('ex-conversation-label');
+    const label = $("ex-conversation-label");
     if (label && !label.placeholder)
       label.placeholder = defaultConversationLabel();
   }
 
   function conversationRow(c) {
     return el(
-      'div',
-      { class: 'ex-saved-row', 'data-conversation-id': c.id },
+      "div",
+      { class: "ex-saved-row", "data-conversation-id": c.id },
       el(
-        'button',
+        "button",
         {
-          class: 'open',
-          title: 'Open in the panel',
+          class: "open",
+          title: "Open in the panel",
           onclick: () => openConversation(c),
         },
         c.label,
         el(
-          'small',
+          "small",
           {},
-          ` · ${c.saved_by || ''} · ${(c.created_at || '').slice(0, 10)}`,
+          ` · ${c.saved_by || ""} · ${(c.created_at || "").slice(0, 10)}`,
         ),
       ),
       c.can_delete
         ? el(
-            'button',
+            "button",
             {
-              class: 'del',
+              class: "del",
               title:
-                'Remove from this space (the conversation itself stays in canopy)',
+                "Remove from this space (the conversation itself stays in canopy)",
               onclick: () => deleteConversation(c),
             },
-            '✕',
+            "✕",
           )
-        : '',
+        : "",
     );
   }
 
   async function loadConversations() {
-    const box = $('ex-conversations');
+    const box = $("ex-conversations");
     if (!space || !box) return;
     try {
-      const data = await getJson(spaceApi(space.id, 'conversations/'));
+      const data = await getJson(spaceApi(space.id, "conversations/"));
       spaceConversations = data.conversations || [];
       box.replaceChildren();
       if (!spaceConversations.length)
         box.append(
           el(
-            'p',
-            { class: 'text-sm ex-muted' },
-            'No conversations saved here yet. Ask the agent in the panel, then save the conversation for your team.',
+            "p",
+            { class: "text-sm ex-muted" },
+            "No conversations saved here yet. Ask the agent in the panel, then save the conversation for your team.",
           ),
         );
       spaceConversations.forEach((c) => box.append(conversationRow(c)));
     } catch (e) {
       box.replaceChildren(
         el(
-          'p',
-          { class: 'text-sm ex-muted' },
-          e.message || 'Could not load conversations.',
+          "p",
+          { class: "text-sm ex-muted" },
+          e.message || "Could not load conversations.",
         ),
       );
     }
@@ -2751,27 +2791,27 @@
   }
 
   function conversationError(message) {
-    const box = $('ex-conversation-error');
+    const box = $("ex-conversation-error");
     if (!box) return;
-    box.textContent = message || '';
+    box.textContent = message || "";
     box.hidden = !message;
   }
 
   async function saveConversation() {
     const s = openPanelSession();
     if (!s) return renderConversationSave();
-    conversationError('');
-    const label = $('ex-conversation-label');
+    conversationError("");
+    const label = $("ex-conversation-label");
     try {
       // The pointer and the label the person typed; nothing of the conversation.
-      await post(spaceApi(space.id, 'conversations/'), {
+      await post(spaceApi(space.id, "conversations/"), {
         session_id: s.id,
         resource: s.resource,
         label: (label && label.value.trim()) || defaultConversationLabel(),
       });
-      if (label) label.value = '';
+      if (label) label.value = "";
     } catch (e) {
-      conversationError(e.message || 'Could not save the conversation.');
+      conversationError(e.message || "Could not save the conversation.");
     }
     await loadConversations();
   }
@@ -2783,28 +2823,28 @@
       )
     )
       return;
-    conversationError('');
+    conversationError("");
     try {
       await post(spaceApi(space.id, `conversations/${c.id}/delete/`), {});
     } catch (e) {
-      conversationError(e.message || 'Could not remove it.');
+      conversationError(e.message || "Could not remove it.");
     }
     await loadConversations();
   }
 
   function openConversation(c) {
-    conversationError('');
+    conversationError("");
     const host = panelHost();
     const opened =
       host &&
-      (typeof host.openSession === 'function'
+      (typeof host.openSession === "function"
         ? host.openSession(c.session_id)
-        : host.widget && typeof host.widget.openSession === 'function'
+        : host.widget && typeof host.widget.openSession === "function"
           ? (host.widget.openSession(c.session_id), true)
           : false);
     if (!opened)
       conversationError(
-        'The agent panel cannot open saved conversations here yet. Reload the page and try again.',
+        "The agent panel cannot open saved conversations here yet. Reload the page and try again.",
       );
   }
 
@@ -2821,9 +2861,9 @@
   // In a tab, run over the space.
   function openSpaceItem(id) {
     const q = findSpaceItem(Number(id));
-    if (!q) return Promise.resolve({ ok: false, error: 'not_found' });
+    if (!q) return Promise.resolve({ ok: false, error: "not_found" });
     return openQueryTab({
-      kind: 'saved',
+      kind: "saved",
       title: q.version > 1 ? `${q.name} (v${q.version})` : q.name,
       sql: q.sql,
       display: q.display || null,
@@ -2848,7 +2888,7 @@
   // ---- spaces: the switcher, a new space, Update sources, archive -------------
 
   async function loadSpaces() {
-    const select = $('ex-space-switch');
+    const select = $("ex-space-switch");
     if (!select || !cfg.spacesUrl) return;
     try {
       const data = await getJson(cfg.spacesUrl);
@@ -2857,23 +2897,23 @@
       );
       select.replaceChildren(
         el(
-          'option',
-          { value: '' },
+          "option",
+          { value: "" },
           space
-            ? 'Leave this space (an unsaved one from my selection)'
-            : 'Not saved — save this selection as a space',
+            ? "Leave this space (an unsaved one from my selection)"
+            : "Not saved — save this selection as a space",
         ),
         ...(data.groups || []).map((g) =>
           el(
-            'optgroup',
+            "optgroup",
             { label: g.label },
             ...g.spaces.map((s) =>
-              el('option', { value: String(s.id) }, s.name),
+              el("option", { value: String(s.id) }, s.name),
             ),
           ),
         ),
       );
-      select.value = space ? String(space.id) : '';
+      select.value = space ? String(space.id) : "";
       renderSaveTargets();
     } catch (e) {
       openable = [];
@@ -2886,12 +2926,12 @@
 
   async function newSpace() {
     if (!hasSelection()) {
-      window.alert('Choose programs, opportunities or a workflow first.');
+      window.alert("Choose programs, opportunities or a workflow first.");
       return;
     }
     const name = window.prompt(
-      'Name the space. Everyone who holds every one of these sources will see it and what is saved in it:',
-      '',
+      "Name the space. Everyone who holds every one of these sources will see it and what is saved in it:",
+      "",
     );
     if (!name || !name.trim()) return;
     try {
@@ -2901,7 +2941,7 @@
       });
       goToSpace(out.space.id);
     } catch (e) {
-      window.alert(e.message || 'Could not make the space.');
+      window.alert(e.message || "Could not make the space.");
     }
   }
 
@@ -2913,9 +2953,9 @@
     renderChips();
     describe(false);
     // Chosen from the menu at the top of the rail: the editing happens in Sources.
-    const card = $('ex-sources-card');
-    if (card && typeof card.scrollIntoView === 'function')
-      card.scrollIntoView({ block: 'nearest' });
+    const card = $("ex-sources-card");
+    if (card && typeof card.scrollIntoView === "function")
+      card.scrollIntoView({ block: "nearest" });
   }
 
   function cancelEditingSources() {
@@ -2930,29 +2970,29 @@
   // own session. No page action reaches it.
   async function saveSources() {
     if (!hasSelection()) {
-      window.alert('A space needs at least one source.');
+      window.alert("A space needs at least one source.");
       return;
     }
     const ok = window.confirm(
-      'Change this space’s sources?\n\n' +
-        'Anyone who does not hold every new source loses the whole space and everything saved in it. ' +
-        'Labs cannot tell you who that is. Its saved queries will run over the new sources.',
+      "Change this space’s sources?\n\n" +
+        "Anyone who does not hold every new source loses the whole space and everything saved in it. " +
+        "Labs cannot tell you who that is. Its saved queries will run over the new sources.",
     );
     if (!ok) return;
     try {
-      await post(spaceApi(space.id, 'sources/'), {
+      await post(spaceApi(space.id, "sources/"), {
         confirm: true,
         ...selectionBody(),
       });
       window.location.reload();
     } catch (e) {
-      window.alert(e.message || 'Could not change the sources.');
+      window.alert(e.message || "Could not change the sources.");
     }
   }
 
   // The manager's "More" menu closes once a choice is made from it.
   function closeMore() {
-    const more = $('ex-space-more');
+    const more = $("ex-space-more");
     if (more) more.open = false;
   }
 
@@ -2965,10 +3005,10 @@
     )
       return;
     try {
-      await post(spaceApi(space.id, 'archive/'), {});
+      await post(spaceApi(space.id, "archive/"), {});
       goToSpace(null);
     } catch (e) {
-      window.alert(e.message || 'Could not archive the space.');
+      window.alert(e.message || "Could not archive the space.");
     }
   }
 
@@ -2977,81 +3017,81 @@
   // reaches any of these (tests/test_spaces_gate.py): an agent can never change who can
   // open a space or who manages it.
   const AUDIENCE_TEXT = {
-    holders: 'Anyone with access to the sources',
-    private: 'Only managers',
+    holders: "Anyone with access to the sources",
+    private: "Only managers",
   };
 
   function accessError(e) {
-    const box = $('ex-access-error');
+    const box = $("ex-access-error");
     if (!box) return;
     box.hidden = !e;
-    box.textContent = e ? e.message || 'That did not work.' : '';
+    box.textContent = e ? e.message || "That did not work." : "";
   }
 
   function renderAccess() {
-    if (!space || !$('ex-access-card')) return;
+    if (!space || !$("ex-access-card")) return;
     const manager = isManager();
-    show('ex-space-archive', manager);
-    show('ex-audience', manager);
-    show('ex-audience-text', !manager);
-    $('ex-audience').value = space.audience;
-    $('ex-audience-text').textContent =
+    show("ex-space-archive", manager);
+    show("ex-audience", manager);
+    show("ex-audience-text", !manager);
+    $("ex-audience").value = space.audience;
+    $("ex-audience-text").textContent =
       AUDIENCE_TEXT[space.audience] || space.audience;
-    if ($('ex-timeout')) {
-      show('ex-timeout', manager);
-      show('ex-timeout-text', !manager);
+    if ($("ex-timeout")) {
+      show("ex-timeout", manager);
+      show("ex-timeout-text", !manager);
       const chosen = space.statement_timeout_custom
         ? String(space.statement_timeout_s)
-        : '';
+        : "";
       // The API takes any whole second from 20 to the cap; show a stored value the
       // list does not offer (e.g. 45) instead of falling back to the first option.
       if (
         chosen &&
-        ![...$('ex-timeout').options].some((o) => o.value === chosen)
+        ![...$("ex-timeout").options].some((o) => o.value === chosen)
       ) {
-        const extra = document.createElement('option');
+        const extra = document.createElement("option");
         extra.value = chosen;
         extra.textContent = `${chosen} seconds`;
-        $('ex-timeout').append(extra);
+        $("ex-timeout").append(extra);
       }
-      $('ex-timeout').value = chosen;
-      $('ex-timeout-text').textContent =
+      $("ex-timeout").value = chosen;
+      $("ex-timeout-text").textContent =
         `${space.statement_timeout_s || 20} seconds` +
-        (space.statement_timeout_custom ? '' : ' (default)');
+        (space.statement_timeout_custom ? "" : " (default)");
     }
-    const box = $('ex-managers');
+    const box = $("ex-managers");
     box.replaceChildren(
       ...(space.managers || []).map((m) =>
         el(
-          'div',
-          { class: 'flex items-center justify-between gap-2' },
-          el('span', {}, m.username),
+          "div",
+          { class: "flex items-center justify-between gap-2" },
+          el("span", {}, m.username),
           // The last manager cannot be removed (spaces.LastManager): don't offer it.
           manager && (space.managers || []).length > 1
             ? el(
-                'button',
+                "button",
                 {
-                  class: 'ex-btn ghost',
-                  type: 'button',
-                  title: 'Stop being a manager of this space',
+                  class: "ex-btn ghost",
+                  type: "button",
+                  title: "Stop being a manager of this space",
                   onclick: () => manageRemoveManager(m),
                 },
-                'Remove',
+                "Remove",
               )
-            : '',
+            : "",
         ),
       ),
     );
     if (!(space.managers || []).length)
       box.append(
         el(
-          'span',
-          { class: 'ex-muted' },
-          'No managers. A labs admin can add one.',
+          "span",
+          { class: "ex-muted" },
+          "No managers. A labs admin can add one.",
         ),
       );
-    show('ex-manager-add', manager);
-    show('ex-manager-admin', !manager && !!options.can_admin_assign);
+    show("ex-manager-add", manager);
+    show("ex-manager-admin", !manager && !!options.can_admin_assign);
   }
 
   function manageDone(out) {
@@ -3063,16 +3103,16 @@
 
   async function manageSetAudience(audience) {
     if (
-      audience === 'private' &&
+      audience === "private" &&
       !window.confirm(
-        'Only this space’s managers will be able to open it. Everyone else loses it and everything saved in it.',
+        "Only this space’s managers will be able to open it. Everyone else loses it and everything saved in it.",
       )
     ) {
       renderAccess();
       return;
     }
     try {
-      manageDone(await post(spaceApi(space.id, 'audience/'), { audience }));
+      manageDone(await post(spaceApi(space.id, "audience/"), { audience }));
     } catch (e) {
       accessError(e);
       renderAccess();
@@ -3085,10 +3125,10 @@
   async function manageSetTimeout(value) {
     if (timeoutSaving) return;
     timeoutSaving = true;
-    $('ex-timeout').disabled = true;
+    $("ex-timeout").disabled = true;
     try {
       manageDone(
-        await post(spaceApi(space.id, 'timeout/'), {
+        await post(spaceApi(space.id, "timeout/"), {
           seconds: value ? Number(value) : null,
         }),
       );
@@ -3097,16 +3137,16 @@
       renderAccess();
     } finally {
       timeoutSaving = false;
-      $('ex-timeout').disabled = false;
+      $("ex-timeout").disabled = false;
     }
   }
 
   async function manageAddManager() {
-    const person = $('ex-manager-person').value.trim();
+    const person = $("ex-manager-person").value.trim();
     if (!person) return;
     try {
-      manageDone(await post(spaceApi(space.id, 'managers/'), { person }));
-      $('ex-manager-person').value = '';
+      manageDone(await post(spaceApi(space.id, "managers/"), { person }));
+      $("ex-manager-person").value = "";
     } catch (e) {
       accessError(e);
     }
@@ -3124,10 +3164,10 @@
   }
 
   async function manageAdminAddManager() {
-    const person = $('ex-manager-admin-person').value.trim();
+    const person = $("ex-manager-admin-person").value.trim();
     if (!person) return;
     try {
-      await post(spaceApi(space.id, 'admin/managers/'), { person });
+      await post(spaceApi(space.id, "admin/managers/"), { person });
       window.location.reload();
     } catch (e) {
       accessError(e);
@@ -3137,7 +3177,7 @@
   // What the space says about itself: a program that has gained opportunities, or a
   // workflow that moved under it.
   function renderSpaceNotice() {
-    const box = $('ex-space-notice');
+    const box = $("ex-space-notice");
     if (!box || !space) return;
     box.replaceChildren();
     (space.new_in_programs || []).forEach((p) => {
@@ -3145,14 +3185,14 @@
       const n = p.opportunity_ids.length;
       box.append(
         el(
-          'div',
-          { class: 'ex-notice' },
-          `${prog ? prog.name : 'Program ' + p.program_id} has ${n} opportunit${n === 1 ? 'y' : 'ies'} you hold that this space does not include. Update sources to add ${n === 1 ? 'it' : 'them'}.`,
+          "div",
+          { class: "ex-notice" },
+          `${prog ? prog.name : "Program " + p.program_id} has ${n} opportunit${n === 1 ? "y" : "ies"} you hold that this space does not include. Update sources to add ${n === 1 ? "it" : "them"}.`,
         ),
       );
     });
     if (space.changed)
-      box.append(el('div', { class: 'ex-warn' }, space.changed.message));
+      box.append(el("div", { class: "ex-warn" }, space.changed.message));
   }
 
   // ---- the Save dialog -------------------------------------------------------
@@ -3172,7 +3212,7 @@
       openable.find((s) =>
         state.workflow
           ? s.workflow &&
-            ['id', 'opportunity_id', 'program_id'].every(
+            ["id", "opportunity_id", "program_id"].every(
               (k) =>
                 Number(s.workflow[k] || 0) === Number(state.workflow[k] || 0),
             )
@@ -3184,22 +3224,22 @@
   }
 
   function renderSaveTargets() {
-    const select = $('ex-save-target');
+    const select = $("ex-save-target");
     if (!select) return;
     const current = select.value;
     select.replaceChildren(
-      el('option', { value: '' }, 'My queries (only you)'),
+      el("option", { value: "" }, "My queries (only you)"),
       ...openable.map((s) =>
-        el('option', { value: String(s.id) }, `Space: ${s.name}`),
+        el("option", { value: String(s.id) }, `Space: ${s.name}`),
       ),
       // Off a space's page: a space made from this selection, then the query saved in it.
       ...(space
         ? []
-        : [el('option', { value: 'new' }, 'A new space from this selection…')]),
+        : [el("option", { value: "new" }, "A new space from this selection…")]),
     );
     if (space && !openable.some((s) => s.id === space.id))
       select.append(
-        el('option', { value: String(space.id) }, `Space: ${space.name}`),
+        el("option", { value: String(space.id) }, `Space: ${space.name}`),
       );
     if (current) select.value = current;
   }
@@ -3209,109 +3249,109 @@
   let offerSpace = false;
 
   function showNewSpaceName() {
-    const box = $('ex-save-space');
-    if (box) box.hidden = $('ex-save-target').value !== 'new';
+    const box = $("ex-save-space");
+    if (box) box.hidden = $("ex-save-target").value !== "new";
   }
 
-  function openSaveDialog({ name = '', sql, display: shown = null, max_rows }) {
+  function openSaveDialog({ name = "", sql, display: shown = null, max_rows }) {
     pendingSave = {
       sql,
       display: shown,
-      max_rows: Number(max_rows) || Number($('ex-max').value) || 500,
+      max_rows: Number(max_rows) || Number($("ex-max").value) || 500,
     };
     renderSaveTargets();
-    saveDialogFor('query');
+    saveDialogFor("query");
     const target = matchingSpace();
     // A card's "Save to a space" with no space holding its selection: offer to make one.
-    $('ex-save-target').value = target
+    $("ex-save-target").value = target
       ? String(target.id)
       : offerSpace && hasSelection()
-        ? 'new'
-        : '';
+        ? "new"
+        : "";
     showNewSpaceName();
-    $('ex-save-name').value = name;
-    if ($('ex-save-space-name')) $('ex-save-space-name').value = '';
-    $('ex-save-sql').textContent = sql;
-    $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    $("ex-save-name").value = name;
+    if ($("ex-save-space-name")) $("ex-save-space-name").value = "";
+    $("ex-save-sql").textContent = sql;
+    $("ex-save-error").hidden = true;
+    $("ex-save-dialog").hidden = false;
+    $("ex-save-name").focus();
     return target;
   }
 
   function closeSaveDialog() {
-    $('ex-save-dialog').hidden = true;
+    $("ex-save-dialog").hidden = true;
     pendingSave = null;
-    saveDialogFor('query');
+    saveDialogFor("query");
   }
 
   // The dialog's words: a query's (most of the time) or an artifact's.
-  const SAVE_QUERY_HINT = $('ex-save-hint')
-    ? $('ex-save-hint').textContent
-    : '';
+  const SAVE_QUERY_HINT = $("ex-save-hint")
+    ? $("ex-save-hint").textContent
+    : "";
   function saveDialogFor(kind) {
-    const artifact = kind === 'artifact';
-    const table = kind === 'table';
-    if ($('ex-save-title'))
-      $('ex-save-title').textContent = artifact
-        ? 'Save artifact'
+    const artifact = kind === "artifact";
+    const table = kind === "table";
+    if ($("ex-save-title"))
+      $("ex-save-title").textContent = artifact
+        ? "Save artifact"
         : table
-          ? 'Save as a dataspace table'
-          : 'Save query';
-    if ($('ex-save-hint'))
-      $('ex-save-hint').textContent = artifact
-        ? 'The artifact is saved, never its rows: opening it runs its queries again, as whoever opens it, and draws it in the sandbox.'
+          ? "Save as a dataspace table"
+          : "Save query";
+    if ($("ex-save-hint"))
+      $("ex-save-hint").textContent = artifact
+        ? "The artifact is saved, never its rows: opening it runs its queries again, as whoever opens it, and draws it in the sandbox."
         : table
-          ? 'Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _.'
+          ? "Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _."
           : SAVE_QUERY_HINT;
-    $('ex-save-target').disabled = artifact || table;
+    $("ex-save-target").disabled = artifact || table;
     // "Keep as a table" is offered for a query on a space's page.
-    const opt = $('ex-save-table-opt');
+    const opt = $("ex-save-table-opt");
     if (opt) opt.hidden = artifact || !space;
-    if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
+    if ($("ex-save-as-table")) $("ex-save-as-table").checked = table;
   }
 
   // The dialog for a saved dataspace table: the space is the only place it can go.
-  function openTableSaveDialog({ name = '', sql }) {
+  function openTableSaveDialog({ name = "", sql }) {
     if (!space) return null;
-    pendingSave = { kind: 'table', sql };
+    pendingSave = { kind: "table", sql };
     renderSaveTargets();
-    $('ex-save-target').value = String(space.id);
-    saveDialogFor('table');
-    $('ex-save-name').value = name;
-    $('ex-save-sql').textContent = sql;
-    $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    $("ex-save-target").value = String(space.id);
+    saveDialogFor("table");
+    $("ex-save-name").value = name;
+    $("ex-save-sql").textContent = sql;
+    $("ex-save-error").hidden = true;
+    $("ex-save-dialog").hidden = false;
+    $("ex-save-name").focus();
     return space;
   }
 
   // The person ticks "Keep as a table" on a query's dialog, or unticks it.
   function toggleSaveAsTable() {
-    if (!pendingSave || pendingSave.kind === 'artifact' || !space) return;
-    if ($('ex-save-as-table').checked) {
-      pendingSave.kind = 'table';
-      $('ex-save-target').value = String(space.id);
+    if (!pendingSave || pendingSave.kind === "artifact" || !space) return;
+    if ($("ex-save-as-table").checked) {
+      pendingSave.kind = "table";
+      $("ex-save-target").value = String(space.id);
       showNewSpaceName();
     } else delete pendingSave.kind;
-    saveDialogFor(pendingSave.kind || 'query');
+    saveDialogFor(pendingSave.kind || "query");
   }
 
   // The same dialog for an artifact: its code and named queries, kept in THIS space (an
   // artifact belongs to a space). Nothing is saved until the person clicks Save.
-  function openArtifactSaveDialog({ name = '', code, queries }) {
+  function openArtifactSaveDialog({ name = "", code, queries }) {
     if (!space) return null;
-    pendingSave = { kind: 'artifact', code, queries };
+    pendingSave = { kind: "artifact", code, queries };
     renderSaveTargets();
-    $('ex-save-target').value = String(space.id);
-    saveDialogFor('artifact');
-    $('ex-save-name').value = name;
+    $("ex-save-target").value = String(space.id);
+    saveDialogFor("artifact");
+    $("ex-save-name").value = name;
     // Everything that will be kept: the queries, then the code the frame will run.
-    $('ex-save-sql').textContent =
-      queries.map((q) => `-- ${q.name}\n${q.sql}`).join('\n\n') +
+    $("ex-save-sql").textContent =
+      queries.map((q) => `-- ${q.name}\n${q.sql}`).join("\n\n") +
       `\n\n// code\n${code}`;
-    $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    $("ex-save-error").hidden = true;
+    $("ex-save-dialog").hidden = false;
+    $("ex-save-name").focus();
     return space;
   }
 
@@ -3328,60 +3368,60 @@
 
   async function confirmSave() {
     if (!pendingSave) return;
-    const name = $('ex-save-name').value.trim();
+    const name = $("ex-save-name").value.trim();
     if (!name) {
-      $('ex-save-error').textContent =
-        pendingSave.kind === 'artifact'
-          ? 'Give the artifact a name.'
-          : pendingSave.kind === 'table'
-            ? 'Give the table a name: t_ then lower case, digits and _.'
-            : 'Give the query a name.';
-      $('ex-save-error').hidden = false;
+      $("ex-save-error").textContent =
+        pendingSave.kind === "artifact"
+          ? "Give the artifact a name."
+          : pendingSave.kind === "table"
+            ? "Give the table a name: t_ then lower case, digits and _."
+            : "Give the query a name.";
+      $("ex-save-error").hidden = false;
       return;
     }
-    const target = $('ex-save-target').value;
-    $('ex-save-confirm').disabled = true;
-    if (pendingSave.kind === 'table') {
+    const target = $("ex-save-target").value;
+    $("ex-save-confirm").disabled = true;
+    if (pendingSave.kind === "table") {
       try {
-        await post(spaceApi(space.id, 'tables/'), {
+        await post(spaceApi(space.id, "tables/"), {
           name,
           sql: pendingSave.sql,
         });
         closeSaveDialog();
         loadKeptTables();
       } catch (e) {
-        $('ex-save-error').textContent =
-          e.message || 'Could not save the table.';
-        $('ex-save-error').hidden = false;
+        $("ex-save-error").textContent =
+          e.message || "Could not save the table.";
+        $("ex-save-error").hidden = false;
       } finally {
-        $('ex-save-confirm').disabled = false;
+        $("ex-save-confirm").disabled = false;
       }
       return;
     }
-    if (pendingSave.kind === 'artifact') {
+    if (pendingSave.kind === "artifact") {
       try {
         const { code, queries } = pendingSave;
-        await post(spaceApi(space.id, 'artifacts/'), { name, code, queries });
+        await post(spaceApi(space.id, "artifacts/"), { name, code, queries });
         closeSaveDialog();
         loadSpaceArtifacts();
       } catch (e) {
-        $('ex-save-error').textContent =
-          e.message || 'Could not save the artifact.';
-        $('ex-save-error').hidden = false;
+        $("ex-save-error").textContent =
+          e.message || "Could not save the artifact.";
+        $("ex-save-error").hidden = false;
       } finally {
-        $('ex-save-confirm').disabled = false;
+        $("ex-save-confirm").disabled = false;
       }
       return;
     }
     try {
       const body = { name, ...pendingSave };
-      if (target === 'new') {
+      if (target === "new") {
         // The person's own two writes: the space from this selection, then the query in it.
         const spaceName = (
-          ($('ex-save-space-name') && $('ex-save-space-name').value) ||
-          ''
+          ($("ex-save-space-name") && $("ex-save-space-name").value) ||
+          ""
         ).trim();
-        if (!spaceName) throw { message: 'Name the new space.' };
+        if (!spaceName) throw { message: "Name the new space." };
         const made = await post(cfg.spacesUrl, {
           name: spaceName,
           ...selectionBody(),
@@ -3389,46 +3429,46 @@
         // The space exists now: a retry saves into it, never makes a second one.
         openable.push({ id: made.space.id, name: spaceName });
         renderSaveTargets();
-        $('ex-save-target').value = String(made.space.id);
+        $("ex-save-target").value = String(made.space.id);
         showNewSpaceName();
-        await post(spaceApi(made.space.id, 'items/'), body);
+        await post(spaceApi(made.space.id, "items/"), body);
         closeSaveDialog();
         goToSpace(made.space.id);
         return;
       }
       const out = target
-        ? await post(spaceApi(target, 'items/'), body)
+        ? await post(spaceApi(target, "items/"), body)
         : await post(cfg.savedUrl, { ...body, ...personalSelection() });
       closeSaveDialog();
-      $('ex-save').classList.remove('ready');
-      $('ex-save').textContent =
-        out.saved.version > 1 ? `Saved (v${out.saved.version})` : 'Saved';
-      setTimeout(() => ($('ex-save').textContent = 'Save query'), 2500);
+      $("ex-save").classList.remove("ready");
+      $("ex-save").textContent =
+        out.saved.version > 1 ? `Saved (v${out.saved.version})` : "Saved";
+      setTimeout(() => ($("ex-save").textContent = "Save query"), 2500);
       if (target && space && Number(target) === space.id) loadSpaceItems();
       else loadSaved();
     } catch (e) {
-      $('ex-save-error').textContent = e.message || 'Could not save the query.';
-      $('ex-save-error').hidden = false;
+      $("ex-save-error").textContent = e.message || "Could not save the query.";
+      $("ex-save-error").hidden = false;
     } finally {
-      $('ex-save-confirm').disabled = false;
+      $("ex-save-confirm").disabled = false;
     }
   }
 
   function save() {
     if (!hasSelection()) {
-      $('ex-result').replaceChildren(
+      $("ex-result").replaceChildren(
         el(
-          'div',
-          { class: 'ex-error' },
-          'Choose a program, an opportunity or a workflow to save the query over.',
+          "div",
+          { class: "ex-error" },
+          "Choose a program, an opportunity or a workflow to save the query over.",
         ),
       );
       return;
     }
     openSaveDialog({
-      sql: $('ex-sql').value,
+      sql: $("ex-sql").value,
       display,
-      max_rows: Number($('ex-max').value) || 500,
+      max_rows: Number($("ex-max").value) || 500,
     });
   }
 
@@ -3439,65 +3479,65 @@
     if (node) node.addEventListener(event, fn);
   }
 
-  on('ex-save', 'click', save);
-  on('ex-save-confirm', 'click', confirmSave);
-  on('ex-save-cancel', 'click', closeSaveDialog);
-  on('ex-save-target', 'change', showNewSpaceName);
-  on('ex-save-as-table', 'change', toggleSaveAsTable);
-  on('ex-save-name', 'keydown', (e) => {
-    if (e.key === 'Enter') confirmSave();
-    if (e.key === 'Escape') closeSaveDialog();
+  on("ex-save", "click", save);
+  on("ex-save-confirm", "click", confirmSave);
+  on("ex-save-cancel", "click", closeSaveDialog);
+  on("ex-save-target", "change", showNewSpaceName);
+  on("ex-save-as-table", "change", toggleSaveAsTable);
+  on("ex-save-name", "keydown", (e) => {
+    if (e.key === "Enter") confirmSave();
+    if (e.key === "Escape") closeSaveDialog();
   });
-  on('ex-space-switch', 'change', (e) => goToSpace(e.target.value));
-  on('ex-space-new', 'click', newSpace);
-  on('ex-space-archive', 'click', archiveSpace);
-  on('ex-sources-edit', 'click', startEditingSources);
-  on('ex-sources-cancel', 'click', cancelEditingSources);
-  on('ex-sources-save', 'click', saveSources);
-  on('ex-audience', 'change', (e) => manageSetAudience(e.target.value));
-  on('ex-timeout', 'change', (e) => manageSetTimeout(e.target.value));
-  on('ex-manager-add-btn', 'click', manageAddManager);
-  on('ex-manager-person', 'keydown', (e) => {
-    if (e.key === 'Enter') manageAddManager();
+  on("ex-space-switch", "change", (e) => goToSpace(e.target.value));
+  on("ex-space-new", "click", newSpace);
+  on("ex-space-archive", "click", archiveSpace);
+  on("ex-sources-edit", "click", startEditingSources);
+  on("ex-sources-cancel", "click", cancelEditingSources);
+  on("ex-sources-save", "click", saveSources);
+  on("ex-audience", "change", (e) => manageSetAudience(e.target.value));
+  on("ex-timeout", "change", (e) => manageSetTimeout(e.target.value));
+  on("ex-manager-add-btn", "click", manageAddManager);
+  on("ex-manager-person", "keydown", (e) => {
+    if (e.key === "Enter") manageAddManager();
   });
-  on('ex-manager-admin-btn', 'click', manageAdminAddManager);
-  on('ex-conversation-save', 'click', saveConversation);
-  on('ex-conversation-label', 'keydown', (e) => {
-    if (e.key === 'Enter') saveConversation();
+  on("ex-manager-admin-btn", "click", manageAdminAddManager);
+  on("ex-conversation-save", "click", saveConversation);
+  on("ex-conversation-label", "keydown", (e) => {
+    if (e.key === "Enter") saveConversation();
   });
   // The panel reports the conversation it has open (SDK >= 0.22.1); an older panel is
   // asked when the person comes to save (focus).
-  document.addEventListener('canopy:session', (e) => {
+  document.addEventListener("canopy:session", (e) => {
     panelSession = e.detail || null;
     renderConversationSave();
   });
-  on('ex-conversation-label', 'focus', renderConversationSave);
-  on('ex-conversations-card', 'mouseenter', renderConversationSave);
-  $('ex-add').addEventListener('input', renderPicker);
-  $('ex-add').addEventListener('focus', renderPicker);
-  $('ex-add').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closePicker();
+  on("ex-conversation-label", "focus", renderConversationSave);
+  on("ex-conversations-card", "mouseenter", renderConversationSave);
+  $("ex-add").addEventListener("input", renderPicker);
+  $("ex-add").addEventListener("focus", renderPicker);
+  $("ex-add").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePicker();
   });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.ex-picker')) $('ex-add-results').hidden = true;
-    if (!e.target.closest('.ex-more')) closeMore();
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".ex-picker")) $("ex-add-results").hidden = true;
+    if (!e.target.closest(".ex-more")) closeMore();
   });
-  $('ex-wf-btn').addEventListener('click', showWorkflows);
-  $('ex-run').addEventListener('click', () => run());
-  if ($('ex-explain')) $('ex-explain').addEventListener('click', estimate);
-  $('ex-csv').addEventListener('click', csv);
-  $('ex-sql').addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+  $("ex-wf-btn").addEventListener("click", showWorkflows);
+  $("ex-run").addEventListener("click", () => run());
+  if ($("ex-explain")) $("ex-explain").addEventListener("click", estimate);
+  $("ex-csv").addEventListener("click", csv);
+  $("ex-sql").addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
       run();
     }
   });
-  if ($('ex-panes')) {
+  if ($("ex-panes")) {
     tabs.push({
-      id: 'editor',
-      kind: 'editor',
-      title: 'Editor',
-      pane: $('ex-pane-editor') || $('ex-panes').firstElementChild,
+      id: "editor",
+      kind: "editor",
+      title: "Editor",
+      pane: $("ex-pane-editor") || $("ex-panes").firstElementChild,
     });
     renderTabs();
   }
@@ -3509,7 +3549,7 @@
   // `download` then highlights Download CSV. Nothing downloads without a click.
   const intent = (() => {
     try {
-      return JSON.parse($('ex-open-intent').textContent) || {};
+      return JSON.parse($("ex-open-intent").textContent) || {};
     } catch (e) {
       return {};
     }
@@ -3527,15 +3567,15 @@
   const spacesLoaded = loadSpaces();
   if (intent.save) {
     offerSpace = !space;
-    $('ex-save').classList.add('ready');
-    $('ex-save').focus();
-    if ($('ex-save-dialog'))
+    $("ex-save").classList.add("ready");
+    $("ex-save").focus();
+    if ($("ex-save-dialog"))
       spacesLoaded.then(() =>
         describedReady.then(() =>
           openSaveDialog({
-            sql: $('ex-sql').value,
+            sql: $("ex-sql").value,
             display,
-            max_rows: Number($('ex-max').value) || 500,
+            max_rows: Number($("ex-max").value) || 500,
           }),
         ),
       );
@@ -3543,12 +3583,12 @@
   if (intent.run && hasSelection()) {
     run().then(() => {
       if (intent.download && lastResult && lastResult.rows.length) {
-        $('ex-csv').classList.add('ready');
-        $('ex-csv').focus();
+        $("ex-csv").classList.add("ready");
+        $("ex-csv").focus();
       }
     });
   } else if (intent.download) {
-    $('ex-run').focus();
+    $("ex-run").focus();
   }
 
   // ---- page actions: how the agent switches the canvas -------------------------
@@ -3566,21 +3606,34 @@
   const MAX_SQL = 100000;
 
   function checkSql(sql) {
-    if (typeof sql !== 'string' || !sql.trim())
+    if (typeof sql !== "string" || !sql.trim())
       throw new Error(
-        'sql is required: one SELECT, as you would give data_query',
+        "sql is required: one SELECT, as you would give data_query",
       );
     if (sql.length > MAX_SQL)
       throw new Error(`sql is longer than ${MAX_SQL} characters`);
     return sql;
   }
 
+  // A workflow named beside a query, as {id, opportunity_id | program_id}; null when none is.
+  function checkWorkflow(workflow) {
+    if (workflow === undefined || workflow === null) return null;
+    const id = Number(workflow.id);
+    const opp = Number(workflow.opportunity_id) || null;
+    const program = Number(workflow.program_id) || null;
+    if (!Number.isInteger(id) || id <= 0 || !opp === !program)
+      throw new Error(
+        "workflow must be {id, opportunity_id} or {id, program_id}, as given to data_query",
+      );
+    return opp ? { id, opportunity_id: opp } : { id, program_id: program };
+  }
+
   function checkText(value, field, max, required) {
-    if (value === undefined || value === null || value === '') {
+    if (value === undefined || value === null || value === "") {
       if (required) throw new Error(`${field} is required`);
-      return '';
+      return "";
     }
-    if (typeof value !== 'string') throw new Error(`${field} must be a string`);
+    if (typeof value !== "string") throw new Error(`${field} must be a string`);
     const text = value.trim();
     if (required && !text) throw new Error(`${field} is required`);
     if (text.length > max)
@@ -3592,10 +3645,10 @@
   // the server when it is saved. Here only its shape.
   function checkDisplay(value) {
     if (value === undefined || value === null) return null;
-    if (typeof value !== 'object' || Array.isArray(value))
-      throw new Error('display must be an object (as data_query takes it)');
+    if (typeof value !== "object" || Array.isArray(value))
+      throw new Error("display must be an object (as data_query takes it)");
     if (JSON.stringify(value).length > 20000)
-      throw new Error('display is too large');
+      throw new Error("display is too large");
     return value;
   }
 
@@ -3607,41 +3660,41 @@
   const QUERY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
   function checkArtifact({ name, code, queries } = {}) {
-    const label = checkText(name, 'name', 200, true);
-    if (typeof code !== 'string' || !code.trim())
+    const label = checkText(name, "name", 200, true);
+    if (typeof code !== "string" || !code.trim())
       throw new Error(
-        'code is required: JSX render code, as a workflow’s render_code',
+        "code is required: JSX render code, as a workflow’s render_code",
       );
     if (new Blob([code]).size > MAX_CODE)
-      throw new Error('code is longer than 512 KB');
+      throw new Error("code is longer than 512 KB");
     if (!Array.isArray(queries) || !queries.length)
       throw new Error(
-        'queries is required: [{name, sql, max_rows}], each read as pipelines.<name>.rows',
+        "queries is required: [{name, sql, max_rows}], each read as pipelines.<name>.rows",
       );
     if (queries.length > MAX_ARTIFACT_QUERIES)
       throw new Error(`at most ${MAX_ARTIFACT_QUERIES} queries`);
     const seen = new Set();
     const checked = queries.map((q) => {
-      if (!q || typeof q !== 'object' || Array.isArray(q))
-        throw new Error('each query is {name, sql, max_rows}');
+      if (!q || typeof q !== "object" || Array.isArray(q))
+        throw new Error("each query is {name, sql, max_rows}");
       const extra = Object.keys(q).filter(
-        (k) => !['name', 'sql', 'max_rows'].includes(k),
+        (k) => !["name", "sql", "max_rows"].includes(k),
       );
       // An artifact reads its space: a query names no sources of its own.
       if (extra.length)
         throw new Error(
-          `a query is {name, sql, max_rows}; it cannot carry ${extra.join(', ')}`,
+          `a query is {name, sql, max_rows}; it cannot carry ${extra.join(", ")}`,
         );
-      if (typeof q.name !== 'string' || !QUERY_NAME.test(q.name))
+      if (typeof q.name !== "string" || !QUERY_NAME.test(q.name))
         throw new Error(
-          'a query’s name is how the code reads it (pipelines.<name>): letters, digits and _',
+          "a query’s name is how the code reads it (pipelines.<name>): letters, digits and _",
         );
       if (seen.has(q.name)) throw new Error(`two queries are named ${q.name}`);
       seen.add(q.name);
       checkSql(q.sql);
       const rows = q.max_rows === undefined ? undefined : Number(q.max_rows);
       if (rows !== undefined && !(Number.isInteger(rows) && rows > 0))
-        throw new Error('max_rows must be a positive integer');
+        throw new Error("max_rows must be a positive integer");
       return {
         name: q.name,
         sql: q.sql,
@@ -3653,80 +3706,93 @@
 
   const ACTIONS = {
     showQuery: [
-      async ({ sql, display: shown, title } = {}) => {
+      async ({ sql, display: shown, title, workflow } = {}) => {
         checkSql(sql);
+        const through = checkWorkflow(workflow);
         const name =
-          checkText(title, 'title', 200, false) || 'Query from the agent';
+          checkText(title, "title", 200, false) || "Query from the agent";
         const out = await openQueryTab({
-          kind: 'query',
+          kind: "query",
           title: name,
           sql,
           display: checkDisplay(shown),
+          through,
         });
         // On a phone the chat covers the page: bring the result to the top, so it is
         // what the person sees when they close the panel.
         if (
           window.matchMedia &&
-          window.matchMedia('(max-width: 640px)').matches
+          window.matchMedia("(max-width: 640px)").matches
         ) {
-          const canvas = $('ex-canvas');
-          if (canvas) canvas.scrollIntoView({ block: 'start' });
+          const canvas = $("ex-canvas");
+          if (canvas) canvas.scrollIntoView({ block: "start" });
         }
         return {
           ok: true,
           shown: true,
           tab: out.tab,
-          outcome: out.ok ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: out.ok ? "shown_to_person" : "error_shown_to_person",
           ...(out.ok
             ? {}
             : {
                 error: out.error,
-                hint: 'Check the SQL with data_validate (pass space_id on a space) and show it again.',
+                hint: "Check the SQL with data_validate (pass space_id on a space) and show it again.",
               }),
         };
       },
       {
         description:
-          'Show a query in the Data page canvas and run it there, in the person’s browser, as them. Use it instead of handing ' +
-          'SQL back in the chat. Opens a new canvas tab (the person’s editor is untouched). Returns only an acknowledgement: ' +
-          'the rows are shown to the person, never returned to you. Validate the SQL with data_validate first.',
+          "Show a query in the Data page canvas and run it there, in the person’s browser, as them. Use it instead of handing " +
+          "SQL back in the chat. Opens a new canvas tab (the person’s editor is untouched). Returns only an acknowledgement: " +
+          "the rows are shown to the person, never returned to you. Validate the SQL with data_validate first.",
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             sql: {
-              type: 'string',
+              type: "string",
               description:
-                'One SELECT over `visits` (and, with a workflow, its pipelines p_<alias>). Runs over the page’s selection or space.',
+                "One SELECT over `visits` (and, with a workflow, its pipelines p_<alias>). Runs over the page’s selection or space.",
+            },
+            workflow: {
+              type: "object",
+              description:
+                "Only for a query over a workflow the person has not chosen (its sem_ or p_ tables): that workflow, as {id, opportunity_id} or {id, program_id}, as given to data_query. The page’s selection is unchanged.",
+              properties: {
+                id: { type: "integer" },
+                opportunity_id: { type: "integer" },
+                program_id: { type: "integer" },
+              },
+              required: ["id"],
             },
             title: {
-              type: 'string',
+              type: "string",
               description:
                 'A short plain-words title for the tab, e.g. "Visits per worker, last 30 days".',
             },
             display: {
-              type: 'object',
+              type: "object",
               description:
-                'How to show the result, as data_query’s `display`: column labels and formats ({columns: {col: {label, format}}}).',
+                "How to show the result, as data_query’s `display`: column labels and formats ({columns: {col: {label, format}}}).",
             },
           },
-          required: ['sql'],
+          required: ["sql"],
         },
       },
     ],
     openItem: [
       async ({ kind, id } = {}) => {
-        if (kind !== 'query' && kind !== 'artifact')
+        if (kind !== "query" && kind !== "artifact")
           throw new Error('kind must be "query" or "artifact"');
         const n = Number(id);
         if (!Number.isInteger(n) || n <= 0)
           throw new Error(`id must be a saved ${kind} id`);
-        if (kind === 'artifact') {
+        if (kind === "artifact") {
           await artifactsLoading;
           if (!space || !findSpaceArtifact(n))
             throw new Error(
               space
-                ? 'No such artifact in this space.'
-                : 'Artifacts are kept in a data space; this page has none open.',
+                ? "No such artifact in this space."
+                : "Artifacts are kept in a data space; this page has none open.",
             );
           const out = await openSpaceArtifact(n, { byAgent: true });
           return {
@@ -3734,10 +3800,10 @@
             opened: true,
             tab: out.tab,
             outcome: out.waiting
-              ? 'waiting_for_person'
+              ? "waiting_for_person"
               : out.ok
-                ? 'shown_to_person'
-                : 'error_shown_to_person',
+                ? "shown_to_person"
+                : "error_shown_to_person",
             ...(out.failed && out.failed.length
               ? { queries_failed: out.failed }
               : {}),
@@ -3749,15 +3815,15 @@
             ok: true,
             opened: true,
             tab: out.tab,
-            outcome: out.ok ? 'shown_to_person' : 'error_shown_to_person',
+            outcome: out.ok ? "shown_to_person" : "error_shown_to_person",
           };
         }
         const mine = mySaved.find((q) => q.id === n);
         if (!mine)
           throw new Error(
             space
-              ? 'No such saved query in this space or in the person’s own queries.'
-              : 'No such saved query among the person’s own queries.',
+              ? "No such saved query in this space or in the person’s own queries."
+              : "No such saved query among the person’s own queries.",
           );
         // In its own tab, over its own selection: the page's selection -- what you may
         // read -- stays the person's to change.
@@ -3766,30 +3832,30 @@
           ok: true,
           opened: true,
           tab: out.tab,
-          outcome: out.ok ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: out.ok ? "shown_to_person" : "error_shown_to_person",
         };
       },
       {
         description:
-          'Open a saved query or an artifact in a new Data page canvas tab, run as the person: one of this space’s queries ' +
+          "Open a saved query or an artifact in a new Data page canvas tab, run as the person: one of this space’s queries " +
           '(any version) or one of the person’s own ("My queries", over its own saved selection), or one of this space’s ' +
-          'artifacts (any version), drawn in the sandbox. It never changes the page’s selection, so it never changes what ' +
-          'you may read: only the person does that. Returns only an acknowledgement.',
+          "artifacts (any version), drawn in the sandbox. It never changes the page’s selection, so it never changes what " +
+          "you may read: only the person does that. Returns only an acknowledgement.",
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             kind: {
-              type: 'string',
-              enum: ['query', 'artifact'],
-              description: 'What to open: a saved query, or an artifact.',
+              type: "string",
+              enum: ["query", "artifact"],
+              description: "What to open: a saved query, or an artifact.",
             },
             id: {
-              type: 'integer',
+              type: "integer",
               description:
-                'The saved query’s or artifact’s id (or a version’s id): data_describe with space_id lists them under space.items.',
+                "The saved query’s or artifact’s id (or a version’s id): data_describe with space_id lists them under space.items.",
             },
           },
-          required: ['kind', 'id'],
+          required: ["kind", "id"],
         },
       },
     ],
@@ -3798,7 +3864,7 @@
         const draft = checkArtifact(input);
         if (!cfg.sandbox)
           throw new Error(
-            'Artifacts are drawn only in the page sandbox, which is off on this server.',
+            "Artifacts are drawn only in the page sandbox, which is off on this server.",
           );
         const out = await openArtifactDraft(draft);
         return {
@@ -3807,86 +3873,86 @@
           tab: out.tab,
           saved: false,
           outcome: out.waiting
-            ? 'waiting_for_person'
+            ? "waiting_for_person"
             : out.ok
-              ? 'shown_to_person'
-              : 'error_shown_to_person',
+              ? "shown_to_person"
+              : "error_shown_to_person",
           ...(out.waiting
             ? {
-                note: 'This data is not synthetic: the person draws your draft with a click, so its code never runs over their data unasked.',
+                note: "This data is not synthetic: the person draws your draft with a click, so its code never runs over their data unasked.",
               }
             : {}),
           ...(out.error ? { error: out.error } : {}),
           ...(out.failed && out.failed.length
             ? {
                 queries_failed: out.failed,
-                hint: 'Check each query with data_validate (pass space_id on a space) and draft again.',
+                hint: "Check each query with data_validate (pass space_id on a space) and draft again.",
               }
             : {}),
         };
       },
       {
         description:
-          'Draw a DRAFT artifact -- a small dashboard: JSX render code plus the named queries it reads -- in the Data page ' +
-          'canvas, in the workflow sandbox, over this page’s data, as the person. Nothing is saved. The code is written as a ' +
-          'workflow’s render code (function WorkflowUI({ pipelines }), with React, window.LabsReport and Chart.js available) and reads each ' +
-          'query’s rows as pipelines.<name>.rows (objects keyed by column). Validate each SQL with data_validate first. ' +
+          "Draw a DRAFT artifact -- a small dashboard: JSX render code plus the named queries it reads -- in the Data page " +
+          "canvas, in the workflow sandbox, over this page’s data, as the person. Nothing is saved. The code is written as a " +
+          "workflow’s render code (function WorkflowUI({ pipelines }), with React, window.LabsReport and Chart.js available) and reads each " +
+          "query’s rows as pipelines.<name>.rows (objects keyed by column). Validate each SQL with data_validate first. " +
           'Returns only an acknowledgement, never rows; offer to keep it with page_proposeSave (kind "artifact").',
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             name: {
-              type: 'string',
+              type: "string",
               description:
                 'A short plain-words name, e.g. "Visits per month by opportunity".',
             },
             code: {
-              type: 'string',
+              type: "string",
               description:
-                'JSX render code, as a workflow’s: function WorkflowUI({ pipelines }) { ... } reading pipelines.<query name>.rows.',
+                "JSX render code, as a workflow’s: function WorkflowUI({ pipelines }) { ... } reading pipelines.<query name>.rows.",
             },
             queries: {
-              type: 'array',
+              type: "array",
               description:
-                'The named queries it reads, at most 8: one SELECT each over the page’s data (as data_query takes it).',
+                "The named queries it reads, at most 8: one SELECT each over the page’s data (as data_query takes it).",
               items: {
-                type: 'object',
+                type: "object",
                 properties: {
                   name: {
-                    type: 'string',
+                    type: "string",
                     description:
-                      'How the code reads it: pipelines.<name>.rows. Letters, digits and _.',
+                      "How the code reads it: pipelines.<name>.rows. Letters, digits and _.",
                   },
-                  sql: { type: 'string' },
-                  max_rows: { type: 'integer' },
+                  sql: { type: "string" },
+                  max_rows: { type: "integer" },
                 },
-                required: ['name', 'sql'],
+                required: ["name", "sql"],
               },
             },
           },
-          required: ['name', 'code', 'queries'],
+          required: ["name", "code", "queries"],
         },
       },
     ],
     proposeSave: [
       async ({
-        kind = 'query',
+        kind = "query",
         name,
         sql,
         display: shown,
         code,
         queries,
       } = {}) => {
-        if (!['query', 'artifact', 'table'].includes(kind))
+        if (!["query", "artifact", "table"].includes(kind))
           throw new Error('kind must be "query", "artifact" or "table"');
-        if (kind === 'table') {
+        if (kind === "table") {
           if (!space)
             throw new Error(
-              'A saved dataspace table lives in a data space, and this page has none open: the person can save this selection as a space first.',
+              "A saved dataspace table lives in a data space, and this page has none open: the person can save this selection as a space first.",
             );
-          if (typeof name !== 'string' || !/^t_[a-z0-9_]{1,40}$/.test(name))
+          if (typeof name !== "string" || !/^t_[a-z0-9_]{1,40}$/.test(name))
             throw new Error(
-              'name a table t_ then lower case letters, digits and _ (at most 40), e.g. t_households',
+              "name a table t_ then lower case letters, digits and _ (at most 40), e.g. t_households",
             );
           checkSql(sql);
           openTableSaveDialog({ name, sql });
@@ -3895,19 +3961,19 @@
             proposed: true,
             saved: false,
             target: `space ${space.id}`,
-            note: 'Nothing is kept until the person clicks Save; then labs builds it (data_table says its status).',
+            note: "Nothing is kept until the person clicks Save; then labs builds it (data_table says its status).",
           };
         }
-        if (kind === 'artifact') {
+        if (kind === "artifact") {
           const artifact = checkArtifact({ name, code, queries });
           if (!space)
             throw new Error(
-              'An artifact is kept in a data space, and this page has none open: the person can save this selection as a space first.',
+              "An artifact is kept in a data space, and this page has none open: the person can save this selection as a space first.",
             );
           // Only what the person has seen drawn: the same code and queries, as a draft.
           if (!drawnDrafts.has(draftKey(artifact)))
             throw new Error(
-              'Propose saving only a draft the person has seen drawn: show exactly this code and these queries with page_showArtifactDraft first (over data that is not synthetic, the person draws it).',
+              "Propose saving only a draft the person has seen drawn: show exactly this code and these queries with page_showArtifactDraft first (over data that is not synthetic, the person draws it).",
             );
           openArtifactSaveDialog(artifact);
           return {
@@ -3915,10 +3981,10 @@
             proposed: true,
             saved: false,
             target: `space ${space.id}`,
-            note: 'Nothing is saved until the person clicks Save.',
+            note: "Nothing is saved until the person clicks Save.",
           };
         }
-        const label = checkText(name, 'name', 200, true);
+        const label = checkText(name, "name", 200, true);
         checkSql(sql);
         const target = openSaveDialog({
           name: label,
@@ -3930,81 +3996,81 @@
           proposed: true,
           saved: false,
           // Where the dialog will save unless the person picks otherwise.
-          target: target ? `space ${target.id}` : 'the person’s own queries',
-          note: 'Nothing is saved until the person clicks Save.',
+          target: target ? `space ${target.id}` : "the person’s own queries",
+          note: "Nothing is saved until the person clicks Save.",
         };
       },
       {
         description:
-          'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default); with kind ' +
+          "Fill the Data page’s Save dialog for the person to keep a query (in this space, by default); with kind " +
           '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them); or, ' +
           'with kind "table", a saved dataspace table in this space (name t_<name>, sql): its rows are kept and later queries read it ' +
-          'by name. Nothing is saved until they click Save; they can rename it. A query or artifact is kept, never its rows.',
+          "by name. Nothing is saved until they click Save; they can rename it. A query or artifact is kept, never its rows.",
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             kind: {
-              type: 'string',
-              enum: ['query', 'artifact', 'table'],
+              type: "string",
+              enum: ["query", "artifact", "table"],
               description:
-                'What to save: a query (the default), an artifact, or a saved dataspace table.',
+                "What to save: a query (the default), an artifact, or a saved dataspace table.",
             },
             name: {
-              type: 'string',
-              description: 'A name for the saved query or artifact.',
+              type: "string",
+              description: "A name for the saved query or artifact.",
             },
             sql: {
-              type: 'string',
+              type: "string",
               description:
-                'A query: the SELECT to save (validated again when saved).',
+                "A query: the SELECT to save (validated again when saved).",
             },
             display: {
-              type: 'object',
+              type: "object",
               description:
-                'A query: how to show its result, as data_query’s `display`.',
+                "A query: how to show its result, as data_query’s `display`.",
             },
             code: {
-              type: 'string',
-              description: 'An artifact: its JSX render code.',
+              type: "string",
+              description: "An artifact: its JSX render code.",
             },
             queries: {
-              type: 'array',
+              type: "array",
               description:
-                'An artifact: its named queries, [{name, sql, max_rows}].',
-              items: { type: 'object' },
+                "An artifact: its named queries, [{name, sql, max_rows}].",
+              items: { type: "object" },
             },
           },
-          required: ['name'],
+          required: ["name"],
         },
       },
     ],
     showVisit: [
       async ({ visit_id } = {}) => {
-        const id = typeof visit_id === 'number' ? String(visit_id) : visit_id;
-        if (typeof id !== 'string' || !/^[A-Za-z0-9_.:-]{1,100}$/.test(id))
+        const id = typeof visit_id === "number" ? String(visit_id) : visit_id;
+        if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,100}$/.test(id))
           throw new Error(
-            'visit_id must be a Connect visit id (the visit_id column)',
+            "visit_id must be a Connect visit id (the visit_id column)",
           );
         const out = await openVisit(id);
         return {
           ok: true,
           shown: true,
           tab: out.tab,
-          outcome: out.ok ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: out.ok ? "shown_to_person" : "error_shown_to_person",
         };
       },
       {
         description:
-          'Open one visit -- every column and the full submitted form -- in the Data page canvas, for the person. Returns only an acknowledgement.',
+          "Open one visit -- every column and the full submitted form -- in the Data page canvas, for the person. Returns only an acknowledgement.",
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             visit_id: {
-              type: 'string',
-              description: 'The Connect visit id (the `visit_id` column).',
+              type: "string",
+              description: "The Connect visit id (the `visit_id` column).",
             },
           },
-          required: ['visit_id'],
+          required: ["visit_id"],
         },
       },
     ],
@@ -4027,7 +4093,7 @@
           ids(program_ids).length;
         if (space && names)
           throw new Error(
-            'This page is a data space: its sources are fixed. Send sql alone (or use page_showQuery).',
+            "This page is a data space: its sources are fixed. Send sql alone (or use page_showQuery).",
           );
         if (names) {
           // Sources of its own: shown in a tab over them, as the person. The page's
@@ -4047,8 +4113,8 @@
                   program_ids: ids(program_ids),
                 };
           const out = await openQueryTab({
-            kind: 'query',
-            title: 'Query from the agent',
+            kind: "query",
+            title: "Query from the agent",
             sql,
             selection,
           });
@@ -4057,64 +4123,64 @@
             placed: true,
             ran: true,
             tab: out.tab,
-            outcome: out.ok ? 'shown_to_person' : 'error_shown_to_person',
-            note: 'Shown in its own tab over the sources you named; the page’s selection is unchanged.',
+            outcome: out.ok ? "shown_to_person" : "error_shown_to_person",
+            note: "Shown in its own tab over the sources you named; the page’s selection is unchanged.",
           };
         }
-        showTab('editor');
-        $('ex-sql').value = sql;
-        $('ex-sql').focus();
+        showTab("editor");
+        $("ex-sql").value = sql;
+        $("ex-sql").focus();
         if (!runIt) return { ok: true, placed: true, ran: false };
         await run();
         return {
           ok: true,
           placed: true,
           ran: true,
-          outcome: lastResult ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: lastResult ? "shown_to_person" : "error_shown_to_person",
         };
       },
       {
         description:
-          'Put a SQL query into the Data page editor for the person (and optionally run it in their browser). Given sources ' +
-          'of its own, it is shown and run in its own canvas tab over them instead, and the page’s selection is left as it is. ' +
-          'Prefer page_showQuery, which shows it in its own canvas tab. Returns only an acknowledgement: the result is shown to the person, never returned to you.',
+          "Put a SQL query into the Data page editor for the person (and optionally run it in their browser). Given sources " +
+          "of its own, it is shown and run in its own canvas tab over them instead, and the page’s selection is left as it is. " +
+          "Prefer page_showQuery, which shows it in its own canvas tab. Returns only an acknowledgement: the result is shown to the person, never returned to you.",
         parameters: {
-          type: 'object',
+          type: "object",
           properties: {
             sql: {
-              type: 'string',
+              type: "string",
               description:
-                'One SELECT over `visits`. Validate it with data_validate first.',
+                "One SELECT over `visits`. Validate it with data_validate first.",
             },
             opportunity_ids: {
-              type: 'array',
-              items: { type: 'integer' },
+              type: "array",
+              items: { type: "integer" },
               description:
-                'Optional (not on a space’s page): run it in its own tab over these opportunities (the person must hold them).',
+                "Optional (not on a space’s page): run it in its own tab over these opportunities (the person must hold them).",
             },
             program_ids: {
-              type: 'array',
-              items: { type: 'integer' },
+              type: "array",
+              items: { type: "integer" },
               description:
-                'Optional (not on a space’s page): query these programs -- every opportunity of each the person holds.',
+                "Optional (not on a space’s page): query these programs -- every opportunity of each the person holds.",
             },
             workflow: {
-              type: 'object',
+              type: "object",
               description:
-                'Optional (not on a space’s page), instead of opportunities and programs: a workflow, as {id, opportunity_id} or {id, program_id}. Its pipelines become tables p_<alias>.',
+                "Optional (not on a space’s page), instead of opportunities and programs: a workflow, as {id, opportunity_id} or {id, program_id}. Its pipelines become tables p_<alias>.",
               properties: {
-                id: { type: 'integer' },
-                opportunity_id: { type: 'integer' },
-                program_id: { type: 'integer' },
+                id: { type: "integer" },
+                opportunity_id: { type: "integer" },
+                program_id: { type: "integer" },
               },
-              required: ['id'],
+              required: ["id"],
             },
             run: {
-              type: 'boolean',
-              description: 'Run it now so the person sees the result.',
+              type: "boolean",
+              description: "Run it now so the person sees the result.",
             },
           },
-          required: ['sql'],
+          required: ["sql"],
         },
       },
     ],
@@ -4133,7 +4199,7 @@
   if (window.canopyHost) registerAgentActions(window.canopyHost);
   else
     document.addEventListener(
-      'canopy:ready',
+      "canopy:ready",
       (e) => registerAgentActions(e.detail),
       { once: true },
     );

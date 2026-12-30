@@ -231,12 +231,18 @@ def test_a_workflow_not_graded_by_a_registry_gets_none():
 
 def test_bind_uses_the_pipelines_already_read():
     configs = {
-        "children": ({"visits_source": True}, _config(ENTITY_SCHEMA, ENTITY_PIPELINE)),
-        "weights": ({"visits_source": True}, _config(VISIT_SCHEMA, VISIT_PIPELINE)),
+        "children": ({"visits_source": True, "pipeline_id": 1}, _config(ENTITY_SCHEMA, ENTITY_PIPELINE)),
+        "weights": ({"visits_source": True, "pipeline_id": 2}, _config(VISIT_SCHEMA, VISIT_PIPELINE)),
+        "unused": ({"visits_source": True, "pipeline_id": 3}, _config(VISIT_SCHEMA, VISIT_PIPELINE)),
     }
     sem = _bind(configs)
     assert sem.names == ("sem_baby", "sem_indicators")
     assert sem.pipeline_config is configs["children"][1]
+    # It says which of the workflow's pipelines the figures come from, and only those.
+    told = semantic_relations.describe(sem)["built_from"]["pipelines"]
+    assert told[0]["alias"] == "children" and "every visit" in told[0]["gives"]
+    assert {p["alias"] for p in told} == {"children", *(a for a in ("weights",) if sem.extra_fields)}
+    assert all(p["pipeline_id"] == configs[p["alias"]][0]["pipeline_id"] for p in told)
 
 
 def test_a_registry_the_space_chose_binds_to_the_workflows_pipelines():

@@ -202,7 +202,13 @@ conversation runs only on sensitive-data runners.
 harness caught the agent on a KMC run page reading another programme and offering a combined
 sum). So every `data_*` call under a page grant is held to that page's selection: a workflow
 run page to the workflow's opportunities and its pipelines, a data space's page to its space,
-the plain Data page to the selection on screen. A call outside it is refused
+the plain Data page to the selection on screen. On those last two the page is a data space, and the
+hold is the space's **access** (`labsdata/access.py`): its opportunities, and every workflow that reads
+only those, whether or not the person chose it, with its indicators, pipelines and registry.
+`data_describe` returns the same object as `access`, so what the agent is told it may use is what it
+is allowed to use; a saved space is read through such a workflow with `workflow` beside `space_id`
+(`spaces.read_through`). The rule compares opportunities (`Access.allows`), so a workflow reading any
+other is refused, and edits stay with the page's own workflow. A call outside it is refused
 `PERMISSION_DENIED` with `reason: outside_page` and a message telling the agent to send the
 person to the Data page. Where it comes from is labs, never the agent: `canopy_panel.panel(...,
 holds=)` signs the selection onto the panel's token URL (bound to that page token and person);
@@ -518,7 +524,8 @@ created only in the workflow's own scope (never shared). Code: `mcp/tools/workfl
 tools -- `workflow_get`, `pipeline_get`, `pipeline_sql`, `semantic_registry_get` /
 `_explain` / `_list` -- read only the page's own workflow (in its own scope), the pipelines
 it reads, and the registries it computes from or whose deployment covers the page's
-opportunities (what `data_describe` lists); `semantic_registry_list` lists only those. They
+opportunities (what `data_describe` lists), plus, on a Data page, those of the workflows in its
+`access`; `semantic_registry_list` lists only those. They
 are read as the person when the call is made (`page_holds.page_definitions`). A person's own
 PAT or sign-in is not held.
 

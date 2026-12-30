@@ -10,6 +10,9 @@ to the page's selection:
 * a **data space's page** -- that space;
 * the **plain Data page** -- the selection on screen.
 
+On the last two the page IS a data space, and the call is held to the space's ACCESS (``access``):
+its opportunities, and any workflow that reads only those, chosen by the person or not.
+
 **Where the selection comes from: labs, never the agent.** When labs draws a page with the
 panel, it signs the page's selection into the panel's token URL (``attach``), bound to that
 page token and that person. When the panel mints, labs' mint view (``labs/canopy_token.py``)
@@ -30,10 +33,12 @@ a PAT, an OAuth sign-in -- has no page and is not held here.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 from django.core import signing
+
+from . import access, scope
 
 #: The signed selection's query parameter on the panel's token URL.
 PARAM = "holds"
@@ -375,22 +380,36 @@ def hold_to_page(opened, *, caller=None) -> None:
     if call_workflow is None and opened.space.workflow:
         call_workflow = opened.space.workflow.get("id")
     page_workflow = (hold.workflow or {}).get("id")
-    if call_workflow is not None and call_workflow != page_workflow:
+    other_workflow = call_workflow is not None and call_workflow != page_workflow
+    if other_workflow and not _is_space(hold):
         raise _refuse(hold, f"Workflow {call_workflow} is not this page's.")
-    allowed = hold.opportunity_ids
-    if allowed is None:
-        # A Data page on a workflow: the same workflow resolves to its own opportunities.
-        if call_workflow is not None:
-            return
-        allowed = _workflow_opportunities(hold, caller)
-    outside = sorted(set(opened.selection.ids) - {int(o) for o in allowed})
-    if outside:
-        raise _refuse(
-            hold,
-            f"Opportunit{'y' if len(outside) == 1 else 'ies'} {', '.join(map(str, outside))} "
-            f"{'is' if len(outside) == 1 else 'are'} not part of this page.",
-            outside=outside,
-        )
+    if hold.opportunity_ids is None and call_workflow is not None and not other_workflow:
+        return  # A Data page on a workflow: the same workflow resolves to its own opportunities.
+    # On a Data page another workflow is judged by what it reads, like any other source.
+    _hold_opportunities(hold, opened.selection.ids, caller, workflow_id=call_workflow if other_workflow else None)
+
+
+def _is_space(hold) -> bool:
+    """Whether the page is a data space: a saved one's page, or the plain Data page's selection."""
+    return hold.space_id is not None or hold.page_key == DATA_PAGE
+
+
+def _hold_opportunities(hold, opportunity_ids, caller, *, workflow_id=None) -> None:
+    """Refuse opportunities the page does not show (``Access.allows``)."""
+    allowed = hold.opportunity_ids if hold.opportunity_ids is not None else _workflow_opportunities(hold, caller)
+    page = access.Access(opportunity_ids=_ints(allowed))
+    if page.allows(opportunity_ids):
+        return
+    outside = sorted({int(o) for o in opportunity_ids} - set(page.opportunity_ids))
+    many = len(outside) != 1
+    ids = ", ".join(map(str, outside))
+    if workflow_id is not None:
+        why = f"Workflow {workflow_id} also reads opportunit{'ies' if many else 'y'} {ids}, not part of this page."
+    elif outside:
+        why = f"Opportunit{'ies' if many else 'y'} {ids} {'are' if many else 'is'} not part of this page."
+    else:
+        why = "This call reads no opportunity of this page."
+    raise _refuse(hold, why, outside=outside)
 
 
 def _workflow_opportunities(hold, caller) -> list[int]:
@@ -405,8 +424,9 @@ def _workflow_opportunities(hold, caller) -> list[int]:
         return []
 
 
-def hold_workflow(definition_id) -> None:
-    """``data_workflow_context`` under a page grant: only the page's own workflow."""
+def hold_workflow(definition_id, *, caller=None, opportunity_id=None, program_id=None) -> None:
+    """``data_workflow_context`` under a page grant: the page's own workflow, or, where the page is a
+    data space, one that reads only its opportunities (read as the person, in the scope given)."""
     hold = current()
     if hold is None:
         return
@@ -418,11 +438,31 @@ def hold_workflow(definition_id) -> None:
     except (TypeError, ValueError):
         asked = None
     if page_workflow is None or asked != page_workflow:
+        reads = _workflow_reads(caller, asked, opportunity_id, program_id) if _is_space(hold) else []
+        if reads:
+            _hold_opportunities(hold, reads, caller, workflow_id=asked)
+            return
         raise _refuse(
             hold,
             f"Workflow {definition_id} is not this page's"
             + (f" (it shows workflow {page_workflow})." if page_workflow else " (it shows no workflow)."),
         )
+
+
+def _workflow_reads(caller, definition_id, opportunity_id, program_id) -> list[int]:
+    """The opportunities a workflow reads, as the person; [] when it cannot be read or none is named."""
+    from .workflow_context import WorkflowNotFound, read_workflow
+
+    if caller is None or definition_id is None:
+        return []
+    try:
+        return list(
+            read_workflow(
+                caller, definition_id, opportunity_id=_asked_int(opportunity_id), program_id=_asked_int(program_id)
+            )[3]
+        )
+    except (scope.ScopeError, WorkflowNotFound):
+        return []
 
 
 # ---------------------------------------------------------------------------
@@ -470,7 +510,7 @@ DEFINITION_READ_TOOLS = frozenset(
         "semantic_registry_explain",
     }
 )
-_SCOPE_KEYS = ("opportunity_id", "program_id", "organization_id")
+_scope_pairs = access.scope_pairs
 
 
 def _asked_int(value):
@@ -491,15 +531,6 @@ class PageDefinitions:
     pipeline_ids: frozenset = frozenset()
     registry_ids: frozenset = frozenset()
     scopes: frozenset = frozenset()
-
-
-def _scope_pairs(mapping) -> set:
-    out = set()
-    for key in _SCOPE_KEYS:
-        value = _asked_int((mapping or {}).get(key))
-        if value is not None:
-            out.add((key, value))
-    return out
 
 
 def _read_definition(user, workflow_id: int, scope: dict):
@@ -588,6 +619,42 @@ def _caller_for(user):
         return None
 
 
+def space_access(hold, user) -> access.Access | None:
+    """The access of the data space a page is, read as the person now; None where the page is not a
+    space, or it cannot be read (nothing more is inside)."""
+    import logging
+
+    from . import spaces
+
+    caller = _caller_for(user) if user is not None and _is_space(hold) else None
+    if caller is None:
+        return None
+    try:
+        if hold.space_id is not None:
+            opened = spaces.open(caller, hold.space_id)
+        elif hold.workflow:
+            opened = spaces.generate(caller, workflow=dict(hold.workflow))
+        elif hold.opportunity_ids:
+            opened = spaces.generate(caller, list(hold.opportunity_ids))
+        else:
+            return None
+        return access.of(caller, opened)
+    except Exception:  # noqa: BLE001 -- cannot tell means nothing more is inside
+        logging.getLogger(__name__).info("page hold: the space's access could not be read", exc_info=True)
+        return None
+
+
+def _with_access(defs: PageDefinitions, inside: access.Access) -> PageDefinitions:
+    """The page's definitions and those of every workflow its space gives. Reads only: an edit is
+    held to the page's OWN workflow (``_edit_denial``)."""
+    return replace(
+        defs,
+        pipeline_ids=defs.pipeline_ids | inside.pipeline_ids,
+        registry_ids=defs.registry_ids | inside.registry_ids,
+        scopes=defs.scopes | inside.scopes,
+    )
+
+
 def _outside_scopes(defs: PageDefinitions, arguments: dict) -> list:
     """The scope arguments a call names that the page does not read in."""
     return sorted(f"{k} {v}" for k, v in _scope_pairs(arguments) if (k, v) not in defs.scopes)
@@ -600,12 +667,35 @@ def allowed_registry_ids(user) -> frozenset | None:
         return None
     if hold is _NO_HOLD:
         return frozenset()
-    return page_definitions(hold, user, registries=True).registry_ids
+    inside = space_access(hold, user)
+    return page_definitions(hold, user, registries=True).registry_ids | (
+        inside.registry_ids if inside else frozenset()
+    )
 
 
 def _definition_denial(hold, tool_name: str, arguments: dict, user) -> OutsidePage | None:
-    """A definition read under a page grant: only the page's own."""
+    """A definition read under a page grant: the page's own, or one its data space gives."""
     defs = page_definitions(hold, user, registries=tool_name.startswith("semantic_registry_"))
+    denied = _outside_definitions(hold, defs, tool_name, arguments)
+    if denied is None or not _is_space(hold):
+        return denied
+    if tool_name == "workflow_get":
+        # Any workflow that reads only the page's opportunities, by the rule itself.
+        try:
+            hold_workflow(
+                arguments.get("workflow_id"),
+                caller=_caller_for(user),
+                opportunity_id=arguments.get("opportunity_id"),
+                program_id=arguments.get("program_id"),
+            )
+        except OutsidePage as e:
+            return e
+        return None
+    inside = space_access(hold, user)
+    return denied if inside is None else _outside_definitions(hold, _with_access(defs, inside), tool_name, arguments)
+
+
+def _outside_definitions(hold, defs: PageDefinitions, tool_name: str, arguments: dict) -> OutsidePage | None:
     outside = _outside_scopes(defs, arguments)
     if outside:
         return _refuse(hold, f"{', '.join(outside).capitalize()} is not a scope this page reads in.")

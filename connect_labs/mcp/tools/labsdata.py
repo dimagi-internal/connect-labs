@@ -77,8 +77,10 @@ _SPACE = {
         "description": (
             "A data space (the Data page's page state says `filters.space_id` when one is open). When given, "
             "the call reads exactly the space's sources -- opened as the person, refused as not found unless "
-            "they hold every one -- and any opportunity_ids / program_ids / workflow you also pass must name "
-            "the same sources, or the call is refused. On a space's page, always pass it."
+            "they hold every one -- and any opportunity_ids / program_ids you also pass must name the same sources, "
+            "or the call is refused. A `workflow` beside it may be any that reads only the space's opportunities "
+            "(data_describe's `access.workflows`): the call then reads the space through it. On a space's page, "
+            "always pass it."
         ),
     }
 }
@@ -108,6 +110,8 @@ def _space(caller: Caller, space_id=None, opportunity_ids=None, program_ids=None
         raise _outside_page(e) from e
     except spaces.SpaceNotFound as e:
         raise MCPToolError("NOT_FOUND", e.message, {"reason": e.code}) from e
+    except WorkflowNotFound as e:
+        raise MCPToolError("NOT_FOUND", str(e), {"reason": e.code}) from e
     except spaces.SpaceChanged as e:
         raise MCPToolError("INVALID_SCHEMA", e.message, {"reason": e.code}) from e
     except spaces.OutsideSpace as e:
@@ -274,7 +278,7 @@ def _space_items(opened) -> dict:
                 "built_at": t["built_at"],
                 "stale": t["stale"],
             }
-            for t in kept.describe(opened)
+            for t in ([] if opened.through else kept.describe(opened))  # not readable beside a workflow
         ],
         "table_caps": limits.kept_caps(),
     }
@@ -477,7 +481,7 @@ def query(
         # In the result itself, so the card reads it from the kept result: a sensitive
         # conversation may keep no tool input.
         out["display"] = shown
-    offers = indicator_offer.find(caller, space.selection)
+    offers = indicator_offer.find(caller, space.selection)  # none once a workflow is read
     if offers:
         # Most callers go straight to a query, so data_describe's pointer alone is not seen.
         out["indicator_workflows"] = indicator_offer.for_agent(offers)
@@ -705,7 +709,8 @@ def data_visits(user, visit_ids, opportunity_ids=None, space_id=None):
         "extracts the pipeline's fields per visit with the pipeline's own expressions. Use it to check that a "
         "workflow is right: recompute its numbers from `visits` and read the visits that disagree with "
         "data_visits. Definitions only, no visit rows. Give the workflow's opportunity_id OR program_id. In a "
-        "data space with a workflow, pass `space_id` alone: it reads the space's workflow."
+        "data space with a workflow, pass `space_id` alone: it reads the space's workflow; with `definition_id` and its "
+        "scope, one of `access.workflows`."
     ),
     input_schema={
         "type": "object",
@@ -723,6 +728,11 @@ def data_workflow_context(user, definition_id=None, opportunity_id=None, program
     if space_id is not None:
         opened = _space(caller, space_id)
         w = opened.space.workflow or {}
+        named = definition_id is not None and _ids([definition_id]) != _ids([w.get("id")] if w else [])
+        if named and (opportunity_id is None) != (program_id is None):
+            # Another workflow: only one that reads nothing outside the space (refused otherwise).
+            w = {"id": definition_id, "opportunity_id": opportunity_id, "program_id": program_id}
+            _space(caller, space_id, workflow={k: v for k, v in w.items() if v is not None})
         if not w:
             raise MCPToolError(
                 "NOT_FOUND", f"Data space {opened.id} has no workflow.", {"reason": "no_workflow_in_space"}
@@ -738,7 +748,7 @@ def data_workflow_context(user, definition_id=None, opportunity_id=None, program
         raise MCPToolError("INVALID_SCHEMA", "Give definition_id (or space_id).", {"reason": "definition_required"})
     try:
         # Canopy on a page: only that page's workflow.
-        page_holds.hold_workflow(definition_id)
+        page_holds.hold_workflow(definition_id, caller=caller, opportunity_id=opportunity_id, program_id=program_id)
     except page_holds.OutsidePage as e:
         raise _outside_page(e) from e
     try:

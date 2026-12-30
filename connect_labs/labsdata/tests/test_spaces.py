@@ -853,3 +853,40 @@ def test_a_fast_query_gets_no_speed_notes(people, monkeypatch):
     sid = _program_space(people)
     out = tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
     assert not any("limit" in n for n in out.get("notes") or [])
+
+
+def test_a_space_is_read_through_a_workflow_that_reads_nothing_outside_it(people, connect, monkeypatch):
+    """Neither door asks the person to choose it: the workflow's own opportunities decide."""
+    from connect_labs.labsdata import pipelines
+    from connect_labs.mcp.tools import labsdata as tools
+
+    reads = {5: [O1], 6: [O1, O3]}
+
+    def workflow_selection(caller, wid, **scope_):
+        owner = {k: v for k, v in scope_.items() if k in ("opportunity_id", "program_id") and v}
+        return pipelines.WorkflowSelection(
+            workflow={"id": wid, "name": f"WF {wid}", "scope": owner},
+            opportunities=reads[wid],
+            relations=[],
+            not_offered=[],
+        )
+
+    monkeypatch.setattr(pipelines, "workflow_selection", workflow_selection)
+    sid = _program_space(people)
+    inside, wider = ({"id": wid, "program_id": PROGRAM} for wid in (5, 6))
+
+    out = tools.query(people["alice"], space_id=sid, workflow=inside, sql="SELECT 1")
+    assert (out["space_id"], out["workflow"]["id"], connect) == (sid, 5, [[O1.id]])
+    page = _client(people["alice"])
+    ran = _post(page, "/labs/data/api/query/", {"space_id": sid, "workflow": inside, "sql": "SELECT 1"})
+    assert ran.status_code == 200 and connect == [[O1.id], [O1.id]]
+
+    # Alice holds O3, so only the space keeps this workflow out.
+    with pytest.raises(MCPToolError) as refused:
+        tools.query(people["alice"], space_id=sid, workflow=wider, sql="SELECT 1")
+    assert refused.value.details["reason"] == "outside_space"
+    ran = _post(page, "/labs/data/api/query/", {"space_id": sid, "workflow": wider, "sql": "SELECT 1"})
+    assert ran.status_code == 400 and ran.json()["error"] == "outside_space"
+    assert len(connect) == 2
+    # Nothing about the space itself changed.
+    assert DataSpace.objects.get(pk=sid).workflow == {}
