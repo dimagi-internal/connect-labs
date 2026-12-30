@@ -88,6 +88,8 @@ function mount({
   draftGenerated = true,
   // The reports that bring the programme's indicators (POST indicator-workflows/).
   offers = [],
+  // What describe says the selection can query, beyond opportunities.
+  describes = {},
   // The workflow sandbox host (static/js/space-artifact.tsx), or none (switched off).
   sandbox = { src: '/labs/sandbox/render/', origin: 'https://labs.example' },
 } = {}) {
@@ -278,6 +280,7 @@ function mount({
             relations: {},
             fields: [],
             sampled_visits: 0,
+            ...describes,
           };
     return ok(body);
   };
@@ -307,6 +310,62 @@ function mount({
     releaseLoad: () => releaseLoad && releaseLoad(),
   };
 }
+
+describe('the tables a selection can query', () => {
+  const visits = {
+    grain: 'one row per visit',
+    columns: [{ name: 'visit_id', type: 'text' }],
+  };
+  const semantic = {
+    relations: {
+      sem_baby: { grain: 'one row per baby', columns: [{ name: 'age_days' }] },
+      sem_indicators: {
+        grain: 'one row per indicator and grain',
+        columns: [{ name: 'value', type: 'numeric', means: 'The figure' }],
+      },
+    },
+    indicators: [
+      { indicator: 'lost_by_day_28', title: 'Lost', plain: 'Babies not seen.' },
+    ],
+  };
+
+  it('lists the indicators first, each by name', async () => {
+    const { document } = mount({
+      describes: { relations: { visits }, semantic },
+    });
+    await settle();
+    const names = [...document.querySelectorAll('#ex-tables .ex-name')];
+    expect(names.map((n) => n.textContent)).toEqual([
+      'sem_indicators',
+      'sem_baby',
+      'visits',
+    ]);
+    expect(document.getElementById('ex-tables-hint').textContent).toContain(
+      'sem_indicators',
+    );
+    const lost = [...document.querySelectorAll('#ex-tables .ex-col')].find(
+      (b) => b.textContent === 'lost_by_day_28',
+    );
+    expect(lost.title).toBe('Lost — Babies not seen.');
+    document.getElementById('ex-sql').value = '';
+    lost.click();
+    expect(document.getElementById('ex-sql').value).toBe("'lost_by_day_28'");
+  });
+
+  it('shows a column with no type without saying undefined', async () => {
+    const { document } = mount({ describes: { semantic } });
+    await settle();
+    expect(document.getElementById('ex-tables').innerHTML).not.toContain(
+      'undefined',
+    );
+  });
+
+  it('lists only visits when no workflow brings indicators', async () => {
+    const { document } = mount({ describes: { relations: { visits } } });
+    await settle();
+    expect(document.querySelectorAll('#ex-tables .ex-name').length).toBe(1);
+  });
+});
 
 describe('the CSV export', () => {
   const { window } = mount();
