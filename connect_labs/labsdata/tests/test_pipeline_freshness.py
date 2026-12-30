@@ -72,7 +72,7 @@ def test_describe_never_reports_a_silent_zero():
     assert "load_missing" in out["note"] and "1 of 2" in out["note"]
 
 
-def test_load_missing_rebuilds_the_empty_opportunities_a_few_at_a_time():
+def test_a_rebuild_starts_no_opportunity_once_its_budget_is_spent():
     selection = SimpleNamespace(relations=[REL], workflow={"id": 9027, "name": "KMC", "scope": {"program_id": 10121}})
     ran = []
 
@@ -99,7 +99,7 @@ def test_load_missing_rebuilds_the_empty_opportunities_a_few_at_a_time():
         mock.patch("time.monotonic", side_effect=lambda: next(clock)),
     ):
         report = pipelines.refill(mock.Mock(), selection, [10122, 10123, 10124], budget_seconds=25)
-    # Two within the budget; the third waits for the next call.
+    # Two within the budget; the third waits for the next run.
     assert report["rebuilt"] == [10122, 10123] and report["pending"] == [10124]
     assert ran == [(10122, 19776), (10123, 19776)]
 
@@ -120,38 +120,30 @@ def test_a_failing_opportunity_does_not_cost_the_rest():
             "connect_labs.workflow.visit_cache._default_slot", return_value=(None, lambda o, p: 0, run_pipeline)
         ),
     ):
-        report = pipelines.refill(mock.Mock(), selection, [1, 2])
+        report = pipelines.refill(mock.Mock(), selection, [1, 2], budget_seconds=60)
     assert report["rebuilt"] == [2] and report["failed"][0]["opportunity_id"] == 1
 
 
-def test_describe_with_load_missing_rebuilds_through_the_selection():
+def test_describe_with_load_missing_reports_what_was_loaded_and_what_is_pending():
     """Through ``service.describe`` itself, as data_describe calls it (the harness caught
     this path broken where the helpers alone passed)."""
     from connect_labs.labsdata import service
 
     opps = [SimpleNamespace(id=1, name="One", llo="L")]
-    selection = SimpleNamespace(
-        opportunities=opps,
-        relations=[REL],
-        workflow={"id": 9027, "name": "KMC", "scope": {"program_id": 10121}},
-        as_dict=lambda: {},
-    )
-    space = SimpleNamespace(selection=selection)
+    space = SimpleNamespace(selection=SimpleNamespace(opportunities=opps, relations=[REL], as_dict=lambda: {}))
+    rebuilt = {"rebuilt": [], "failed": [], "pending": [1], "refresh_queued": True}
     with (
         mock.patch.object(service, "_held", return_value=space),
-        mock.patch.object(service, "warm", return_value=[]),
-        mock.patch.object(service, "related_registries", return_value=[]),
         mock.patch.object(service.fields, "cache_status", return_value=[]),
         mock.patch.object(service.engine, "pipeline_fields", return_value={}),
         mock.patch.object(service.engine, "pipeline_status", return_value={"p_children": {1: 0}}),
-        mock.patch.object(
-            service.pipelines, "refill", return_value={"rebuilt": [1], "failed": [], "pending": []}
-        ) as refill,
+        mock.patch.object(service.loads, "load_missing", return_value=([{"opportunity_id": 1}], rebuilt)) as load,
     ):
+        assert service.stale_pipeline_opportunities(space.selection) == [1]
         out = service.describe(mock.Mock(), space, load_missing=True, include_fields=False, include_registries=False)
-    refill.assert_called_once()
-    assert refill.call_args.args[1] is selection and refill.call_args.args[2] == [1]
-    assert out["pipelines_rebuilt"]["rebuilt"] == [1]
+        service.describe(mock.Mock(), space, include_fields=False, include_registries=False)
+    assert out["loaded"] == [{"opportunity_id": 1}] and out["pipelines_rebuilt"] == rebuilt
+    load.assert_called_once()
 
 
 def test_a_query_over_an_expired_pipeline_says_it_is_incomplete():

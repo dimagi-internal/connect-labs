@@ -232,9 +232,9 @@ REBUILD = (
     "A pipeline's stored output lasts about an hour after the pipeline runs (it runs when the workflow's live "
     "page loads, or here); in a saved data space someone is reading, labs keeps it for the working day and "
     "rebuilds it in the background when the visits move. To rebuild it now: data_describe with this workflow "
-    "and load_missing: true -- a few opportunities in the call, and in a saved space the rest in the background "
-    "(`refresh_queued`; query again in a few minutes). A saved run's page shows its saved snapshot and does not "
-    "rebuild it."
+    "and load_missing: true -- what is done within about 25 seconds comes back in the call, and the rest carries "
+    "on in the background (`pending`, `refresh_queued`; call again to follow it). A saved run's page shows its "
+    "saved snapshot and does not rebuild it."
 )
 
 
@@ -298,17 +298,14 @@ def stale_reasons(stale: dict[str, list[int]], relations, now=None) -> dict[str,
     return out
 
 
-#: How long one data_describe call spends rebuilding pipelines before it reports the rest
-#: as pending (a whole programme in one call would outlive the load balancer).
-REFILL_BUDGET_SECONDS = 25
-
-
-def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: float = REFILL_BUDGET_SECONDS) -> dict:
+def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: float, on_done=None) -> dict:
     """Rebuild the stored output of ``selection``'s pipeline relations on ``opp_ids`` (the
     opportunities that have none current), as the caller: the visits fetched through the
     backend's own path, then each pipeline run for the opportunity -- what the workflow's live
-    page does. One opportunity at a time until ``budget_seconds`` is spent; the rest are
-    reported as ``pending``. Reports, never raises."""
+    page does. One opportunity at a time, starting none once ``budget_seconds`` is spent; the rest
+    are reported as ``pending``. The one it is on can outlast the budget by minutes, so this runs
+    in a worker, never in a request (``loads``, ``upkeep``). ``on_done`` is given the report after
+    each opportunity. Reports, never raises for an opportunity."""
     import logging
     import time
 
@@ -331,7 +328,10 @@ def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: flo
         _manager, fetch_raw, run_pipeline = _default_slot(token, owner, sources)
     except Exception as e:  # noqa: BLE001 -- a report, never a failed describe
         logging.getLogger(__name__).warning("pipeline refill could not start", exc_info=True)
-        return {**report, "failed": [{"opportunity_ids": list(opp_ids), "error": str(e)[:200]}]}
+        report["failed"] = [{"opportunity_id": oid, "error": str(e)[:200]} for oid in opp_ids]
+        if on_done:
+            on_done(report)
+        return report
     pipeline_ids = sorted({rel.pipeline_id for rel in selection.relations})
     for index, oid in enumerate(opp_ids):
         if index and time.monotonic() - started > budget_seconds:
@@ -348,4 +348,6 @@ def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: flo
         except Exception as e:  # noqa: BLE001 -- one opportunity must not cost the rest
             logging.getLogger(__name__).warning("pipeline refill failed for opp %s", oid, exc_info=True)
             report["failed"].append({"opportunity_id": oid, "error": str(e)[:200]})
+        if on_done:
+            on_done(report)
     return report

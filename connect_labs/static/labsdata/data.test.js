@@ -276,7 +276,12 @@ function mount({
                   : cached,
               },
             ],
-            loaded: JSON.parse(init.body).load_missing ? loadedReport : [],
+            // A list of lists: one report per load call, in turn.
+            loaded: !JSON.parse(init.body).load_missing
+              ? []
+              : Array.isArray((loadedReport || [])[0])
+                ? loadedReport.shift()
+                : loadedReport,
             relations: {},
             fields: [],
             sampled_visits: 0,
@@ -1480,6 +1485,39 @@ describe('opening a space loads what its sources have not loaded', () => {
     expect(
       posts.filter((p) => p.url === '/d' && p.body.load_missing),
     ).toHaveLength(1);
+  });
+
+  it('asks again while labs is still loading, and only then says they have loaded', async () => {
+    const { document, posts, releaseLoad } = mount({
+      space: SPACE,
+      cached: 0,
+      cachedAfterLoad: 40,
+      holdLoad: true,
+      loadedReport: [
+        [{ opportunity_id: 7, pending: true }],
+        [{ opportunity_id: 7, loaded_visits: 40 }],
+      ],
+      result: UNLOADED,
+    });
+    const loadCalls = () =>
+      posts.filter((p) => p.url === '/d' && p.body.load_missing).length;
+    const rail = document.getElementById('ex-cache');
+    await settle();
+    document.getElementById('ex-run').click();
+    await settle();
+    releaseLoad();
+    await settle();
+    expect(loadCalls()).toBe(2);
+    expect(rail.textContent).toContain(
+      'Still loading 1 opportunity from Connect',
+    );
+    const warn = document.querySelector('#ex-result .ex-warn');
+    expect(warn.textContent).toContain('loading from Connect now');
+    releaseLoad();
+    await settle();
+    expect(rail.textContent).toContain('40 visits cached');
+    expect(warn.textContent).toContain('They have loaded now');
+    expect(loadCalls()).toBe(2);
   });
 
   it('an opportunity Connect has no visits for is named as empty, not offered for loading again', async () => {

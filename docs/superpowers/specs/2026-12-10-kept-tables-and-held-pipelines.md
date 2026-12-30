@@ -154,9 +154,9 @@ stored output for longer instead, and sharing the upkeep task with kept tables. 
      but were not rebuilt are not held, so they expire and the query says INCOMPLETE rather than
      serving an answer from older visits.
   4. Rebuilds stale kept tables in dependency order.
-- `data_describe(load_missing)` on a saved workflow space still refills a few opportunities in the
-  call. It now also queues `space_upkeep` for the rest and says so (`refresh_queued`), so the agent
-  does not have to keep calling.
+- `data_describe(load_missing)` waits about 25 seconds for a worker job that loads the missing visits
+  and rebuilds the empty pipelines (`labsdata/loads.py`, since 2026-12-30). What is left is reported
+  as `pending` and carries on (`refresh_queued`), on a saved space or not; another call joins it.
 - Not built: a per-query `STALE` note for a `p_*` row built from older visits. Comparing the
   computed rows' `visit_count` to the visits' generation is wrong for pipelines that read another
   source (CommCare HQ), so upkeep relies on step 3 not holding such rows instead.

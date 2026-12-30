@@ -30,7 +30,6 @@ import logging
 import time
 
 from django.core.cache import cache
-from django.db import transaction
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -48,13 +47,6 @@ LOCK_SECONDS = 9 * 60
 _LOCK = "labsdata:upkeep:lock:{}"
 #: Opportunities whose pipelines a run did not reach, carried to the next run.
 _PENDING = "labsdata:upkeep:pending:{}"
-
-
-def request(space_id: int) -> None:
-    """Queue one upkeep of ``space_id`` once the caller's transaction commits (``load_missing``)."""
-    from . import tasks
-
-    transaction.on_commit(lambda: tasks.upkeep_space.delay(space_id))
 
 
 def run_all() -> list[int]:

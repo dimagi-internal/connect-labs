@@ -264,7 +264,7 @@ into columns: start from it rather than unpacking form_json again. In a saved da
 keeps it (and the space's visits and saved dataspace tables) loaded for the working day, rebuilt in the background
 when the visits move; elsewhere its rows last about an hour after the pipeline ran. An opportunity with
 none is left out of the result, and the result's `stale_pipelines` / notes say which (rebuild with
-data_describe load_missing: the rest are queued, `refresh_queued`).
+data_describe load_missing; what it reports `pending` carries on in the background: call again to follow it).
 Start from the governed measures when the workflow has them (`semantic` in data_describe):
 - `sem_indicators`: one row per (grain row, indicator). Grains: programme, llo, opportunity, flw (a worker on
   one opportunity), worker (a person across opportunities), month (cohort month). Columns: grain, llo,

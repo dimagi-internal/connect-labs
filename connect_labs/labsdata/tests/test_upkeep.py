@@ -7,7 +7,7 @@ saved space; the upkeep runs as that person and stops when they can no longer op
 visits that moved rebuild the pipelines on those opportunities first and carry what the budget
 did not reach to the next run, and never hold rows built from visits that have since moved;
 a kept table whose visits moved is rebuilt, and the tables reading it follow it rather than
-racing it; data_describe(load_missing) queues the rest and says so.
+racing it.
 
 THIS REPOSITORY IS PUBLIC. Every name and value here is invented.
 """
@@ -143,16 +143,6 @@ def test_pipelines_rebuild_moved_first_carry_the_rest_hold_only_current(people, 
     monkeypatch.setattr(upkeep, "_load_visits", lambda caller, o: [])
     upkeep.run(opened.id)
     assert asked[1][:2] == [3, 5]
-
-
-def test_load_missing_on_a_saved_space_queues_the_rest_and_says_so(people, cache, monkeypatch):  # noqa: F811
-    opened = _space(people)
-    monkeypatch.setattr(service, "warm", lambda caller, opps: [])
-    monkeypatch.setattr(service, "_refill_pipelines", lambda caller, sel: {"rebuilt": [O1.id], "pending": [O2.id]})
-    queued = []
-    monkeypatch.setattr(upkeep, "request", queued.append)
-    out = service.describe(_caller(people["alice"]), opened, load_missing=True, include_registries=False)
-    assert out["pipelines_rebuilt"]["refresh_queued"] is True and queued == [opened.id]
 
 
 def test_beat_queues_one_upkeep_per_held_space(people, monkeypatch):  # noqa: F811

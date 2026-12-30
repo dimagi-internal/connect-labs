@@ -1047,6 +1047,15 @@
     }
   }
 
+  // Labs answers a load within about 25 seconds and carries on with the rest: each
+  // further call waits for more of it. Enough of them for its longest job (30 minutes).
+  const LOAD_CALLS = 75;
+  function stillLoading(d) {
+    const visits = (d.loaded || []).filter((l) => l.pending).length;
+    const pipelines = ((d.pipelines_rebuilt || {}).pending || []).length;
+    return visits || pipelines ? { visits, pipelines } : null;
+  }
+
   async function describe(loadMissing) {
     syncUrlAndPanel();
     if (!loadMissing) offerIndicators();
@@ -1077,6 +1086,19 @@
         ...selectionBody(),
         load_missing: !!loadMissing,
       });
+      for (let calls = 1; loadMissing && calls < LOAD_CALLS; calls++) {
+        const left = stillLoading(got);
+        if (!left || seq !== describeSeq) break;
+        const n = left.visits || left.pipelines;
+        const opps = `${n} opportunit${n === 1 ? 'y' : 'ies'}`;
+        $('ex-cache').textContent = left.visits
+          ? `Still loading ${opps} from Connect… You can keep working; a result run before this finishes leaves ${n === 1 ? 'it' : 'them'} out.`
+          : `Still rebuilding the workflow's tables for ${opps}… You can keep working.`;
+        got = await post(cfg.describeUrl, {
+          ...selectionBody(),
+          load_missing: true,
+        });
+      }
     } catch (e) {
       if (seq === describeSeq)
         $('ex-cache').replaceChildren(
