@@ -1,0 +1,190 @@
+"""Unit tests for the fast and usage tiers and the synthetic chat suite (no browser, no network)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.data_chat_eval import __main__ as cli
+from tools.data_chat_eval import checks, fast, page_api, suite, usage
+from tools.data_chat_eval.driver import TurnCapture
+from tools.data_chat_eval.page_api import Answer
+
+SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
+
+
+class Page:
+    """Answers each path from a list of canned answers, in order; the last one repeats."""
+
+    def __init__(self, **answers):
+        self.answers = {k: list(v) for k, v in answers.items()}
+        self.sent = []
+
+    def post(self, path, body):
+        self.sent.append((path, body))
+        queue = self.answers[path.strip("/").replace("-", "_")]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+
+def ok(**data):
+    return Answer(200, data, 0.1)
+
+
+def rows(*values, ms=10):
+    return ok(rows=[list(values)], elapsed_ms=ms, row_count=1)
+
+
+def one(page, **check):
+    spec = {"selections": {"s": {"program_ids": [10121]}}, "checks": [{"id": "c", "over": "s", **check}]}
+    return fast.run(page, spec)["checks"][0]
+
+
+# ---- fast ----
+
+
+def test_the_shipped_suites_load():
+    assert len(fast.load(SCENARIOS / "fast.yaml")["checks"]) >= 16
+    chats = suite.load(SCENARIOS / "synthetic.yaml")
+    assert all("assistant=synthetic" in s.page.url and s.page.truth_workflow for s in chats)
+    assert [t.take_offer for t in chats[0].turns] == [False, True]
+
+
+@pytest.mark.parametrize(
+    "chosen", [{"program_ids": [184]}, {"workflow": {"id": 1, "opportunity_id": 900}}, {"opportunity_ids": []}]
+)
+def test_fast_refuses_anything_but_synthetic_data(tmp_path, chosen):
+    path = tmp_path / "s.yaml"
+    path.write_text(json.dumps({"selections": {"s": chosen}, "checks": []}))
+    with pytest.raises(fast.NotSynthetic):
+        fast.load(path)
+
+
+def test_two_queries_that_disagree_fail():
+    check = {"kind": "same", "a": "x", "b": "y"}
+    assert one(Page(query=[rows(5), rows(5.0)]), **check)["ok"]
+    assert not one(Page(query=[rows(5), rows(6)]), **check)["ok"]
+    assert not one(Page(query=[rows(5), rows(None)]), **check)["ok"]
+
+
+def test_a_right_answer_that_is_too_slow_fails():
+    got = one(Page(query=[rows(1, ms=900)]), kind="timed", sql="x", within_ms=500)
+    assert not got["ok"] and "over 500" in got["detail"]
+
+
+def test_an_offer_that_brings_no_indicators_fails():
+    offer = {"id": 1, "name": "R", "scope": {"program_id": 10121}, "covers": [1], "chosen": 1, "also_reads": 0}
+    offers = [ok(workflows=[offer])]
+    good = Page(indicator_workflows=offers, describe=[ok(semantic={"relations": {"sem_indicators": {}}})])
+    assert one(good, kind="offer", covers_all=True)["ok"]
+    assert good.sent[-1] == ("describe/", {"workflow": {"id": 1, "program_id": 10121}})
+    empty = Page(indicator_workflows=offers, describe=[ok(relations={"visits": {}})])
+    assert not one(empty, kind="offer", covers_all=True)["ok"]
+
+
+def test_a_refusal_must_have_its_code_and_say_what_helps():
+    refused = Page(query=[Answer(400, {"error": "table_not_allowed", "message": "Choose a workflow."}, 0.1)])
+    check = {"kind": "refused", "sql": "x", "code": "table_not_allowed"}
+    assert one(refused, says=["workflow"], **check)["ok"]
+    assert not one(refused, says=["column"], **check)["ok"]
+    assert not one(Page(query=[rows(1)]), **check)["ok"]
+
+
+def test_a_check_that_cannot_run_is_a_failure_not_a_crash():
+    assert not one(Page(), kind="timed", sql="x")["ok"]
+
+
+def test_fast_compare_names_what_changed():
+    def result(**checks_):
+        return {"checks": [{"id": k, "ok": o, "ms": ms, "detail": ""} for k, (o, ms) in checks_.items()]}
+
+    before = result(a=(True, 100), b=(False, 1), c=(True, 1000), d=(True, 100))
+    said = fast.compare(result(a=(False, 100), b=(True, 1), c=(True, 4000), d=(True, 180)), before)
+    assert [s.split(":")[0] for s in said] == ["BROKE", "fixed", "slower"]  # d moved, but by nothing worth saying
+
+
+# ---- usage ----
+
+
+def event(sql, opps="1", who="p", **more):
+    return {"sql": sql, "opps": opps, "who": who, "semantic": "not_offered", "ms": "100", **more}
+
+
+def test_usage_counts_queries_over_opportunities_whose_indicators_are_defined():
+    got = usage.summarise(
+        [
+            event("a", semantic="offered", workflow="9", relations='"sem_indicators"', ms="9000"),
+            event("b"),  # opportunity 1 is covered: someone queried it with indicators
+            event("c", opps="2"),
+            event("d", opps="3"),  # covered by a registry on disk
+        ],
+        covered={3},
+    )
+    assert (got["queries"], got["without_a_workflow"], got["covered_without_indicators"]) == (4, 3, 2)
+    assert got["read_indicators"] == 1 and got["ms"]["indicators"]["median"] == 9000
+
+
+def test_usage_counts_a_repeated_query_once_and_keeps_its_failure():
+    got = usage.summarise([event("a"), event("a", error="timeout"), event("a", who="tester")], ours={"tester"})
+    assert got["queries"] == 1 and got["failed_by_cause"] == {"timeout": 1}
+
+
+def test_usage_names_nobody():
+    got = usage.summarise([event("a", who="someone@example.org", opps="777")])
+    assert "someone" not in json.dumps(got) and "777" not in json.dumps(got)
+
+
+def test_usage_compares_shares_not_counts():
+    base = {"queries": 100, "covered_without_indicators": 30, "read_indicators": 2, "failed": 10}
+    said = usage.compare({**base, "queries": 200}, base)
+    assert said[0].startswith("covered without indicators: 30% -> 15%")
+
+
+def test_registries_on_disk_name_opportunities():
+    assert usage.registry_opportunities()
+
+
+# ---- the command, and the chat tier's additions ----
+
+
+def test_fast_exits_by_result_and_keeps_it(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(page_api, "LabsPage", lambda *_: None)
+    monkeypatch.setattr(fast, "run", lambda *_: {"passed": 1, "total": 2, "seconds": 1, "checks": []})
+    out = tmp_path / "r.json"
+    assert cli.main(["fast", "--out", str(out)]) == 1
+    assert json.loads(out.read_text())["total"] == 2
+    assert cli.main(["fast", "--out", str(out), "--compare", str(out)]) == 1
+    assert "no change" in capsys.readouterr().out
+
+
+def test_no_session_is_said_not_raised(monkeypatch, capsys):
+    def expired(*_):
+        raise page_api.PageError("the labs session has expired: sign in again")
+
+    monkeypatch.setattr(page_api, "LabsPage", expired)
+    assert cli.main(["fast"]) == 2
+    assert "sign in again" in capsys.readouterr().err
+
+
+def test_truth_is_read_with_the_pages_workflow():
+    asked = []
+
+    class Labs:
+        def query(self, sql, ids, max_rows, workflow=None):
+            asked.append(workflow)
+            return {"columns": ["n"], "rows": [[1]]}
+
+    chat = suite.load(SCENARIOS / "synthetic.yaml")[0]
+    suite.resolve_truth(chat, Labs())
+    assert asked == [{"id": 9027, "program_id": 10121}] and not chat.truth_error
+
+
+def test_sql_check_wants_an_indicator_table_really_read():
+    def turn(sql, failed=False):
+        t = TurnCapture(say="q")
+        t.tool_calls = [{"short": "data_query", "input": {"sql": sql}, "is_error": failed}]
+        return t
+
+    spec = {"sql": {"reads": "sem_"}}
+    assert checks.run(spec, turn('select value from "sem_indicators"'), {}).passed
+    assert not checks.run(spec, turn("select 1 from visits -- not sem_baby"), {}).passed
+    assert not checks.run(spec, turn("select 1 from sem_baby", failed=True), {}).passed

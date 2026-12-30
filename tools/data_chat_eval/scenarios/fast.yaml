@@ -1,0 +1,146 @@
+# The fast tier (fast.py): about a minute, no agent turns. Synthetic data only.
+#
+# Program 10121 "KMC (Synthetic) Oct 2026": 12 opportunities, ~60,000 generated visits.
+# Workflow 9027 is its program report. Budgets are the server's time on that data, set at
+# about twice what was measured on 30 December 2026; the statement limit is 20,000 ms.
+
+selections:
+  program: { program_ids: [10121] }
+  opportunities:
+    {
+      opportunity_ids:
+        [
+          10122,
+          10123,
+          10124,
+          10125,
+          10126,
+          10127,
+          10128,
+          10129,
+          10130,
+          10131,
+          10132,
+          10133,
+        ],
+    }
+  one_opportunity: { opportunity_ids: [10132] }
+  no_report: { opportunity_ids: [10120] }
+  workflow: { workflow: { id: 9027, program_id: 10121 } }
+
+checks:
+  # ---- what a selection offers ----
+  - id: raw-selection-has-no-indicators
+    about: choosing a program gives visits only, which is why the offer exists
+    kind: describe
+    over: program
+    has: [visits]
+    lacks: [sem_indicators]
+    within_ms: 6000
+  - id: workflow-brings-indicators
+    kind: describe
+    over: workflow
+    has: [visits, p_children, sem_baby, sem_indicators]
+    within_ms: 6000
+
+  # ---- the offer ----
+  - id: offer-for-a-program
+    kind: offer
+    over: program
+    covers_all: true
+    within_ms: 5000
+  - id: offer-for-its-opportunities
+    about: the program's report is found though the program itself was not chosen
+    kind: offer
+    over: opportunities
+    covers_all: true
+    within_ms: 5000
+  - id: offer-closest-fit
+    about: for one opportunity, its own report comes before the program's
+    kind: offer
+    over: one_opportunity
+    covers_all: true
+    closest_fit: true
+    within_ms: 5000
+  - id: no-offer-without-a-report
+    kind: offer
+    over: no_report
+    none: true
+    within_ms: 5000
+
+  # ---- right answers ----
+  - id: visits-per-opportunity-add-up
+    kind: same
+    over: program
+    a: select count(*) from visits
+    b: select sum(n) from (select count(*) as n from visits group by opportunity_id) t
+  - id: indicators-match-the-rows-behind-them
+    about: three indicators against the same measure worked out from sem_baby
+    kind: same
+    over: workflow
+    heavy: true
+    a: >-
+      select max(value) filter (where indicator = 'median_birthweight'),
+      max(denominator) filter (where indicator = 'total_cases'),
+      max(value - numerator / nullif(denominator, 0)) filter (where indicator = 'lost_by_day_28')
+      from sem_indicators where grain = 'programme'
+    b: >-
+      select percentile_cont(0.5) within group (order by birth_weight_g), count(*), 0 from sem_baby
+    within_ms: 19000
+  - id: grains-add-up
+    about: the opportunities' cases sum to the program's
+    kind: same
+    over: workflow
+    heavy: true
+    a: >-
+      select sum(denominator) filter (where grain = 'opportunity') from sem_indicators
+      where indicator = 'total_cases'
+    b: >-
+      select max(denominator) from sem_indicators where indicator = 'total_cases' and grain = 'programme'
+    within_ms: 19000
+
+  # ---- errors that help ----
+  - id: error-names-the-missing-column
+    kind: refused
+    over: one_opportunity
+    sql: select nope from visits
+    code: invalid_sql
+    says: [nope]
+  - id: error-indicators-without-a-workflow
+    kind: refused
+    over: one_opportunity
+    sql: select * from sem_indicators
+    code: table_not_allowed
+    says: [workflow]
+  - id: error-other-tables
+    kind: refused
+    over: one_opportunity
+    sql: select * from users_user
+    code: table_not_allowed
+
+  # ---- speed ----
+  - id: speed-count
+    kind: timed
+    over: program
+    sql: select count(*), count(distinct username) from visits
+    within_ms: 1500
+  - id: speed-by-month
+    kind: timed
+    over: program
+    sql: select date_trunc('month', visit_date), status, count(*) from visits group by 1, 2 order by 1
+    within_ms: 1500
+  - id: speed-one-form-field
+    kind: timed
+    over: program
+    sql: >-
+      select opportunity_id, avg((form_json #>> '{form,anthropometric,child_weight_visit}')::numeric)
+      from visits where status = 'approved' group by 1
+    within_ms: 6000
+  - id: speed-indicators
+    about: the program's own numbers, the thing the offer sends people to
+    kind: timed
+    over: workflow
+    heavy: true
+    repeat: 1
+    sql: select indicator, value from sem_indicators where grain = 'programme'
+    within_ms: 19000

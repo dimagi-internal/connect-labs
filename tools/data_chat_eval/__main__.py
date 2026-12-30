@@ -1,6 +1,9 @@
-"""Run the data chat eval: ``python -m tools.data_chat_eval [run] [options]``.
+"""Check how the Data page performs: ``python -m tools.data_chat_eval [command] [options]``.
 
-Steps: preflight (ace's labs session, labs PAT, canopy PAT), prepare (load each page's
+``fast`` checks answers, errors and speed through the page's API in about a minute; ``usage`` reads
+how real queries went, from the audit log; ``run`` (the default) chats with the agent.
+
+Steps of ``run``: preflight (ace's labs session, labs PAT, canopy PAT), prepare (load each page's
 synthetic opportunities into labs' visit cache, one at a time), ground truth (``data_query``
 as ace), drive each scenario in a headless browser, check, judge, report. See README.md.
 """
@@ -9,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -17,12 +21,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SUITE = HERE / "scenarios" / "kmc.yaml"
+FAST_SUITE = HERE / "scenarios" / "fast.yaml"
 RUNS = HERE / "runs"
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.data_chat_eval", description=__doc__)
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "preflight"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "preflight", "fast", "usage"])
     ap.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     ap.add_argument("--only", nargs="*", help="scenario ids (or prefixes) to run")
     ap.add_argument(
@@ -39,17 +44,31 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=None, help="run directory (default runs/<timestamp>)")
     ap.add_argument("--no-spaces", action="store_true", help="skip the data space scenarios")
     ap.add_argument("--no-containment", action="store_true", help="skip the direct-MCP containment probes")
+    ap.add_argument("--compare", type=Path, help="fast, usage: an earlier result (JSON) to compare with")
+    ap.add_argument("--days", type=int, default=14, help="usage: how far back to read")
+    ap.add_argument("--aws-profile", help="usage: the AWS profile to read the logs with")
+    ap.add_argument("--leave-out", nargs="*", default=[], help="usage: labs usernames of test accounts")
     args = ap.parse_args(argv)
+    if args.command in ("fast", "usage"):
+        return measure(args)
 
     import yaml
 
-    from . import canopy_api, containment, labs_mcp, spaces, suite
+    from . import canopy_api, containment, labs_mcp, page_api, spaces, suite
+    from .driver import SESSION_FILE
 
-    mcp = labs_mcp.LabsMCP()
+    as_page = bool(os.environ.get("LABS_EVAL_SESSION"))
+    if as_page:  # someone else's session: ace's MCP token is not theirs to use
+        mcp = page_api.LabsPage(SESSION_FILE)
+    else:
+        mcp = labs_mcp.LabsMCP()
     scenarios = suite.load(args.suite, mcp)
     raw_suite = yaml.safe_load(args.suite.read_text())
     space_scenarios = [] if args.no_spaces else spaces.load(raw_suite)
     probe_scenarios = [] if args.no_containment else containment.load(raw_suite)
+    if as_page and (space_scenarios or probe_scenarios):
+        print("data space and containment scenarios need ace's MCP token; skipped", file=sys.stderr)
+        space_scenarios, probe_scenarios = [], []
     if args.only:
         scenarios = [s for s in scenarios if any(s.id == o or s.id.startswith(o) for o in args.only)]
         space_scenarios = [s for s in space_scenarios if any(s.id == o or s.id.startswith(o) for o in args.only)]
@@ -67,7 +86,11 @@ def main(argv=None) -> int:
             print(f"{s.id:28} {'containment':13} probes      {s.title}\n{'':28} program {s.program_id}")
         return 0
 
-    problems, who = preflight(mcp, canopy_api.CanopyAPI())
+    if as_page:  # LabsPage has already proved the session
+        problems = [] if canopy_api.CanopyAPI().me() else ["no canopy token (CANOPY_WEB_PAT): no tool-call record"]
+        who = "LABS_EVAL_SESSION"
+    else:
+        problems, who = preflight(mcp, canopy_api.CanopyAPI())
     for p in problems:
         print(f"preflight: {p}", file=sys.stderr)
     if args.command == "preflight" or any(p.startswith("FATAL") for p in problems):
@@ -156,6 +179,33 @@ def main(argv=None) -> int:
     return 0 if all(e["status"] == "PASS" for e in entries) else 1
 
 
+def measure(args) -> int:
+    """The tiers without a chat: one JSON result, printed, kept, and compared when asked."""
+    from . import fast, page_api, usage
+    from .driver import SESSION_FILE
+
+    try:
+        if args.command == "fast":
+            tier = fast
+            suite_file = FAST_SUITE if args.suite == DEFAULT_SUITE else args.suite
+            result = fast.run(page_api.LabsPage(SESSION_FILE), fast.load(suite_file), args.only)
+        else:
+            tier = usage
+            result = usage.run(args.days, profile=args.aws_profile, ours=set(args.leave_out))
+    except (page_api.PageError, fast.NotSynthetic, usage.AWSError) as e:
+        print(f"{args.command}: {e}", file=sys.stderr)
+        return 2
+    print(tier.text(result))
+    if args.compare:
+        changed = tier.compare(result, json.loads(args.compare.read_text()))
+        print(f"\nsince {args.compare.name}:\n  " + ("\n  ".join(changed) or "no change"))
+    out = args.out or RUNS / f"{args.command}-{datetime.now():%Y%m%d-%H%M%S}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=1))
+    print(f"\nresult: {out}")
+    return 0 if result.get("passed") == result.get("total") else 1
+
+
 def preflight(mcp, canopy) -> tuple[list[str], str]:
     """What would make the run meaningless, said before spending any agent turns."""
     from .driver import SESSION_FILE
@@ -218,7 +268,9 @@ def run_one(scenario, run_dir: Path, args) -> dict:
         return entry
     print(f"[{scenario.id}] driving {scenario.page.url}", flush=True)
     cap = PanelDriver(out, headed=args.headed, turn_timeout=args.turn_timeout).run(
-        scenario.page.url, [suite.render(t.say, scenario.truth) for t in scenario.turns]
+        scenario.page.url,
+        [suite.render(t.say, scenario.truth) for t in scenario.turns],
+        frozenset(i for i, t in enumerate(scenario.turns) if t.take_offer),
     )
     data = dump(cap)
     (out / "capture.json").write_text(json.dumps(data, indent=1))

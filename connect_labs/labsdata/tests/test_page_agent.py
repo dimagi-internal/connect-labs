@@ -144,3 +144,37 @@ def test_a_ready_sensitive_data_agent_still_wins_on_generated_data(canopy_agents
         here = canopy_panel.data_page_agent(opportunity_ids=[10131])
     assert here.ok and here.page_agent.agent == "labsdata"
     assert here.page_agent.runner_requirements == ("sensitive_data",)
+
+
+def test_the_synthetic_data_agent_can_be_asked_for_but_never_beside_production_data(
+    canopy_agents, fake_canopy, settings
+):
+    settings.LABS_SYNTHETIC_DATA_AGENT = "labsdata-nozdr"
+    canopy_agents("ace", offered=["labsdata", "labsdata-nozdr"])
+    fake_canopy.declare_sensitive("labsdata")
+
+    def asked(ids):
+        return canopy_panel.data_page_agent(opportunity_ids=ids, prefer_synthetic=True).page_agent.agent
+
+    with _generated({10131}):
+        assert asked([10131]) == "labsdata-nozdr"
+        assert asked([10131, 951]) == "labsdata"
+        assert asked([]) == "labsdata"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "query, preferred", [("&assistant=synthetic", True), ("&assistant=other", False), ("", False)]
+)
+def test_the_page_passes_on_what_it_opened_on_and_whether_it_was_asked(client, django_user_model, query, preferred):
+    client.force_login(django_user_model.objects.create_user(username="synthetic-asker", password="x"))
+    opp = Opportunity(id=OPP.id, name=OPP.name, llo=OPP.llo, program_id=77)
+    with (
+        mock.patch.object(scope, "directory", return_value={opp.id: opp}),
+        mock.patch.object(canopy_panel, "data_page_agent") as chosen,
+        mock.patch.object(canopy_panel, "panel", return_value=None),
+    ):
+        assert client.get(f"/labs/data/?programs=77{query}").status_code == 200
+    # A program is its opportunities: the choice is made on every one of them.
+    assert list(chosen.call_args.kwargs["opportunity_ids"]) == [opp.id]
+    assert chosen.call_args.kwargs["prefer_synthetic"] is preferred

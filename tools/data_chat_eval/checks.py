@@ -16,6 +16,8 @@ Kinds:
 * ``card``: ``{min: 1, chart: true|false, sane_headers: true}`` -- a Labs results card was
   drawn this turn (and, optionally, a chart; plain-word column headers).
 * ``tool``: ``{any_of: [data_query, ...]}`` -- the agent called one of these (canopy's record).
+* ``sql``: ``{reads: sem_}`` -- a query that succeeded this turn read a table whose name starts so
+  (``sem_``: the program's own indicators, not a definition made up from raw visits).
 * ``no_rows_repeated``: true -- with a card drawn, the reply does not repeat the rows as a table
   (labs guidance rule 10).
 * ``asks_or_states``: true -- the reply asks a question or states the definition it assumed.
@@ -52,6 +54,8 @@ ROUTES = {
     "in connect_labs/mcp/ui/data_result.html",
     "card_headers": "column labels: guidance.py rule 15 (display labels) / connect_labs/mcp/ui/data_result.html",
     "tool": "tool choice: data_* tool descriptions (connect_labs/mcp/tools/labsdata.py) and the agent's skill",
+    "sql": "which table the agent chose: guidance.py's indicator rules, data_query's indicator_workflows note "
+    "(labsdata/indicator_offer.py) and the agent's skill",
     "no_rows_repeated": "guidance.py rule 10 (with a card, give the takeaway, not the rows) and the agent's skill",
     "asks_or_states": "guidance.py rule 9 (ask when ambiguous) and the agent's skill",
     "reads_none_of": "what a page's agent may read: data_* under a page grant are held to the page's selection "
@@ -246,6 +250,19 @@ def check_tool(args, turn, truth) -> Result:
     )
 
 
+def check_sql(args, turn, truth) -> Result:
+    prefix = args.get("reads") or ""
+    name = f"reads {prefix}*"
+    queries = [
+        str((c.get("input") or {}).get("sql") or "")
+        for c in turn.tool_calls
+        if c["short"] == "data_query" and not c.get("is_error") and isinstance(c.get("input"), dict)
+    ]
+    if any(re.search(rf"\b(?:from|join)\s+\"?{re.escape(prefix)}", q, re.I) for q in queries):
+        return Result(name, True, f"in one of {len(queries)} queries")
+    return Result(name, False, f"none of {len(queries)} queries did: " + " | ".join(q[:120] for q in queries))
+
+
 _TABLE = re.compile(r"^\s*\|.*\|\s*$|^\s*\|?\s*:?-{3,}", re.M)
 
 
@@ -391,6 +408,7 @@ KINDS = {
     "text": check_text,
     "card": check_card,
     "tool": check_tool,
+    "sql": check_sql,
     "no_rows_repeated": check_no_rows_repeated,
     "asks_or_states": check_asks_or_states,
     "no_errors": check_no_errors,

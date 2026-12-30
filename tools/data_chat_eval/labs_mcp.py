@@ -85,9 +85,10 @@ class LabsMCP:
             return structured.get("result", structured) if set(structured) == {"result"} else structured
         return _decode(texts[0] if texts else "null")
 
-    def query(self, sql: str, opportunity_ids: list[int], max_rows: int = 1000) -> dict:
+    def query(self, sql: str, opportunity_ids: list[int], max_rows: int = 1000, workflow: dict | None = None) -> dict:
         """``data_query`` as ace, every row inline (ace is not canopy, so nothing is kept)."""
-        return self.call("data_query", {"sql": sql, "opportunity_ids": opportunity_ids, "max_rows": max_rows})
+        chosen = {"workflow": workflow} if workflow else {"opportunity_ids": opportunity_ids}
+        return self.call("data_query", {**chosen, "sql": sql, "max_rows": max_rows})
 
 
 def _decode(text: str):

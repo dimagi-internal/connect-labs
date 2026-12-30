@@ -1,6 +1,6 @@
 """Unit tests for the harness's pure parts (no browser, no network).
 
-Not collected by CI (it runs ``pytest connect_labs/`` only): run them with
+CI runs them ("Run the tooling's tests" in ci.yml); here:
 ``pytest -p no:django tools/data_chat_eval/tests``.
 """
 

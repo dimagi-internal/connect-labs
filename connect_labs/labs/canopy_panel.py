@@ -264,15 +264,22 @@ def availability(choice: str, reads: Reads, *, ticks=None, listing=_UNSET) -> Av
     return Availability(True, slug, read_only, (), page_agent)
 
 
-def data_page_agent(reads: Reads = None, opportunity_ids=()) -> Availability:
+def data_page_agent(reads: Reads = None, opportunity_ids=(), prefer_synthetic: bool = False) -> Availability:
     """The Data pages' agent: the agent for data work (``canopy_settings.data_agent``),
     always on sensitive-data runners. With none, no agent: a Data page reads raw visits,
     so it never falls back to the default agent or to an ordinary runner -- except a page
     opened on ``opportunity_ids`` that are ALL generated synthetic data
-    (``synthetic_data_page_agent``)."""
+    (``synthetic_data_page_agent``).
+
+    ``prefer_synthetic``: the person asked for that synthetic-data agent even though the other is
+    ready (testing). It changes which agent is tried first and nothing about when it may be had."""
     reads = reads or NO_VISIT_DATA
     ticks = canopy_settings.current()
     listing = canopy_settings.site_agents()
+    if prefer_synthetic:
+        asked_for = synthetic_data_page_agent(opportunity_ids, ticks=ticks, listing=listing)
+        if asked_for.ok:
+            return asked_for
     slug = canopy_settings.data_agent(ticks, listing)
     if not slug:
         here = Availability(False, reasons=(f"no agent for data work is shown: tick one in {ADMIN_PAGE}",))
