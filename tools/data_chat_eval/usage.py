@@ -130,6 +130,8 @@ def summarise(rows: list[dict], *, ours: set[str] = frozenset(), covered: set[in
     return {
         "queries": len(every),
         "people": len({q.get("who") for q in every}),
+        # One person's afternoon can be most of a window: a share that leans on them says little.
+        "most_by_one_person": max(Counter(q.get("who") for q in every).values(), default=0),
         "by_source": dict(Counter(q.get("source") or "unknown" for q in every)),
         "with_indicators_available": sum(q.get("semantic") == "offered" for q in every),
         "read_indicators": sum(_reads(q) == "indicators" for q in every),
@@ -177,7 +179,7 @@ def text(result: dict) -> str:
     lines = [
         f"{q} queries by {result['people']} people in {result['days']} days"
         + ("" if result["complete"] else " (INCOMPLETE: the log query hit its row limit; use fewer days)"),
-        f"  by source: {result['by_source']}",
+        f"  most by one person: {result['most_by_one_person']}; by source: {result['by_source']}",
         f"  indicators available: {result['with_indicators_available']}; read: {result['read_indicators']}",
         f"  no workflow chosen: {result['without_a_workflow']}, of which at least "
         f"{result['covered_without_indicators']} over opportunities whose indicators are defined",

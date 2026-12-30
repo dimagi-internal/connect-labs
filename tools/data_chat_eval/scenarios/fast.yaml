@@ -45,9 +45,11 @@ checks:
 
   # ---- the offer ----
   - id: offer-for-a-program
+    about: its reports all use one registry and the same pipelines, so one offer says it all
     kind: offer
     over: program
     covers_all: true
+    at_most: 1
     within_ms: 5000
   - id: offer-for-its-opportunities
     about: the program's report is found though the program itself was not chosen

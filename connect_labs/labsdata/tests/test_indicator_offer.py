@@ -25,13 +25,14 @@ def _clear_cache():
     cache.clear()
 
 
-def workflow(wid, opps, *, graded=True, name=None):
+def workflow(wid, opps, *, graded=True, name=None, registry=None):
     inputs = {"builder": "semantic_snapshot"} if graded else {"builder": "other"}
     return SimpleNamespace(
         id=wid,
         name=name or f"Report {wid}",
         opportunity_ids=opps,
-        pipeline_sources=[],
+        pipeline_sources=[{"alias": "visits", "pipeline_id": 70}],
+        registry_source={"registry_id": registry or wid},
         template_type="",
         data={"snapshot_inputs": inputs, "config": {}},
     )
@@ -98,9 +99,29 @@ def test_choosing_opportunities_finds_the_report_their_programme_owns():
 
 
 def test_the_closest_fit_comes_first_and_at_most_three_are_offered():
-    reports = [workflow(9, [1, 2, 3]), workflow(8, [1]), workflow(7, [1, 2]), workflow(6, [1], name="Zed")]
+    reports = [workflow(9, [1, 2, 3]), workflow(8, [1]), workflow(7, [1, 2]), workflow(6, [1])]
     with connect({("program_id", 40): reports}):
-        assert ids(indicator_offer.find(CALLER, chosen(A))) == [8, 6, 7]
+        assert ids(indicator_offer.find(CALLER, chosen(A))) == [6, 8, 7]
+
+
+def test_reports_that_answer_alike_are_offered_once_as_the_longest_standing():
+    copies = [workflow(i, [1, 2], registry=5) for i in (30, 12, 21)]
+    with connect({("program_id", 40): [*copies, workflow(40, [1, 2], registry=6)]}) as seen:
+        assert ids(indicator_offer.find(CALLER, chosen(A, B))) == [12, 40]
+    assert seen.resolved == [12, 40]
+
+
+def test_a_copy_is_offered_when_the_original_would_not_work():
+    copies = [workflow(12, [1], registry=5), workflow(21, [1], registry=5)]
+    with connect({("program_id", 40): copies}, not_held={12}):
+        assert ids(indicator_offer.find(CALLER, chosen(A))) == [21]
+
+
+def test_a_report_with_another_pipeline_is_its_own_offer():
+    other = workflow(21, [1], registry=5)
+    other.pipeline_sources = [{"alias": "visits", "pipeline_id": 71}]
+    with connect({("program_id", 40): [workflow(12, [1], registry=5), other]}):
+        assert ids(indicator_offer.find(CALLER, chosen(A))) == [12, 21]
 
 
 def test_a_report_that_would_not_work_for_this_person_is_not_offered():
