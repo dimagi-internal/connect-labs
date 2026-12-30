@@ -362,11 +362,11 @@ def describe(sem: SemanticRelations) -> dict:
         "graded_as_of": "today, or data_query's `as_of` (a saved run's period end reproduces that run)",
         "relations": {
             sem.entity: {
-                "grain": f"one row per {sem.entity_label} (the registry's entity), every Layer 2 property a column",
+                "grain": f"one row per {sem.entity_label}, with every property the indicator definitions work out",
                 "columns": entity_columns(sem),
             },
             INDICATORS: {
-                "grain": "one row per (grain row, indicator); grains: " + ", ".join(sem.grains),
+                "grain": "one row per indicator and grain; grains: " + ", ".join(sem.grains),
                 "columns": [{"name": n, "type": t, "means": d} for n, t, d in INDICATOR_COLUMNS],
             },
         },

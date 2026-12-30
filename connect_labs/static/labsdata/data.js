@@ -896,12 +896,19 @@
     ta.selectionStart = ta.selectionEnd = start + text.length;
   }
 
-  // The relations the selection can query: visits, and a workflow's pipelines. A
-  // name inserts the relation, a column inserts the column.
+  // The relations the selection can query: the programme's indicators where its workflow
+  // brings them, visits, and a workflow's pipelines. A name inserts the relation, a column
+  // inserts the column, an indicator inserts its name as SQL text.
   function renderTables(data) {
     const box = $('ex-tables');
     box.replaceChildren();
-    const rels = Object.entries(data.relations || {});
+    const semantic = data.semantic || {};
+    const indicators = semantic.indicators || [];
+    // Indicators first: they are what the rest would otherwise be used to rebuild.
+    const rels = [
+      ...Object.entries(semantic.relations || {}).reverse(),
+      ...Object.entries(data.relations || {}),
+    ];
     rels.forEach(([name, rel], i) => {
       const cols = rel.columns.map((c) =>
         el(
@@ -909,7 +916,7 @@
           {
             type: 'button',
             class: 'ex-col',
-            title: `${c.type}${c.means ? ' — ' + c.means : ''}`,
+            title: [c.type, c.means].filter(Boolean).join(' — '),
             onclick: () => insertAtCursor(c.name),
           },
           c.name,
@@ -945,6 +952,33 @@
             ...(i === 0 && rels.length === 1 ? { open: '' } : {}),
           },
           head,
+          name === 'sem_indicators' && indicators.length
+            ? el(
+                'div',
+                { class: 'mt-1' },
+                el(
+                  'div',
+                  { class: 'meta' },
+                  `${indicators.length} indicators, for the indicator column:`,
+                ),
+                indicators.map((m) =>
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'ex-col',
+                      title: [m.title, m.plain || m.definition]
+                        .filter(Boolean)
+                        .join(' — '),
+                      onclick: () =>
+                        insertAtCursor(`'${m.indicator.replace(/'/g, "''")}'`),
+                    },
+                    m.indicator,
+                  ),
+                ),
+                el('div', { class: 'meta mt-1' }, 'Columns:'),
+              )
+            : '',
           el('div', { class: 'mt-1' }, cols),
           stale
             ? el(
