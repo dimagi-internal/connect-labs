@@ -171,9 +171,8 @@ def test_a_run_reads_as_the_person_and_returns_counts_only(client, person):
 
 @pytest.mark.django_db
 def test_the_load_step_loads_what_is_missing_in_its_own_request(client, person):
-    """Loading and reading in one request read an empty campaign on a cold cache: the loader writes inside the
-    request's transaction (ATOMIC_REQUESTS) and the Data query reads over another connection. The page therefore
-    loads first and reads second, and a run never loads."""
+    """Loading and reading in one request read an empty campaign on a cold cache. The page therefore loads
+    first, again while any opportunity is pending, and reads second; a run never loads."""
 
     class Space:
         class selection:
@@ -182,14 +181,20 @@ def test_the_load_step_loads_what_is_missing_in_its_own_request(client, person):
     called = []
     with (
         patch.object(page.spaces, "from_request", lambda caller, **k: Space()),
-        patch.object(page.service, "warm", lambda caller, opps: called.append(len(opps)) or [{"opportunity_id": 1}]),
+        patch.object(
+            page.loads,
+            "load_missing",
+            lambda caller, space: called.append(space)
+            or ([{"opportunity_id": 1, "loaded_visits": 5}, {"opportunity_id": 2, "pending": True}], None),
+        ),
     ):
         resp = client.post(
             reverse("microplans:buildings_reached_load"),
             data=json.dumps({"opps": "1,2"}),
             content_type="application/json",
         )
-    assert resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and called == [2]
+    assert resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and len(called) == 1
+    assert resp.json()["pending"] == 1
 
 
 @pytest.mark.django_db
@@ -200,7 +205,11 @@ def test_a_load_that_failed_is_said_not_answered_with_zeros(client, person):
 
     with (
         patch.object(page.spaces, "from_request", lambda caller, **k: Space()),
-        patch.object(page.service, "warm", lambda caller, opps: [{"opportunity_id": 9, "error": "no Connect token"}]),
+        patch.object(
+            page.loads,
+            "load_missing",
+            lambda caller, space: ([{"opportunity_id": 9, "error": "no Connect token"}], None),
+        ),
     ):
         resp = client.post(
             reverse("microplans:buildings_reached_load"),
@@ -221,7 +230,7 @@ def test_a_run_never_loads(client, person):
 
     with (
         patch.object(page.spaces, "from_request", lambda caller, **k: Space()),
-        patch.object(page.service, "warm", boom),
+        patch.object(page.loads, "load_missing", boom),
         patch.object(page.read, "read_households", lambda *a, **k: []),
         patch.object(
             page.check,

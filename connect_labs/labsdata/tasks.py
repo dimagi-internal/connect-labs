@@ -1,5 +1,5 @@
 """Celery tasks for the Data page: de-identified exports, dictionary scans, kept-table builds,
-and the upkeep of spaces someone is working in."""
+loads of missing data, and the upkeep of spaces someone is working in."""
 
 from __future__ import annotations
 
@@ -32,6 +32,13 @@ def build_kept_table(table_id: int) -> None:
     from .kept import run_build
 
     run_build(table_id)
+
+
+@celery_app.task(acks_late=True, soft_time_limit=50 * 60, time_limit=55 * 60)
+def load_missing(key: str, job: str, user_id: int, ref: dict, missing: list[int], stale: list[int]) -> dict:
+    from .loads import run
+
+    return run(key, job, user_id, ref, missing, stale)
 
 
 @celery_app.task

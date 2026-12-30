@@ -39,6 +39,7 @@ from . import (
     guidance,
     indicator_offer,
     limits,
+    loads,
     pipelines,
     query_advice,
     scope,
@@ -146,20 +147,32 @@ def _token(caller: Caller) -> str | None:
     return None
 
 
-def warm(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
-    """Load any opportunity that has nothing cached, as the caller. Reports, never raises."""
+def missing_visits(opps: list[scope.Opportunity]) -> list[int]:
+    """The opportunities with no visits cached, or not all of them."""
+    return [
+        s["opportunity_id"] for s in fields.cache_status(opps) if not s["cached_visits"] or not s.get("complete", True)
+    ]
+
+
+def warm(caller: Caller, opps: list[scope.Opportunity], *, budget_seconds: float, on_done) -> None:
+    """Load the visits of ``opps``, as the caller, giving ``on_done`` one entry per opportunity.
+    Starts none once ``budget_seconds`` is spent. Reports, never raises for an opportunity. One
+    opportunity can take minutes, so this runs in a worker, never in a request (``loads``)."""
     from connect_labs.labs.analysis.pipeline import AnalysisPipeline
 
+    if not opps:
+        return
+    started = time.monotonic()
     token = _token(caller)
-    report = []
-    pending = [s for s in fields.cache_status(opps) if not s["cached_visits"] or not s.get("complete", True)]
-    if not pending:
-        return report
     if not token:
-        return [{"opportunity_id": s["opportunity_id"], "error": "no Connect token to load with"} for s in pending]
+        for o in opps:
+            on_done({"opportunity_id": o.id, "error": "no Connect token to load with"})
+        return
     analysis = AnalysisPipeline(access_token=token)
-    for s in pending:
-        oid = s["opportunity_id"]
+    for index, o in enumerate(opps):
+        if index and time.monotonic() - started > budget_seconds:
+            return
+        oid = o.id
         try:
             rows = analysis.backend.fetch_raw_visits(
                 opportunity_id=oid,
@@ -168,11 +181,11 @@ def warm(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
                 skip_form_json=True,
                 user=caller.user,
             )
-            report.append({"opportunity_id": oid, "loaded_visits": len(rows or [])})
+            entry = {"opportunity_id": oid, "loaded_visits": len(rows or [])}
         except Exception as e:  # noqa: BLE001 -- one opportunity must not cost the rest
             logger.warning("explorer warm failed for opp %s", oid, exc_info=True)
-            report.append({"opportunity_id": oid, "error": str(e)[:200]})
-    return report
+            entry = {"opportunity_id": oid, "error": str(e)[:200]}
+        on_done(entry)
 
 
 def registries(caller: Caller) -> dict:
@@ -379,20 +392,14 @@ def describe(
     opps = selection.opportunities
     _rebuild_expired(caller, space)
     withheld = not agent_sees_sensitive_rows(for_agent, opps)
-    loaded = warm(caller, opps) if load_missing and not withheld else []
+    # Within a time budget: the rest is pending and carries on in the worker (``loads``).
+    loaded, rebuilt = loads.load_missing(caller, _held(space)) if load_missing and not withheld else ([], None)
     if not withheld:
         # ``visits.flw_name``: the workers' names, fetched as the caller when missing or stale.
         from . import worker_names
 
         worker_names.refresh(_token(caller), [o.id for o in opps])
-    rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
     _mark_held(caller, space)
-    if rebuilt and rebuilt.get("pending") and getattr(space, "saved", False) and not space.through:
-        # The rest are rebuilt in the background, as this person (upkeep): no need to call again.
-        from . import upkeep
-
-        upkeep.request(space.id)
-        rebuilt = {**rebuilt, "refresh_queued": True}
     described = (
         fields.search_fields(fields.describe_fields(opps), field_search)
         if include_fields
@@ -600,17 +607,12 @@ def _rebuild_expired(caller: Caller, space: OpenSpace) -> None:
         logger.warning("could not rebuild the expired tables of space %s", space.id, exc_info=True)
 
 
-def _refill_pipelines(caller: Caller, selection) -> dict | None:
-    """With ``load_missing`` on a workflow: rebuild the pipelines' stored output on every
-    opportunity of ``selection`` (the space's ``Selection``) that has none current (a few per
-    call; ``pipelines.refill``)."""
+def stale_pipeline_opportunities(selection) -> list[int]:
+    """The opportunities where a pipeline of ``selection`` has no current stored output."""
     if not selection.relations:
-        return None
+        return []
     status = engine.pipeline_status(selection.opportunities, selection.relations)
-    stale = sorted({oid for counts in status.values() for oid, n in counts.items() if not n})
-    if not stale:
-        return None
-    return pipelines.refill(caller, selection, stale)
+    return sorted({oid for counts in status.values() for oid, n in counts.items() if not n})
 
 
 def _kept(space: OpenSpace, *, exclude: str | None = None) -> list:

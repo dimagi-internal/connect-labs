@@ -154,9 +154,10 @@ DESCRIBE = dict(
         "submitted form fields (path, fill rate, type, the SQL that reads it, and the values of categorical "
         "fields), the semantic registries that cover these opportunities, and the rules for answering. "
         "Use `field_search` to find a field ('birth', 'delivery', 'weight'). Set `load_missing` to fetch "
-        "opportunities that have nothing cached (can take a minute) and, with a `workflow`, to rebuild its "
+        "opportunities that have nothing cached and, with a `workflow`, to rebuild its "
         "pipelines' stored output where it has expired (a pipeline relation with no rows says why in "
-        "`why_no_rows`; a few opportunities per call -- call again while `pipelines_rebuilt.pending`). "
+        "`why_no_rows`). It answers within about 25 seconds of loading: what is not done is `pending` in `loaded` / "
+        "`pipelines_rebuilt` and carries on in the background, so call again to follow it. "
         "An agent calling through canopy that Labs has not cleared for sensitive data gets structure only on "
         "PRODUCTION opportunities (no values, fill rates or counts)."
     ),

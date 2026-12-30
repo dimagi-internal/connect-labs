@@ -86,9 +86,12 @@ def test_agent_describe_on_sensitive_data_is_structure_only(real_visits, resolve
 
 
 def test_agent_describe_does_not_load_sensitive_data(real_visits, resolved):
-    with mock.patch.object(service, "warm") as warm, mock.patch.object(service, "related_registries", return_value=[]):
+    with (
+        mock.patch.object(service.loads, "load_missing") as load,
+        mock.patch.object(service, "related_registries", return_value=[]),
+    ):
         service.describe(_caller(), spaces.generate(_caller(), [REAL.id]), load_missing=True, for_agent=True)
-    warm.assert_not_called()
+    load.assert_not_called()
 
 
 def test_the_person_describe_keeps_values(real_visits, resolved):

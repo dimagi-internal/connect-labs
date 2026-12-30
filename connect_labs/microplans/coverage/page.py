@@ -22,7 +22,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.generic import TemplateView
 
 from connect_labs.labs.access.scopes import Caller
-from connect_labs.labsdata import service, spaces
+from connect_labs.labsdata import loads, spaces
 from connect_labs.labsdata.engine import QueryError
 from connect_labs.labsdata.scope import ScopeError
 from connect_labs.microplans.coverage import check
@@ -47,20 +47,23 @@ def _caller(request) -> Caller:
 def load(request, body: dict) -> dict:
     """Load the visits of any named opportunity that has nothing cached, as the person asking.
 
-    This is its own request on purpose: the loader writes the cache inside the request's transaction
-    (ATOMIC_REQUESTS), and the Data query reads over its own connection, which cannot see rows that are not
-    committed yet. Loading and reading in one request therefore read an empty campaign on a cold cache (seen on the
-    live deploy). The page calls this, waits for it to answer (the commit), then calls ``run``."""
+    A large campaign takes minutes, so this answers within a time budget (``labsdata.loads``) and says how many
+    opportunities are still ``pending``; the page calls it again until none is, then calls ``run``. Never in
+    one request with the reading: that read an empty campaign on a cold cache."""
     opp_ids = parse_ids(body.get("opps"))
     caller = _caller(request)
     space = spaces.from_request(caller, opportunity_ids=opp_ids)
-    loaded = service.warm(caller, space.selection.opportunities)
+    loaded, _pipelines = loads.load_missing(caller, space)
     failed = [r for r in loaded if r.get("error")]
     if failed:
         raise BadRequest(
             "could not load " + "; ".join(f"opportunity {r['opportunity_id']}: {r['error']}" for r in failed)
         )
-    return {"opportunities": [o.id for o in space.selection.opportunities], "loaded": loaded}
+    return {
+        "opportunities": [o.id for o in space.selection.opportunities],
+        "loaded": loaded,
+        "pending": sum(1 for r in loaded if r.get("pending")),
+    }
 
 
 def run(request, body: dict) -> dict:

@@ -107,7 +107,9 @@ def test_warming_replaces_a_short_copy(forms):
         mock.patch.object(service, "_token", return_value="t"),
         mock.patch("connect_labs.labs.analysis.pipeline.AnalysisPipeline", return_value=analysis),
     ):
-        report = service.warm(scopes.Caller(access_token="t"), [OPP])
+        assert service.missing_visits([OPP]) == [OPP.id]
+        report = []
+        service.warm(scopes.Caller(access_token="t"), [OPP], budget_seconds=60, on_done=report.append)
     assert report == [{"opportunity_id": OPP.id, "loaded_visits": 50}]
 
 
