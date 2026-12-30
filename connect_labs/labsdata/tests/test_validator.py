@@ -29,6 +29,7 @@ def _refused(sql):
         "SELECT date_trunc('month', visit_date) m, COUNT(*) FROM visits WHERE username LIKE '%a%' GROUP BY 1",
         "SELECT a FROM (SELECT 1 AS a FROM visits) s UNION ALL SELECT 2",
         'SELECT * FROM "visits"',
+        "SELECT llo, GROUPING(llo) AS total, COUNT(*) FROM visits GROUP BY GROUPING SETS ((llo), ())",
     ],
 )
 def test_allowed(sql):

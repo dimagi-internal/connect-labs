@@ -35,6 +35,11 @@ def ace_canopy_token() -> str | None:
     return None
 
 
+def _waiting_grant(resp, agent: str) -> dict | None:
+    waiting = resp.json() if resp.status_code == 200 else []
+    return next((g for g in waiting if g.get("agent") == agent and g.get("requested")), None)
+
+
 class CanopyAPI:
     def __init__(self, token: str | None = None, base: str = DEFAULT_BASE):
         token = token or ace_canopy_token()
@@ -56,12 +61,15 @@ class CanopyAPI:
         reason)`` when canopy refused, ``(False, "")`` when nothing is waiting."""
         try:
             resp = self._http.get(f"{self.base}/api/me/host-grants/waiting")
-            waiting = resp.json() if resp.status_code == 200 else []
-            grant = next((g for g in waiting if g.get("agent") == agent and g.get("requested")), None)
+            grant = _waiting_grant(resp, agent)
             if grant is None:
                 return False, ""
             done = self._http.post(f"{self.base}/api/me/host-grants/{grant['id']}/confirm-as-agent", json={})
             if done.status_code < 300:
+                return True, ""
+            # Another conversation of the same run may have confirmed it in between: then nothing waits.
+            again = self._http.get(f"{self.base}/api/me/host-grants/waiting")
+            if again.status_code == 200 and _waiting_grant(again, agent) is None:
                 return True, ""
             return False, str(done.json().get("detail") or f"HTTP {done.status_code}")
         except (httpx.HTTPError, ValueError):
