@@ -215,6 +215,8 @@ class PanelDriver:
                 if session and canopy_api.turn_finished(session, text, index):
                     turn.finished, turn.status = True, session.get("turn_status") or {}
                     break
+                if session and canopy_api.never_ran(session):
+                    raise Blocked(self.canopy.why_not_run(cap.session_id) or "canopy ended the turn before it ran")
             else:
                 running = frame.get_by_role("button", name="stop").count() > 0
                 stable = stable + 1 if (panel == last_text and not running) else 0

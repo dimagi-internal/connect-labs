@@ -84,6 +84,11 @@ BLOCKED_ROUTES = (
         "labs: the workflow's opportunities are not all GENERATED synthetic data "
         "(labs/synthetic/provenance.py), so its agent needs 'Sensitive data' ticked in Labs Admin › Canopy agents",
     ),
+    (
+        "access list",
+        "canopy: the agent's access list (canopy.dimagi.com, the agent's settings) must name this visitor, or "
+        "everyone in the workspace, for its connect-labs site",
+    ),
     ("labs session has expired", "harness setup: run the ace plugin's /ace:labs-login"),
 )
 

@@ -48,6 +48,15 @@ class CanopyAPI:
         resp = self._http.get(f"{self.base}/api/me/")
         return resp.json() if resp.status_code == 200 else None
 
+    def why_not_run(self, session_id: str) -> str:
+        """Why canopy ended this conversation's newest turn without running it, in its own words."""
+        try:
+            resp = self._http.get(f"{self.base}/api/harness/turns/", params={"limit": 30})
+        except httpx.HTTPError:
+            return ""
+        turns = resp.json() if resp.status_code == 200 else []
+        return next((t.get("result_note") or "" for t in turns if t.get("canopy_session_id") == session_id), "")
+
     def session(self, session_id: str) -> dict | None:
         if not self.enabled:
             return None
@@ -84,6 +93,14 @@ def turn_finished(session: dict, user_text: str, ordinal: int | None = None) -> 
         return False  # our message has not landed yet
     status = session.get("turn_status") or {}
     return status.get("state") in TERMINAL and bool(status.get("settled", True)) and not session.get("running")
+
+
+def never_ran(session: dict) -> bool:
+    """Whether canopy ended the turn before anyone took it up, so no message will ever land
+    (the asker is not on the agent's access list, say). Waiting longer changes nothing."""
+    status = session.get("turn_status") or {}
+    ended = status.get("state") in TERMINAL and bool(status.get("settled", True))
+    return ended and not status.get("claimed_at") and not session.get("messages")
 
 
 def turn_slice(session: dict, user_text: str, ordinal: int | None = None) -> list[dict]:

@@ -9,7 +9,7 @@ Each check in ``scenarios/fast.yaml`` makes one or two calls and says what a rig
 * ``refused``: SQL that must fail with ``code``, and a message containing ``says``.
 * ``timed``: a query run ``repeat`` times; the median is what is compared.
 
-A check fails on a wrong answer, or over ``within_ms`` (the server's own time where it reports one,
+A check fails on a wrong answer, or over ``within_ms`` twice running (the server's own time where it reports one,
 else the whole call). ``compare`` puts two runs side by side. Only synthetic opportunities
 are ever read: a run stops before its first query when the suite names any other.
 """
@@ -153,12 +153,21 @@ def run(page, suite: dict, only: list[str] | None = None) -> dict:
     checks = [c for c in suite["checks"] if not only or any(c["id"].startswith(o) for o in only)]
     started = time.monotonic()
 
-    def one(check):
+    def once(check):
         try:
-            ok, detail, ms = KINDS[check["kind"]](page, suite["selections"][check["over"]], check)
+            return KINDS[check["kind"]](page, suite["selections"][check["over"]], check)
         except Exception as e:  # noqa: BLE001 -- a check that could not run is a failed check
-            ok, detail, ms = False, f"{type(e).__name__}: {e}"[:200], 0.0
+            return False, f"{type(e).__name__}: {e}"[:200], 0.0
+
+    def one(check):
+        ok, detail, ms = once(check)
         limit = check.get("within_ms")
+        if ok and limit and ms > limit:
+            # A server just deployed answers its first requests slowly. Slow twice is slow; slow
+            # once is said and passes.
+            first = ms
+            ok, detail, ms = once(check)
+            detail = f"{detail} (first try {first:.0f} ms)"
         if ok and limit and ms > limit:
             ok, detail = False, f"took {ms:.0f} ms, over {limit}. {detail}"
         return {"id": check["id"], "about": check.get("about", ""), "ok": ok, "ms": round(ms), "detail": detail}
