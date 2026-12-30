@@ -40,6 +40,7 @@ from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace import programs, queries
 from connect_labs.marketplace.responses import personal_question_ids
 
+from .. import outline
 from ..tool_registry import MCPToolError, register
 
 logger = logging.getLogger(__name__)
@@ -163,13 +164,26 @@ def marketplace_orgs_get(user, slugs: list[str], include_contacts: bool = False)
     return {"organizations": found, "count": len(found), "not_found": missing}
 
 
+#: What `marketplace_rounds_list` leaves out of a round until `include` names it.
+ROUND_PARTS = ("description", "goals", "question_details")
+#: Tried in turn when a round's question texts are too long for one answer.
+TEXT_CHARS = (300, 200, 120, 60)
+
+
 @register(
     name="marketplace_rounds_list",
     description=(
         "List the EOI and RFP rounds in the labs marketplace — what each is for, "
-        "when it opened and closed, and how many organisations answered. Pass "
-        "`slug` for one round with its `questions` and its follow-up forms' (a list "
-        "gives only each `question_count`), and `include_applicants` to get the "
+        "when it opened and closed, when it was last imported, and how many "
+        "organisations answered. Pass `slug` for one round with its `questions` and "
+        "its follow-up forms' as {id, text} (a list gives only each "
+        "`question_count`), and, for those who may read its answers, the `warnings` "
+        "about answers not arriving. CHANGED 30 December 2026: a round's long parts "
+        "come only when `include` names them; `not_included` gives the length in "
+        "characters of each one left out, and one that is not there and not in "
+        "`not_included` does not exist. Where even the texts are too long for one "
+        "answer they are shortened to `question_texts_cut_at` characters; the ids "
+        "never are. Pass `include_applicants` to get the "
         "organisations that answered it with what became of each (whether they "
         "went on to deliver). This is how 'draft something for each org in THIS "
         "EOI' resolves the round the person is looking at: the round page "
@@ -194,6 +208,15 @@ def marketplace_orgs_get(user, slugs: list[str], include_contacts: bool = False)
                     "otherwise, and no question needs every applicant of every round."
                 ),
             },
+            "include": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(ROUND_PARTS)},
+                "description": (
+                    "Long parts to give in full; requires `slug`. `description`: the round's description. "
+                    "`goals`: what it set out to achieve. `question_details`: each of its `questions` with its "
+                    "type, options, help, section, grid and the forms that ask it."
+                ),
+            },
         },
         "additionalProperties": False,
     },
@@ -203,7 +226,13 @@ def marketplace_rounds_list(
     slug: str = None,
     open_only: bool = False,
     include_applicants: bool = False,
+    include: list[str] | None = None,
 ) -> dict[str, Any]:
+    named = set(include or [])
+    if unknown := sorted(named - set(ROUND_PARTS)):
+        raise MCPToolError("INVALID_ARGUMENT", f"`include` takes {', '.join(ROUND_PARTS)}; not {', '.join(unknown)}.")
+    if named and not slug:
+        raise MCPToolError("INVALID_ARGUMENT", "`include` needs a `slug`: it gives one round's long parts.")
     if include_applicants and not slug:
         raise MCPToolError(
             "INVALID_ARGUMENT",
@@ -217,10 +246,12 @@ def marketplace_rounds_list(
     rounds = queries.open_rounds() if open_only else queries.rounds_with_counts()
     if slug:
         rounds = rounds.filter(slug=slug)
-    if include_applicants:
-        from connect_labs.solicitations import access
+    from connect_labs.marketplace import intake
+    from connect_labs.solicitations import access
 
-        round_ = rounds.select_related("owner_org").first()
+    rounds = rounds.select_related("owner_org")
+    if include_applicants:
+        round_ = rounds.first()
         if round_ is not None and not access.can_read_round_responses(user, round_):
             raise MCPToolError(
                 "PERMISSION_DENIED",
@@ -242,12 +273,9 @@ def marketplace_rounds_list(
             "application_deadline": (round_.application_deadline.isoformat() if round_.application_deadline else None),
             "decision_on": round_.decision_on.isoformat() if round_.decision_on else None,
             "scope_of_work": round_.scope_of_work or "",
-            "description": round_.description or "",
             "contact_email": round_.contact_email or "",
             "target_countries": round_.target_countries or "",
             "priority_countries": round_.priority_countries or [],
-            # What the round set out to achieve (`marketplace_round_goals_set`); {} when none.
-            "goals": round_.goals or {},
             # Where follow-ups come from (`marketplace_round_followups_set`), without the
             # sheet's address; each form's question ids once it has been read.
             "followup_forms": [
@@ -265,9 +293,24 @@ def marketplace_rounds_list(
             "organisations": round_.organisations,
             "unresolved": round_.unresolved,
             "question_count": len(round_.questions or []),
+            "last_ingested_at": round_.last_ingested_at.isoformat() if round_.last_ingested_at else None,
         }
+        # What the round set out to achieve is `goals` (`marketplace_round_goals_set`); {} when none.
+        long_parts = {"description": round_.description or "", "goals": round_.goals or {}}
+        # An empty part is given: it says there is none.
+        row.update({part: value for part, value in long_parts.items() if part in named or not value})
+        left_out = {part: outline.size(value) for part, value in long_parts.items() if part not in row}
+        questions = list(round_.questions or [])
+        if questions and "question_details" not in named:
+            left_out["question_details"] = outline.size(questions)
+            questions = [{"id": q["id"], "text": q.get("text", "")} for q in questions]
+        if left_out:
+            row["not_included"] = left_out
         if slug:
-            row["questions"] = list(round_.questions or [])
+            row["questions"] = questions
+            # The round's page shows these to the same people.
+            if access.can_read_round_responses(user, round_):
+                row["warnings"] = intake.report(round_)["warnings"]
         if include_applicants:
             row["applicants"] = [
                 {
@@ -285,12 +328,39 @@ def marketplace_rounds_list(
 
     if slug and not out:
         raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
+    if slug and "question_details" not in named:
+        out = [_with_texts_that_fit(out[0])]
     return {"rounds": out, "count": len(out)}
+
+
+def _with_texts_that_fit(row: dict) -> dict:
+    """``row`` with its question texts shortened only as far as its caller needs, or as it is when that is no help."""
+    limit = outline.most()
+    room = limit and limit - 100  # for what is around the row
+    if not limit or outline.size(row) <= room:
+        return row
+    for longest in TEXT_CHARS:
+
+        def short(questions):
+            return [
+                {**q, "text": q["text"] if len(q["text"]) <= longest else q["text"][: longest - 1] + "…"}
+                for q in questions
+            ]
+
+        shorter = {
+            **row,
+            "question_texts_cut_at": longest,
+            "questions": short(row["questions"]),
+            "followup_forms": [{**f, "questions": short(f.get("questions") or [])} for f in row["followup_forms"]],
+        }
+        if outline.size(shorter) <= room:
+            return shorter
+    return row
 
 
 #: The most submissions one call returns. The Community Health RFI 2026 has
 #: 333, so a round can outgrow one call: page with `offset` until `next_offset`
-#: is null.
+#: is null. An agent gets fewer when they are too long for one answer (`_page_that_fits`).
 MAX_RESPONSES = 200
 
 
@@ -310,8 +380,10 @@ MAX_RESPONSES = 200
         "is true — ask for them only when you are going to write to them. A call returns "
         "at most 200 submissions; when `next_offset` is not null, call again with "
         "`offset` set to it until it is null — `truncated` alone never means the "
-        "read is complete. Pass a smaller `limit` when the page is too large to "
-        "hold. An applicant that answered a follow-up form carries `followups`: [{form, "
+        "read is complete. CHANGED 30 December 2026: a page too long for you to receive "
+        "holds fewer submissions than `limit`, whole, and `page_shortened` says how many: "
+        "always take the next `offset` from `next_offset`, never by adding `limit`. "
+        "An applicant that answered a follow-up form carries `followups`: [{form, "
         "program, submitted_at, answers: [{question, answer}]}]. Read them with its "
         "application; a review's evidence quotes only the application, so cite a follow-up "
         "as {source: 'labs', detail}. To count or chart answers, pass `summary`: one short "
@@ -336,7 +408,7 @@ MAX_RESPONSES = 200
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 200,
-                "description": "Submissions to return in this page (default and maximum 200).",
+                "description": "The most submissions to return in this page (default and maximum 200).",
             },
             "include_contacts": {
                 "type": "boolean",
@@ -468,7 +540,7 @@ def marketplace_round_responses(
             row["followups"] = followups[response.pk]
         out.append(row)
 
-    return {
+    answer = {
         "round": {
             "slug": round_.slug,
             "title": round_.title,
@@ -486,14 +558,38 @@ def marketplace_round_responses(
             "questions_withheld": withheld,
         },
         "intake": intake.report(round_),
-        "responses": out,
-        "count": len(out),
+    }
+    fits = _page_that_fits(answer, out)
+    if len(fits) < len(out):
+        answer["page_shortened"] = (
+            f"{len(fits)} of the {len(out)} submissions asked for: more is too long for one answer. Go on at "
+            "`next_offset`. For more on a page, name fewer questions in `question_ids` ([] for none); to count "
+            'answers, use `summary`; to save whole pages to files, pass `answer_path: "*"`.'
+        )
+    end = offset + len(fits)
+    return {
+        **answer,
+        "responses": fits,
+        "count": len(fits),
         "total": total,
         "offset": offset,
         # Where the next page starts; null once the last submission is out.
-        "next_offset": offset + len(out) if offset + len(out) < total else None,
-        "truncated": offset + len(out) < total,
+        "next_offset": end if end < total else None,
+        "truncated": end < total,
     }
+
+
+def _page_that_fits(answer: dict, rows: list[dict]) -> list[dict]:
+    """The first of ``rows`` its caller can receive beside ``answer``: all for a script, always at least one."""
+    limit = outline.most()
+    if not limit:
+        return rows
+    room = limit - outline.size(answer) - 700  # for the counts and `page_shortened`
+    for n, row in enumerate(rows):
+        room -= outline.size(row) + 2
+        if room < 0:
+            return rows[: max(n, 1)]
+    return rows
 
 
 def _response_counts(rows) -> dict[str, Any]:

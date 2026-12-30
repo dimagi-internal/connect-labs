@@ -7,6 +7,8 @@ server does it when the answer is longer than the agent that asked can receive (
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 #: A part whose JSON is at most this long is given as it is.
@@ -27,12 +29,31 @@ MAX_PATH_CHARS = 1_000
 #: A cut answer keeps this many of its ``notes``, each to this length: they say what the answer cannot be used for.
 KEEP_NOTES, NOTE_CHARS = 5, 2_000
 
+_most: ContextVar[int | None] = ContextVar("mcp_answer_most", default=None)
+
+
+@contextmanager
+def at_most(limit: int | None):
+    """Tell the tool that runs inside how long an answer its caller can receive; None when any length will do."""
+    token = _most.set(limit)
+    try:
+        yield
+    finally:
+        _most.reset(token)
+
+
+def most() -> int | None:
+    """The longest answer (``size``) this call's caller can receive, for a tool that can page or shorten its own
+    answer better than an outline does. None for a script, a View, or a call that names an ``answer_path``."""
+    return _most.get()
+
 
 class _Omitted(dict):
     """The ``{omitted, items, chars}`` put in place of a part; its type tells it from stored data with those keys."""
 
 
-def _chars(value: Any) -> int:
+def size(value: Any) -> int:
+    """How long ``value`` is as an answer, in characters."""
     return len(json.dumps(value, default=str))
 
 
@@ -40,7 +61,7 @@ def outline(value: Any, keep: int = KEEP_CHARS) -> Any:
     """``value`` with each large list, text or many-keyed object replaced by ``{omitted, items, chars}``.
 
     An object keeps its keys, so the caller can see what to ask for."""
-    chars = _chars(value)
+    chars = size(value)
     if chars <= keep:
         return value
     if isinstance(value, dict) and len(value) <= MAX_KEYS:
@@ -65,19 +86,19 @@ def cut(answer: dict, tool: str, limit: int, within: str = "") -> dict:
     """``answer`` as it is when it fits ``limit`` characters, else its outline and how to read each part.
 
     ``within``: the ``answer_path`` this answer is already the part at (its ``value``)."""
-    chars = _chars(answer)
+    chars = size(answer)
     if chars <= limit:
         return answer
     notes = notes_of(answer)
-    room = limit - 2_000 - _chars(notes)  # for what is said beside the outline
+    room = limit - 2_000 - size(notes)  # for what is said beside the outline
     example = ""
     for keep in KEEP_STEPS:
         short = {k: outline(v, keep) for k, v in answer.items()}
-        if _chars(short) <= room:
+        if size(short) <= room:
             break
     else:
-        short = {k: _omitted(v, _chars(v)) if _chars(v) > 50 else v for k, v in answer.items()}
-        if _chars(short) > room:
+        short = {k: _omitted(v, size(v)) if size(v) > 50 else v for k, v in answer.items()}
+        if size(short) > room:
             whole = _omitted(answer, chars)
             short = {"answer": whole}
             example = _first_omitted(whole)  # "answer" is not a key of the answer itself

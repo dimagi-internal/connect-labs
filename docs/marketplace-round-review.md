@@ -480,9 +480,13 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_orgs_get`: directory organisations by slug, with their delivery
   and application history; contacts only with `include_contacts`.
 - `marketplace_org_separate`: move answers to another organisation of the same name (dry run by default).
-- `marketplace_rounds_list`: rounds with counts; `slug` for one round with its questions
-  (a list gives only `question_count`), `include_applicants` for who answered it.
+- `marketplace_rounds_list`: rounds with counts; `slug` for one round with its questions' ids and texts
+  (a list gives only `question_count`) and its import warnings, `include_applicants` for who answered it.
+  The long parts come only when `include` names them (`description`, `goals`, `question_details`);
+  `not_included` gives the length of each one left out.
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).
+  An agent gets as many of the page's submissions as fit one answer, and `page_shortened` says so:
+  the next `offset` is always `next_offset`. A script, or `answer_path: "*"`, gets the whole page.
   `question_ids` gives only those answers, on the application and on any follow-up that asks them
   (`[]` for none); a question in the goals' `area_choice_questions` brings the forms' `area_questions`.
   `summary` gives counts alone: submissions per day, country and form, organisations by the day they
@@ -507,7 +511,7 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   credible applicants who ranked it within its `top_choices`, default 1st only, are based in
   one of its priority countries and did not fail the Screen), open questions, and
   `profile`: "who is applying" shares such as legally registered, shown ungraded), which the round page grades red/amber/green
-  (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
+  (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them with `include: ["goals"]`.
 - `marketplace_round_goals_set` with `screen`: turns on **the Screen** (`marketplace/screen.py`),
   a pass/fail that sits apart from the AI's quality scores. Every applicant must pass three
   checks: a real organisation (registered, registering, under a fiscal sponsor, with a website, or
