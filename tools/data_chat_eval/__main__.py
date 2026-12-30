@@ -188,7 +188,10 @@ def measure(args) -> int:
         if args.command == "fast":
             tier = fast
             suite_file = FAST_SUITE if args.suite == DEFAULT_SUITE else args.suite
-            result = fast.run(page_api.LabsPage(SESSION_FILE), fast.load(suite_file), args.only)
+            page, checks = page_api.LabsPage(SESSION_FILE), fast.load(suite_file)
+            if not args.skip_prepare:
+                load_visits(page, fast.opportunities(checks))
+            result = fast.run(page, checks, args.only)
         else:
             tier = usage
             result = usage.run(args.days, profile=args.aws_profile, ours=set(args.leave_out))
@@ -235,17 +238,23 @@ def preflight(mcp, canopy) -> tuple[list[str], str]:
 def prepare(mcp, scenarios) -> None:
     """Load every opportunity the suite reads into labs' visit cache, one call each (a whole
     programme in one call outlives the load balancer's timeout)."""
-    opps = sorted({o for s in scenarios for o in s.page.opportunity_ids})
+    load_visits(mcp, sorted({o for s in scenarios for o in s.page.opportunity_ids}))
+
+
+def load_visits(mcp, opps: list[int]) -> None:
+    """Labs drops cached visits after a while, and every count then reads 0: a wrong truth, not
+    an error. Three at a time, which takes about a minute and a half for the synthetic program."""
     if not opps:
         return
     have = {
         o["opportunity_id"]: o["cached_visits"]
         for o in mcp.call("data_describe", {"opportunity_ids": opps})["opportunities"]
     }
-    for o in opps:
-        if not have.get(o):
-            print(f"prepare: loading opportunity {o} into the visit cache ...", flush=True)
-            mcp.call("data_describe", {"opportunity_ids": [o], "load_missing": True})
+    missing = [o for o in opps if not have.get(o)]
+    if missing:
+        print(f"prepare: loading {len(missing)} opportunities into the visit cache ...", flush=True)
+        with ThreadPoolExecutor(3) as ex:
+            list(ex.map(lambda o: mcp.call("data_describe", {"opportunity_ids": [o], "load_missing": True}), missing))
 
 
 def run_one(scenario, run_dir: Path, args) -> dict:

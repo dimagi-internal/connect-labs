@@ -48,6 +48,25 @@ class CanopyAPI:
         resp = self._http.get(f"{self.base}/api/me/")
         return resp.json() if resp.status_code == 200 else None
 
+    def confirm_own_permission(self, agent: str) -> tuple[bool, str]:
+        """Answer the panel's "may this agent act as you here?" for the login this token belongs to.
+
+        A person confirms with a passkey; an agent's own login confirms its own through canopy's
+        testing route, once an admin has allowed it. ``(True, "")`` when confirmed, ``(False,
+        reason)`` when canopy refused, ``(False, "")`` when nothing is waiting."""
+        try:
+            resp = self._http.get(f"{self.base}/api/me/host-grants/waiting")
+            waiting = resp.json() if resp.status_code == 200 else []
+            grant = next((g for g in waiting if g.get("agent") == agent and g.get("requested")), None)
+            if grant is None:
+                return False, ""
+            done = self._http.post(f"{self.base}/api/me/host-grants/{grant['id']}/confirm-as-agent", json={})
+            if done.status_code < 300:
+                return True, ""
+            return False, str(done.json().get("detail") or f"HTTP {done.status_code}")
+        except (httpx.HTTPError, ValueError):
+            return False, ""
+
     def why_not_run(self, session_id: str) -> str:
         """Why canopy ended this conversation's newest turn without running it, in its own words."""
         try:

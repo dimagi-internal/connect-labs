@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from tools.data_chat_eval import __main__ as cli
@@ -156,6 +157,7 @@ def test_registries_on_disk_name_opportunities():
 
 def test_fast_exits_by_result_and_keeps_it(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(page_api, "LabsPage", lambda *_: None)
+    monkeypatch.setattr(cli, "load_visits", lambda *_: None)
     monkeypatch.setattr(fast, "run", lambda *_: {"passed": 1, "total": 2, "seconds": 1, "checks": []})
     out = tmp_path / "r.json"
     assert cli.main(["fast", "--out", str(out)]) == 1
@@ -191,6 +193,8 @@ def test_a_turn_canopy_never_ran_is_told_from_one_still_waiting():
     assert canopy_api.never_ran(ended)
     assert not canopy_api.never_ran({**ended, "messages": [{"role": "user"}]})
     assert not canopy_api.never_ran({"turn_status": {"state": "queued", "settled": False}, "messages": []})
+    needs_key = "waits for a passkey confirmation: hal's test key is off (Settings, Test vault key)"
+    assert "turns on its test key" in checks.blocked_route(needs_key)
     assert "access list" in checks.blocked_route("not run: you are not on x's access list.")
 
 
@@ -204,3 +208,39 @@ def test_sql_check_wants_an_indicator_table_really_read():
     assert checks.run(spec, turn('select value from "sem_indicators"'), {}).passed
     assert not checks.run(spec, turn("select 1 from visits -- not sem_baby"), {}).passed
     assert not checks.run(spec, turn("select 1 from sem_baby", failed=True), {}).passed
+
+
+def test_only_the_visits_labs_has_dropped_are_loaded():
+    asked = []
+
+    class Labs:
+        def call(self, name, args):
+            asked.append(args)
+            return {
+                "opportunities": [{"opportunity_id": 1, "cached_visits": 5}, {"opportunity_id": 2, "cached_visits": 0}]
+            }
+
+    cli.load_visits(Labs(), [1, 2])
+    assert asked[1:] == [{"opportunity_ids": [2], "load_missing": True}]
+    assert 10132 in fast.opportunities(fast.load(SCENARIOS / "fast.yaml"))
+
+
+@pytest.mark.parametrize(
+    "waiting, status, expected",
+    [
+        ([], 200, (False, "")),
+        ([{"id": 7, "agent": "other", "requested": True}], 200, (False, "")),
+        ([{"id": 7, "agent": "a", "requested": True}], 200, (True, "")),
+        ([{"id": 7, "agent": "a", "requested": True}], 403, (False, "test key is off")),
+    ],
+)
+def test_only_its_own_waiting_permission_is_confirmed_and_a_refusal_is_said(waiting, status, expected):
+    def answer(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=waiting)
+        assert request.url.path == "/api/me/host-grants/7/confirm-as-agent"
+        return httpx.Response(status, json={"detail": "test key is off"})
+
+    api = canopy_api.CanopyAPI(token="t")
+    api._http = httpx.Client(transport=httpx.MockTransport(answer))
+    assert api.confirm_own_permission("a") == expected

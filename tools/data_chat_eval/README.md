@@ -23,6 +23,11 @@ nobody and no opportunity; leave test accounts out with `--leave-out <username> 
 person's Labs session, and `CANOPY_WEB_PAT` reads their conversations back. No Labs MCP token is
 needed; the data space and containment scenarios, which need ace's, are skipped.
 
+An agent that chats needs two things on canopy, once: a line on the assistant's access list, and its
+test key turned on by an admin (agent Settings, Security), as the assistant's must be. Canopy asks
+whoever chats to confirm with a passkey that the assistant may act as them; with the test keys on, an
+agent's own login confirms its own. Without them a run stops in seconds and says which is missing.
+
 **The synthetic assistant.** The Data page's own assistant holds sealed conversations, which only an
 account with a vault key can start. On a page whose opportunities are all generated data,
 `?assistant=synthetic` picks the unsealed one instead (`assistant: synthetic` in a suite), so a run

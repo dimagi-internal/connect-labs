@@ -57,6 +57,11 @@ def load(path: Path) -> dict:
     return suite
 
 
+def opportunities(suite: dict) -> list[int]:
+    """Every opportunity a selection names, to have in the visit cache before anything is timed."""
+    return sorted({o for chosen in suite["selections"].values() for o in chosen.get("opportunity_ids", [])})
+
+
 def _describe(page, chosen, check):
     got = page.post("describe/", chosen)
     if not got.ok:
