@@ -166,9 +166,10 @@ def marketplace_orgs_get(user, slugs: list[str], include_contacts: bool = False)
 @register(
     name="marketplace_rounds_list",
     description=(
-        "List the EOI and RFP rounds in the labs marketplace — what was asked, "
+        "List the EOI and RFP rounds in the labs marketplace — what each is for, "
         "when it opened and closed, and how many organisations answered. Pass "
-        "`slug` for one round, and `include_applicants` to get the "
+        "`slug` for one round with its `questions` and its follow-up forms' (a list "
+        "gives only each `question_count`), and `include_applicants` to get the "
         "organisations that answered it with what became of each (whether they "
         "went on to deliver). This is how 'draft something for each org in THIS "
         "EOI' resolves the round the person is looking at: the round page "
@@ -228,6 +229,8 @@ def marketplace_rounds_list(
             )
 
     out = []
+    # Every question of every round is more than an agent can receive: only a named round gives its own.
+    unlisted = {"spreadsheet_id", "tab", "links"} | (set() if slug else {"questions"})
     first_service = queries.first_service_by_org_name() if include_applicants else {}
     for round_ in rounds:
         row = {
@@ -248,7 +251,10 @@ def marketplace_rounds_list(
             # Where follow-ups come from (`marketplace_round_followups_set`), without the
             # sheet's address; each form's question ids once it has been read.
             "followup_forms": [
-                {k: v for k, v in f.items() if k not in ("spreadsheet_id", "tab", "links")}
+                {
+                    **{k: v for k, v in f.items() if k not in unlisted},
+                    "question_count": len(f.get("questions") or []),
+                }
                 for f in round_.followup_forms or []
             ],
             # `applications` counts submissions; `organisations` counts
@@ -258,8 +264,10 @@ def marketplace_rounds_list(
             "applications": round_.applications,
             "organisations": round_.organisations,
             "unresolved": round_.unresolved,
-            "questions": list(round_.questions or []),
+            "question_count": len(round_.questions or []),
         }
+        if slug:
+            row["questions"] = list(round_.questions or [])
         if include_applicants:
             row["applicants"] = [
                 {
@@ -307,8 +315,10 @@ MAX_RESPONSES = 200
         "program, submitted_at, answers: [{question, answer}]}]. Read them with its "
         "application; a review's evidence quotes only the application, so cite a follow-up "
         "as {source: 'labs', detail}. To count or chart answers, pass `summary`: one short "
-        "answer with the totals per day, country and form, and no submissions. To read some "
-        "questions only, pass `question_ids`. `intake` says, per form, how many answers its "
+        "answer with the totals per day, country and form, the organisations new to the round "
+        "each day, and no submissions; add `question_ids` to count those questions' answers "
+        "(choices, rankings, how they heard of it). To read some questions only, pass "
+        "`question_ids` without `summary`. `intake` says, per form, how many answers its "
         "sheet held at the last import beside labs' own, the newest of each, and whether the "
         "form still takes answers; read its `warnings` before calling a quiet spell a lull. "
         "Read-only."
@@ -336,13 +346,24 @@ MAX_RESPONSES = 200
                 "type": "array",
                 "items": {"type": "string"},
                 "description": (
-                    "Only these questions' answers (ids as `answers` and `marketplace_rounds_list` give "
-                    "them); [] for none, which leaves each submission's organisation, date and country."
+                    "Only these questions' answers (ids as `answers` and `marketplace_rounds_list` with `slug` "
+                    "give them; a follow-up form's are under its `followup_forms`), on the application and on "
+                    "any follow-up that asks them; [] for none, which leaves each submission's organisation, "
+                    "date and country. With `summary`: count these questions' answers, at most 30, on the "
+                    "application only."
                 ),
             },
             "summary": {
                 "type": "boolean",
-                "description": "Counts only: submissions per day, per country and per form. No submissions.",
+                "description": (
+                    "Counts only, no submissions: per day, country and form; `new_organisations_by_day`, each "
+                    "organisation on the day it first applied to this round (a submission matched to none counts "
+                    "as its own, as in `marketplace_rounds_list`); and with `question_ids`, `answers`: per "
+                    "question, how many `answered` and the count of each value. Each choice of a "
+                    "several-choice answer counts; a ranking is one question per ranked item, its values the "
+                    "ranks. A typed answer is listed only when 3 or more submissions gave it. `not_listed` "
+                    "counts the rest."
+                ),
             },
         },
         "required": ["slug"],
@@ -358,7 +379,7 @@ def marketplace_round_responses(
     question_ids: list[str] | None = None,
     summary: bool = False,
 ) -> dict[str, Any]:
-    from connect_labs.marketplace import followup_responses, intake
+    from connect_labs.marketplace import answer_counts, followup_responses, intake
     from connect_labs.solicitations import access
 
     round_ = _reviewable(user, slug)
@@ -374,11 +395,16 @@ def marketplace_round_responses(
     shown = [q for q in questions if q["id"] not in personal]
     withheld = len(questions) - len(shown)
     if question_ids is not None:
-        refused = sorted(set(question_ids) - {q["id"] for q in shown})
+        known = {q["id"] for q in shown}
+        if not summary:
+            on_followups = followup_responses.readable_questions(round_, include_contacts)
+            known |= {q["id"] for form in on_followups.values() for q in form}
+        refused = sorted(set(question_ids) - known)
         if refused:
             raise MCPToolError(
                 "INVALID_ARGUMENT",
-                f"No such question, or one withheld without `include_contacts`: {', '.join(refused)}.",
+                f"No such question{' on the application' if summary else ''}, or one withheld without "
+                f"`include_contacts`: {', '.join(refused)}.",
             )
         shown = [q for q in shown if q["id"] in question_ids]
 
@@ -389,9 +415,17 @@ def marketplace_round_responses(
         .order_by("source_form", "source_row", "pk")
     )
     if summary:
+        counted = [] if question_ids is None else shown
+        if len(counted) > answer_counts.MAX_QUESTIONS:
+            raise MCPToolError(
+                "INVALID_ARGUMENT",
+                f"`summary` counts at most {answer_counts.MAX_QUESTIONS} questions a call; "
+                f"`question_ids` names {len(counted)}. Ask for them in several calls.",
+            )
         return {
             "round": {"slug": round_.slug, "title": round_.title},
             **_response_counts(rows),
+            **({"answers": answer_counts.count_answers(rows, counted)} if question_ids is not None else {}),
             "intake": intake.report(round_),
         }
     total = rows.count()
@@ -402,7 +436,9 @@ def marketplace_round_responses(
     multi_form = len(round_.directory_forms) > 1
     out = []
     page = list(rows[offset : offset + limit])
-    followups = followup_responses.answers_for(round_, page, include_contacts=include_contacts)
+    followups = followup_responses.answers_for(
+        round_, page, include_contacts=include_contacts, question_ids=question_ids
+    )
     for response in page:
         answers = response.responses or {}
         row = {
@@ -461,7 +497,11 @@ def marketplace_round_responses(
 
 
 def _response_counts(rows) -> dict[str, Any]:
-    """How many submissions, per day, country and form. One that names several countries counts in each."""
+    """How many submissions, per day, country and form. One that names several countries counts in each.
+
+    And how many organisations, each on the day of its first dated submission. One nobody could match counts
+    as its own organisation, as `queries.rounds_with_counts` counts them.
+    """
     from collections import Counter
 
     from connect_labs.marketplace.countries import parse_cell
@@ -470,11 +510,15 @@ def _response_counts(rows) -> dict[str, Any]:
     forms: Counter = Counter()
     countries: Counter = Counter()
     by_country_and_day: dict[str, Counter] = {}
+    first_day: dict = {}
     total = 0
-    values = rows.values_list("submission_date", "source_form", "country_as_submitted")
-    for submitted, form, country in values:
+    values = rows.values_list("pk", "llo_entity_id", "submission_date", "source_form", "country_as_submitted")
+    for pk, org_id, submitted, form, country in values:
         total += 1
         day = submitted.date().isoformat() if submitted else "undated"
+        applicant = ("org", org_id) if org_id else ("submission", pk)
+        # Any date sorts before "undated".
+        first_day[applicant] = min(day, first_day.get(applicant, day))
         days[day] += 1
         forms[form] += 1
         for name in parse_cell(country or "")[0] or ["not recognised"]:
@@ -482,7 +526,9 @@ def _response_counts(rows) -> dict[str, Any]:
             by_country_and_day.setdefault(name, Counter())[day] += 1
     return {
         "total": total,
+        "organisations": len(first_day),
         "by_day": dict(sorted(days.items())),
+        "new_organisations_by_day": dict(sorted(Counter(first_day.values()).items())),
         "by_form": dict(sorted(forms.items())),
         "by_country": dict(countries.most_common()),
         "by_country_and_day": {name: dict(sorted(c.items())) for name, c in sorted(by_country_and_day.items())},

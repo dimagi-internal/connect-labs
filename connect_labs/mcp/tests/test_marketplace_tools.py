@@ -149,6 +149,19 @@ class TestRoundsList:
 
         assert {r["slug"] for r in result["rounds"]} == {"matching-grant-2026", "chc-2025"}
 
+    def test_a_list_counts_the_questions_and_one_round_gives_them(self, user, directory):
+        """Every question of every round made the list too long to receive."""
+        form = {"key": "more", "label": "More", "questions": [{"id": "why", "text": "Why?"}]}
+        Solicitation.objects.filter(slug="matching-grant-2026").update(followup_forms=[form])
+
+        [listed] = [r for r in tools.marketplace_rounds_list(user)["rounds"] if r["slug"] == "matching-grant-2026"]
+        assert listed["question_count"] == 1 and "questions" not in listed
+        assert listed["followup_forms"] == [{"key": "more", "label": "More", "question_count": 1}]
+
+        [one] = tools.marketplace_rounds_list(user, slug="matching-grant-2026")["rounds"]
+        assert one["question_count"] == 1 and one["questions"] == [{"id": "q1", "text": "Organisation name"}]
+        assert one["followup_forms"] == [{**form, "question_count": 1}]
+
     def test_one_round_by_slug(self, user, directory):
         result = tools.marketplace_rounds_list(user, slug="matching-grant-2026")
 
