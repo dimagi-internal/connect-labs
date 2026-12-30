@@ -32,7 +32,18 @@ from connect_labs.audit_trail.service import record
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
-from . import engine, fields, guidance, limits, pipelines, query_advice, scope, semantic_relations, spaces
+from . import (
+    engine,
+    fields,
+    guidance,
+    indicator_offer,
+    limits,
+    pipelines,
+    query_advice,
+    scope,
+    semantic_relations,
+    spaces,
+)
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
 
@@ -56,22 +67,20 @@ def _held(space) -> OpenSpace:
 MAX_WORKFLOW_SCOPES = 12
 
 
-def workflows(caller: Caller, space: OpenSpace) -> dict:
-    """Workflows readable, as the caller, in a space's programs and opportunities.
+def list_workflows(caller: Caller, owners: list[dict]) -> tuple[list[tuple], list[dict], list[dict], list[dict]]:
+    """Workflow definitions readable, as the caller, in ``owners`` (programme and opportunity scopes).
 
-    Each comes with the scope it was found in -- the scope it is then read in, so a
-    workflow is only ever opened where the caller's own token can reach it. Pages
-    (workflows with no runs) are left out: they have no pipelines to query.
+    Returns ``(records, searched, not_searched, unreadable)``; each record comes with the scope
+    it was found in -- the scope it is then read in, so a workflow is only ever opened where the
+    caller's own token can reach it. Pages (workflows with no runs) are left out: they have no
+    pipelines to query.
     """
     from connect_labs.workflow.data_access import WorkflowDataAccess
     from connect_labs.workflow.page_mode import is_page
 
-    selection = _held(space).selection
-    opps, programs = selection.opportunities, selection.programs
-    scopes_ = [{"program_id": p["id"]} for p in programs] + [{"opportunity_id": o.id} for o in opps]
     token = _token(caller)
     found, seen, unreadable = [], set(), []
-    for owner in scopes_[:MAX_WORKFLOW_SCOPES]:
+    for owner in owners[:MAX_WORKFLOW_SCOPES]:
         access = WorkflowDataAccess(access_token=token, **owner)
         try:
             records = access.list_definitions()
@@ -85,21 +94,38 @@ def workflows(caller: Caller, space: OpenSpace) -> dict:
             if r.id in seen or is_page(r):
                 continue
             seen.add(r.id)
-            found.append(
-                {
-                    "id": r.id,
-                    "name": r.name,
-                    "scope": owner,
-                    "opportunities": len(r.opportunity_ids or []) or 1,
-                    "pipelines": len([s for s in r.pipeline_sources or [] if isinstance(s, dict)]),
-                }
-            )
+            found.append((r, owner))
+    return found, owners[:MAX_WORKFLOW_SCOPES], owners[MAX_WORKFLOW_SCOPES:], unreadable
+
+
+def workflows(caller: Caller, space: OpenSpace) -> dict:
+    """Workflows readable, as the caller, in a space's programs and opportunities (``list_workflows``)."""
+    selection = _held(space).selection
+    owners = [{"program_id": p["id"]} for p in selection.programs] + [
+        {"opportunity_id": o.id} for o in selection.opportunities
+    ]
+    records, searched, not_searched, unreadable = list_workflows(caller, owners)
+    found = [
+        {
+            "id": r.id,
+            "name": r.name,
+            "scope": owner,
+            "opportunities": len(r.opportunity_ids or []) or 1,
+            "pipelines": len([s for s in r.pipeline_sources or [] if isinstance(s, dict)]),
+        }
+        for r, owner in records
+    ]
     return {
         "workflows": sorted(found, key=lambda w: (w["name"] or "").lower()),
-        "scopes_searched": scopes_[:MAX_WORKFLOW_SCOPES],
-        "scopes_not_searched": scopes_[MAX_WORKFLOW_SCOPES:],
+        "scopes_searched": searched,
+        "scopes_not_searched": not_searched,
         "scopes_unreadable": unreadable,
     }
+
+
+def indicator_workflows(caller: Caller, space: OpenSpace) -> dict:
+    """Workflows that would bring this selection's programme indicators (``indicator_offer``)."""
+    return {"workflows": indicator_offer.find(caller, _held(space).selection)}
 
 
 def _token(caller: Caller) -> str | None:
@@ -373,6 +399,7 @@ def describe(
     )
     status = fields.cache_status(opps)
     registries = related_registries(caller, opps) if include_registries else []
+    offers = indicator_offer.find(caller, selection) if include_registries else []
     if withheld:
         described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
@@ -396,7 +423,7 @@ def describe(
         "sampled_visits": None if withheld else described["sampled_visits"],
         "field_search": field_search,
         "registries": registries,
-        **_semantic_entry(selection, registries),
+        **_semantic_entry(selection, registries, offers),
         "answering_rules": guidance.AGENT_RULES if withheld else guidance.ANSWERING_RULES,
         "verifying_a_workflow": guidance.VERIFYING_A_WORKFLOW,
         "sql_notes": guidance.SQL_NOTES,
@@ -404,7 +431,7 @@ def describe(
     }
 
 
-def _semantic_entry(selection, registries: list[dict]) -> dict:
+def _semantic_entry(selection, registries: list[dict], offers: list[dict] = ()) -> dict:
     """``semantic``: the governed measures as relations (``semantic_relations.describe``), or --
     when a registry covers these opportunities but the space has none -- how to get them.
     Structure and definitions only: no values."""
@@ -415,6 +442,14 @@ def _semantic_entry(selection, registries: list[dict]) -> dict:
     why = next((n["reason"] for n in not_offered if n.get("semantic_registry")), None)
     if why:
         return {"semantic": {"relations": {}, "note": why}}
+    if offers:
+        return {
+            "semantic": {
+                "relations": {},
+                "indicator_workflows": indicator_offer.for_agent(offers),
+                "note": indicator_offer.AGENT_NOTE,
+            }
+        }
     if registries:
         return {
             "semantic": {

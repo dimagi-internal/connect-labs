@@ -303,6 +303,11 @@
             ? null
             : (e) => {
                 state.workflow = null;
+                // Taken from the indicator offer: give back what it replaced.
+                if (replacedByOffer) {
+                  state.opps = replacedByOffer.opps;
+                  state.programs = replacedByOffer.programs;
+                }
                 changed(e);
               },
           'wf',
@@ -712,10 +717,90 @@
     }
   }
 
+  // What the person had chosen before taking a workflow from the indicator offer: removing
+  // that workflow gives it back.
+  let replacedByOffer = null;
+
+  // Workflows that already define the program's indicators for the opportunities chosen.
+  // Only the person takes one: it replaces the selection, and the agent is held to that.
+  let offerSeq = 0;
+  async function offerIndicators() {
+    const box = $('ex-indicator-offer');
+    if (!box) return;
+    const seq = ++offerSeq;
+    box.hidden = true;
+    box.replaceChildren();
+    if (
+      !cfg.indicatorWorkflowsUrl ||
+      inSpace() ||
+      state.workflow ||
+      !hasSelection()
+    )
+      return;
+    let offers;
+    try {
+      offers = (await post(cfg.indicatorWorkflowsUrl, selectionBody()))
+        .workflows;
+    } catch (e) {
+      return; // An offer only: without it the page works as it did.
+    }
+    if (seq !== offerSeq || !offers || !offers.length) return;
+    const { chosen, covers } = offers[0];
+    const some =
+      covers.length < chosen
+        ? `for ${covers.length} of the ${chosen} opportunities you chose`
+        : chosen === 1
+          ? 'for this opportunity'
+          : `for all ${chosen} opportunities you chose`;
+    box.append(
+      el(
+        'div',
+        {},
+        `${offers.length === 1 ? 'A workflow already defines' : 'These workflows already define'} the program’s indicators ${some}. Use ${offers.length === 1 ? 'it' : 'one'} to query them by name.`,
+      ),
+    );
+    offers.forEach((w) =>
+      box.append(
+        el(
+          'div',
+          { class: 'mt-2' },
+          el('b', {}, w.name),
+          el(
+            'div',
+            {},
+            `${w.indicators} indicator${w.indicators === 1 ? '' : 's'}` +
+              (w.also_reads
+                ? `. Also reads ${w.also_reads} opportunit${w.also_reads === 1 ? 'y' : 'ies'} you did not choose`
+                : ''),
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-btn ghost mt-1',
+              'aria-label': `Use this workflow: ${w.name}`,
+              onclick: (e) => {
+                const before = { opps: state.opps, programs: state.programs };
+                state.workflow = { id: w.id, name: w.name, ...w.scope };
+                state.opps = [];
+                state.programs = [];
+                changed(e);
+                replacedByOffer = before;
+              },
+            },
+            'Use this workflow',
+          ),
+        ),
+      ),
+    );
+    box.hidden = false;
+  }
+
   // The person changed the selection (`gesture`: their click). On a space's page while
   // its sources are edited nothing is reported: the space's agent is held to the space.
   function changed(gesture) {
     $('ex-wf-list').hidden = true;
+    replacedByOffer = null;
     described = null;
     renderChips();
     reportSelection(gesture);
@@ -907,6 +992,7 @@
 
   async function describe(loadMissing) {
     syncUrlAndPanel();
+    if (!loadMissing) offerIndicators();
     if (!hasSelection()) {
       $('ex-cache').textContent =
         'Choose programs, opportunities or a workflow.';

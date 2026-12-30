@@ -260,6 +260,8 @@
             <span class="ex-muted text-xs" id="ex-wf-hint"></span>
           </div>
           <div id="ex-wf-list" class="ex-menu ex-menu-inline mt-2" hidden></div>
+          {# Workflows that already define the program's indicators for what is chosen (data.js offerIndicators). #}
+          <div id="ex-indicator-offer" class="ex-notice" role="status" hidden></div>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <button class="ex-btn" id="ex-sources-save" type="button" hidden>Save sources</button>
             <button class="ex-btn ghost" id="ex-sources-cancel" type="button" hidden>Cancel</button>
@@ -330,6 +332,7 @@
     window.LABSDATA = {
       describeUrl: "{% url 'labsdata:describe' %}",
       workflowsUrl: "{% url 'labsdata:workflows' %}",
+      indicatorWorkflowsUrl: "{% url 'labsdata:indicator_workflows' %}",
       registriesUrl: "{% url 'labsdata:registries' %}",
       pipelinesUrl: "{% url 'labsdata:addable_pipelines' %}",
       drillUrl: "{% url 'labsdata:drill' %}",
