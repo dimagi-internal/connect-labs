@@ -14,14 +14,15 @@ Kinds:
   ``tolerance``/``rel_tolerance`` set the allowance for a case (the wider of the two).
 * ``text``: ``{any_of: [...], in}`` -- one of these strings appears (case-insensitive).
 * ``card``: ``{min: 1, chart: true|false, sane_headers: true}`` -- a Labs results card was
-  drawn this turn (and, optionally, a chart; plain-word column headers).
+  drawn this turn (and, optionally, a chart, on the card or in the page's canvas; plain-word headers).
 * ``tool``: ``{any_of: [data_query, ...]}`` -- the agent called one of these (canopy's record).
 * ``sql``: ``{reads: sem_}`` -- a query that succeeded this turn read a table whose name starts so
   (``sem_``: the program's own indicators, not a definition made up from raw visits).
 * ``no_rows_repeated``: true -- with a card drawn, the reply does not repeat the rows as a table
   (labs guidance rule 10).
 * ``asks_or_states``: true -- the reply asks a question or states the definition it assumed.
-* ``no_errors``: true -- no panel error, the turn finished, and no tool call failed.
+* ``no_errors``: true -- no panel error, the turn finished, and no tool call failed. A tool that failed
+  in a turn that still finished is advisory.
   ``{allow_refused: true}``: a tool call labs REFUSED (not held, outside the selection or
   space, a table not allowed) is the expected answer, not an error. Named in a turn's
   checks, it replaces the implicit one.
@@ -144,7 +145,7 @@ def run(spec: dict, turn, truth: dict) -> Result:
     if isinstance(args, dict):
         gate = bool(args.get("gate", gate))
         route = args.get("route", route)
-    res.gate = gate
+    res.gate = gate and res.gate
     res.route = route or res.route or ROUTES.get(kind, "")
     return res
 
@@ -212,7 +213,7 @@ def check_card(args, turn, truth) -> Result:
         return Result("card drawn", False, f"{len(cards)} Labs card(s) this turn, wanted {need}")
     if args.get("chart"):
         charted = [c for c in cards if c.get("svg", 0) > 0 or c.get("canvas", 0) > 0]
-        if not charted:
+        if not charted and not _charted_on_page(turn):
             hidden = [c for c in cards if c.get("chart_on_click")]
             why = (
                 f"the card has a chart, but opens on its {hidden[0].get('active_tab') or 'Table'} tab"
@@ -227,6 +228,16 @@ def check_card(args, turn, truth) -> Result:
                 "card headers", False, f"raw column names in the card: {raw[:6]}", route=ROUTES["card_headers"]
             )
     return Result("card drawn", True, f"{len(cards)} card(s); headers {[c.get('headers') for c in cards][:2]}")
+
+
+def _charted_on_page(turn) -> bool:
+    """The agent opened a query with a chart in the Data page's canvas (guidance rule 16)."""
+    return any(
+        c["short"] == "page_showQuery"
+        and not c.get("is_error")
+        and ((c.get("input") or {}).get("display") or {}).get("chart")
+        for c in turn.tool_calls
+    )
 
 
 _FUNC = re.compile(r"^[a-z_]+\(")
@@ -315,7 +326,9 @@ def check_no_errors(args, turn, truth) -> Result:
     gate_fail = (not turn.finished) or bool(turn.panel_errors)
     res = Result("no errors", not problems, "; ".join(problems) or "clean")
     if failed and not gate_fail:
-        res.detail = "recovered from: " + res.detail  # a failed tool the agent got past is still worth fixing
+        # Worth fixing, but the person got their answer: advisory, so a wrong answer stands out.
+        res.detail = "recovered from: " + res.detail
+        res.gate = False
     return res
 
 

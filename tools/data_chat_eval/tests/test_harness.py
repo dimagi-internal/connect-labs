@@ -82,7 +82,25 @@ def test_tool_check_reads_canopys_record():
 
 
 def test_no_errors_fails_an_unfinished_turn():
-    assert not checks.run({"no_errors": True}, turn(finished=False), {}).passed
+    res = checks.run({"no_errors": True}, turn(finished=False), {})
+    assert not res.passed and res.gate
+
+
+def test_an_error_the_agent_got_past_is_advisory_unless_the_turn_did_not_finish():
+    for finished in (True, False):
+        t = turn("12 visits", tools=["Bash", "data_query"], finished=finished)
+        t.tool_calls[0].update(is_error=True, result="refused")
+        res = checks.run({"no_errors": True}, t, {})
+        assert not res.passed and res.gate is not finished
+
+
+def test_a_chart_in_the_pages_canvas_counts():
+    t = turn("The chart is open on the page.", cards=[{"headers": ["Month"]}], tools=["page_showQuery"])
+    assert not checks.run({"card": {"chart": True}}, t, {}).passed
+    t.tool_calls[0]["input"] = {"sql": "select 1", "display": {"chart": {"type": "line"}}}
+    assert checks.run({"card": {"chart": True}}, t, {}).passed
+    t.tool_calls[0]["is_error"] = True
+    assert not checks.run({"card": {"chart": True}}, t, {}).passed
 
 
 def test_render_fills_placeholders_from_truth():
