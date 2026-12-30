@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools.data_chat_eval import __main__ as cli
-from tools.data_chat_eval import checks, fast, page_api, suite, usage
+from tools.data_chat_eval import canopy_api, checks, fast, page_api, suite, usage
 from tools.data_chat_eval.driver import TurnCapture
 from tools.data_chat_eval.page_api import Answer
 
@@ -69,6 +69,11 @@ def test_two_queries_that_disagree_fail():
 def test_a_right_answer_that_is_too_slow_fails():
     got = one(Page(query=[rows(1, ms=900)]), kind="timed", sql="x", within_ms=500)
     assert not got["ok"] and "over 500" in got["detail"]
+
+
+def test_slow_only_the_first_time_passes_and_says_so():
+    got = one(Page(query=[rows(1, ms=900), rows(1, ms=20)]), kind="timed", repeat=1, sql="x", within_ms=500)
+    assert got["ok"] and got["ms"] == 20 and "first try 900 ms" in got["detail"]
 
 
 def test_an_offer_that_brings_no_indicators_fails():
@@ -179,6 +184,14 @@ def test_truth_is_read_with_the_pages_workflow():
     chat = suite.load(SCENARIOS / "synthetic.yaml")[0]
     suite.resolve_truth(chat, Labs())
     assert asked == [{"id": 9027, "program_id": 10121}] and not chat.truth_error
+
+
+def test_a_turn_canopy_never_ran_is_told_from_one_still_waiting():
+    ended = {"turn_status": {"state": "cancelled", "settled": True, "claimed_at": None}, "messages": []}
+    assert canopy_api.never_ran(ended)
+    assert not canopy_api.never_ran({**ended, "messages": [{"role": "user"}]})
+    assert not canopy_api.never_ran({"turn_status": {"state": "queued", "settled": False}, "messages": []})
+    assert "access list" in checks.blocked_route("not run: you are not on x's access list.")
 
 
 def test_sql_check_wants_an_indicator_table_really_read():
