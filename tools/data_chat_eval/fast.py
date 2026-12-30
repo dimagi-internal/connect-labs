@@ -4,7 +4,7 @@ Each check in ``scenarios/fast.yaml`` makes one or two calls and says what a rig
 
 * ``describe``: which relations the selection offers (``has`` / ``lacks``).
 * ``offer``: the workflows offered for the program's indicators. ``covers_all`` / ``none`` /
-  ``closest_fit``; every one offered is then CHOSEN, and must bring ``sem_indicators``.
+  ``closest_fit`` / ``at_most``; every one offered is then CHOSEN, and must bring ``sem_indicators``.
 * ``same``: two queries that must agree, whichever way the number is worked out.
 * ``refused``: SQL that must fail with ``code``, and a message containing ``says``.
 * ``timed``: a query run ``repeat`` times; the median is what is compared.
@@ -81,6 +81,8 @@ def _offer(page, chosen, check):
         return False, named, ms
     if check.get("covers_all") and len(offers[0]["covers"]) != offers[0]["chosen"]:
         return False, f"does not cover everything chosen: {named}", ms
+    if len(offers) > check.get("at_most", len(offers)):
+        return False, f"more than {check['at_most']}, though they answer alike: {named}", ms
     if check.get("closest_fit") and offers[0]["also_reads"]:
         return False, f"first offer also reads {offers[0]['also_reads']} others: {named}", ms
     for o in offers:

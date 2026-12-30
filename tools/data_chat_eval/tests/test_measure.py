@@ -77,6 +77,8 @@ def test_an_offer_that_brings_no_indicators_fails():
     good = Page(indicator_workflows=offers, describe=[ok(semantic={"relations": {"sem_indicators": {}}})])
     assert one(good, kind="offer", covers_all=True)["ok"]
     assert good.sent[-1] == ("describe/", {"workflow": {"id": 1, "program_id": 10121}})
+    twice = Page(indicator_workflows=[ok(workflows=[offer, offer])], describe=[good.answers["describe"][0]])
+    assert not one(twice, kind="offer", at_most=1)["ok"]
     empty = Page(indicator_workflows=offers, describe=[ok(relations={"visits": {}})])
     assert not one(empty, kind="offer", covers_all=True)["ok"]
 
@@ -120,6 +122,7 @@ def test_usage_counts_queries_over_opportunities_whose_indicators_are_defined():
         covered={3},
     )
     assert (got["queries"], got["without_a_workflow"], got["covered_without_indicators"]) == (4, 3, 2)
+    assert got["most_by_one_person"] == 4 and usage.summarise([])["most_by_one_person"] == 0
     assert got["read_indicators"] == 1 and got["ms"]["indicators"]["median"] == 9000
 
 

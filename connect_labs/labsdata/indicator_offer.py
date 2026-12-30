@@ -71,6 +71,17 @@ def _scopes(selection) -> list[dict]:
     ]
 
 
+def _definitions(record, reads: set) -> str:
+    """What decides a report's numbers: its registry, the pipelines it reads and the opportunities.
+    Two reports with the same three answer every indicator alike, whatever they are called."""
+    from connect_labs.semantic.workflow_binding import registry_binding
+
+    registry = {k: v for k, v in registry_binding(record).items() if k in ("source", "registry_id", "name")}
+    sources = [s for s in record.pipeline_sources or [] if isinstance(s, dict)]
+    pipelines = sorted((str(s.get("alias")), str(s.get("pipeline_id"))) for s in sources)
+    return repr((sorted(registry.items()), pipelines, sorted(reads, key=str)))
+
+
 def _find(caller: Caller, selection) -> tuple[list[dict], bool]:
     from connect_labs.workflow.run_grading import is_semantic_report
 
@@ -86,13 +97,21 @@ def _find(caller: Caller, selection) -> tuple[list[dict], bool]:
         reads = {int(o) for o in record.opportunity_ids or []} or {owner.get("opportunity_id")}
         covers = chosen & reads
         if covers:
-            candidates.append((-len(covers), len(reads - chosen), (record.name or "").lower(), record, owner))
-    candidates.sort(key=lambda c: (*c[:3], c[3].id))
+            candidates.append(
+                (-len(covers), len(reads - chosen), record.id, _definitions(record, reads), record, owner)
+            )
+    # Of equally good fits the longest-standing first: later ones are mostly copies and trials of it.
+    candidates.sort(key=lambda c: c[:3])
 
     offers: list[dict] = []
-    for _covers, _extra, _name, record, owner in candidates[:MAX_RESOLVED]:
-        if len(offers) == MAX_OFFERED:
+    offered: set[str] = set()
+    tried = 0
+    for _covers, _extra, _id, definitions, record, owner in candidates:
+        if len(offers) == MAX_OFFERED or tried == MAX_RESOLVED:
             break
+        if definitions in offered:
+            continue  # the same numbers under another name: a choice that means nothing
+        tried += 1
         try:
             resolved = workflow_selection(caller, record.id, **owner)
         except scope.ScopeError:
@@ -104,6 +123,7 @@ def _find(caller: Caller, selection) -> tuple[list[dict], bool]:
         # Only the best cover: beside a programme report, one opportunity's own report is noise.
         if not covers or (offers and len(covers) < len(offers[0]["covers"])):
             continue
+        offered.add(definitions)
         offers.append(
             {
                 "id": record.id,
