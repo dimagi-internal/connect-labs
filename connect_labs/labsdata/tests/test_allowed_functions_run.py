@@ -1,7 +1,7 @@
 """Every function the allowlist lets a query call must exist on Postgres in the form the validator writes it.
 
-The validator puts ``pg_catalog.`` in front of each call, so a name that is only syntax (GROUPING) or that Postgres does
-not have (REGEXP_EXTRACT) passes every check on the text and fails in front of the person who asked."""
+The validator puts ``pg_catalog.`` in front of each call, so a name that is only syntax (GROUPING) or that Postgres
+does not have (REGEXP_EXTRACT) passes every check on the text and fails in front of the person who asked."""
 
 import pytest
 from django.db import connection
@@ -17,9 +17,9 @@ VISITS = """WITH visits AS (
 
 #: A call as a query writes it -> the functions called that way.
 CALLS = {
-    "{}(x)": "abs acos array_agg asin atan avg ceil ceiling cos count degrees exp floor json_agg jsonb_agg ln log max min "
-    "pg_typeof radians round sign sin sqrt stddev stddev_pop stddev_samp sum tan to_json to_jsonb trunc var_pop var_samp "
-    "variance",
+    "{}(x)": "abs acos array_agg asin atan avg ceil ceiling cos count degrees exp floor json_agg jsonb_agg ln log max "
+    "min pg_typeof radians round sign sin sqrt stddev stddev_pop stddev_samp sum tan to_json to_jsonb trunc var_pop "
+    "var_samp variance",
     "{}(x, x)": "atan2 corr covar_pop covar_samp pow power",
     "{}(x, 1)": "coalesce greatest least nullif",
     "{}(x > 0)": "bool_and bool_or",
