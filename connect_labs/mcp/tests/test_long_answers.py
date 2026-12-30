@@ -92,6 +92,13 @@ def test_whatever_its_shape_the_outline_fits(answer):
     assert len(json.dumps(short)) <= AGENT_ANSWER_CHARS and "answer_cut" in short
 
 
+def test_only_the_largest_parts_go_when_that_is_enough():
+    answer = {"index": ["x" * 90] * 900, "rules": "r" * 7_500, "columns": [{"name": "c" * 80}] * 90}
+    short = cut(answer, "t", AGENT_ANSWER_CHARS)
+    assert short["index"]["omitted"] == "list"
+    assert short["rules"] == answer["rules"] and short["columns"] == answer["columns"]
+
+
 def _offered(short):
     return short["answer_cut"]["how"].split("e.g. '")[1].split("'")[0]
 
@@ -131,9 +138,17 @@ def test_a_caller_with_no_limit_gets_the_whole_answer():
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("client, whole", [("claude-code/2.1.358 (cli)", False), ("node", True)])
-def test_only_claude_code_is_sent_the_outline(monkeypatch, client, whole):
-    """Over HTTP: ACE's scripts call the same tools and read fields straight out of the answer."""
+@pytest.mark.parametrize(
+    "client, whole",
+    [
+        ({"User-Agent": "claude-code/2.1.358 (cli)"}, False),
+        ({"User-Agent": "python-httpx/0.28", "Canopy-Execution": "an agent's turn"}, False),
+        ({"User-Agent": "python-httpx/0.28", "Canopy-View": "a person's view"}, True),
+        ({"User-Agent": "node"}, True),
+    ],
+)
+def test_only_an_agent_is_sent_the_outline(monkeypatch, client, whole):
+    """Over HTTP: ACE's scripts and a person's View call the same tools and read fields straight out of the answer."""
     import anyio
 
     from config.asgi import build_application
@@ -144,7 +159,7 @@ def test_only_claude_code_is_sent_the_outline(monkeypatch, client, whole):
     headers = {
         "Accept": "application/json, text/event-stream",
         "Authorization": f"Bearer {raw}",
-        "User-Agent": client,
+        **client,
         "MCP-Protocol-Version": "2025-06-18",
     }
     call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_templates", "arguments": {}}}

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labsdata import display as result_display
+from connect_labs.labsdata import fields as field_index
 from connect_labs.labsdata import guidance, indicator_offer, kept, limits, page_holds, service, spaces
 from connect_labs.labsdata.engine import MAX_VISITS_PER_READ, QueryError
 from connect_labs.labsdata.scope import ScopeError
@@ -162,7 +163,8 @@ DESCRIBE = dict(
             **_SPACE,
             "field_search": {
                 "type": "string",
-                "description": "Only fields whose path or a value contains this text.",
+                "description": "Only fields whose path or a value contains this text; several texts, separated by "
+                "commas, find any of them.",
             },
             "load_missing": {"type": "boolean", "default": False},
         },
@@ -216,12 +218,32 @@ def describe(
             "rules": guidance.SPACE_RULES,
         }
     if _from_canopy():
+        out = _fit_for_agent(out, searched=bool(field_search))
         # Only canopy's panel has the Data page's page actions (page_showQuery, ...).
         out["page_actions"] = guidance.PAGE_ACTIONS
     page = page_holds.current_page()
     if page is not None:
         # The page this agent is on, and that it reads nothing beyond it.
         out["page"] = {**page, "rules": guidance.PAGE_RULES}
+    return out
+
+
+def _fit_for_agent(out: dict, *, searched: bool) -> dict:
+    """The description within what an agent can receive: a programme's whole field index is many times that,
+    and an answer that does not arrive hides the indicators and the rules along with it."""
+    semantic = out.get("semantic") or {}
+    # With the program's own definitions queryable, the form fields are the second place to look.
+    listed = 2_000 if semantic.get("relations") else field_index.AGENT_FIELDS_CHARS
+    kept, left_out = field_index.fit_for_agent(
+        out["fields"], searched=searched, room=field_index.AGENT_FIELDS_CHARS if searched else listed
+    )
+    out = {**out, "fields": kept, **({"fields_note": left_out} if left_out else {})}
+    if semantic.get("indicators"):
+        # In plain words is enough to choose one; semantic_registry_explain has the worked-out definition.
+        plain = [
+            {k: v for k, v in i.items() if k != "definition" or not i.get("plain")} for i in semantic["indicators"]
+        ]
+        out["semantic"] = {**semantic, "indicators": plain}
     return out
 
 

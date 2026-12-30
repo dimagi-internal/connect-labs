@@ -70,13 +70,14 @@ scenarios:
     covers: a time series drawn as a chart with readable labels
     page: program
     truth:
-      sep: >-
+      peak: >-
         select count(*) as n from visits where status = 'approved'
-        and visit_date >= '2026-09-01' and visit_date < '2026-10-01'
+        and visit_date >= '2026-01-01' and visit_date < '2027-01-01'
+        group by date_trunc('month', visit_date) order by n desc limit 1
     turns:
       - say: Chart approved visits per month in 2026.
         checks:
-          - number: { value: sep.n, label: September 2026 }
+          - number: { value: peak.n, label: the busiest month }
           - card: { min: 1, chart: true }
 
   - id: form-field

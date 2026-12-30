@@ -14,6 +14,7 @@ high-cardinality or rare -- without a list of field names to keep current.
 
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 
 from django.db.models import Count, Max, Min
@@ -209,13 +210,48 @@ def describe_fields(opps: list[Opportunity], sample: int = SAMPLE_PER_OPPORTUNIT
 
 
 def search_fields(described: dict, text: str | None) -> dict:
-    """Narrow a description to fields whose path, or one of whose values, matches ``text``."""
-    if not text:
+    """Narrow a description to fields whose path, or one of whose values, contains ``text`` -- or, for
+    several texts separated by commas, any of them."""
+    needles = [t.strip().lower() for t in (text or "").split(",") if t.strip()]
+    if not needles:
         return described
-    needle = text.lower()
-    kept = [
-        f
-        for f in described["fields"]
-        if needle in f["path"].lower() or any(needle in str(v["value"]).lower() for v in f.get("values") or [])
-    ]
-    return {**described, "fields": kept, "search": text}
+
+    def matches(f: dict) -> bool:
+        said = [f["path"].lower(), *(str(v["value"]).lower() for v in f.get("values") or [])]
+        return any(n in s for n in needles for s in said)
+
+    return {**described, "fields": [f for f in described["fields"] if matches(f)], "search": text}
+
+
+#: The most characters of ``fields`` an agent is sent. A programme's forms can hold a thousand fields
+#: (over 400,000 characters), and an answer too long to receive hides everything else in it.
+AGENT_FIELDS_CHARS = 12_000
+
+
+def fit_for_agent(
+    fields: list[dict], *, searched: bool, room: int = AGENT_FIELDS_CHARS
+) -> tuple[list[dict], str | None]:
+    """``fields`` within ``room`` characters, and a note saying what was left out (None: nothing).
+
+    After a search, whole entries, the most often filled first. Without one, only the paths, so the agent
+    sees what the forms hold and searches for the one it needs."""
+    if len(json.dumps(fields, default=str)) <= room:
+        return fields, None
+    # The sort is stable: with fill rates withheld, the order stays by path.
+    ranked = sorted(fields, key=lambda f: (f["path"].startswith("form.meta"), -(f.get("filled_pct") or 0)))
+    kept, used = [], 0
+    for f in ranked:
+        entry = f if searched else {k: f[k] for k in ("path", "filled_pct") if k in f}
+        size = len(json.dumps(entry, default=str)) + 2
+        if used + size > room:
+            break
+        kept.append(entry)
+        used += size
+    order = "the most often filled" if any("filled_pct" in f for f in ranked) else "the first"
+    if searched:
+        return kept, f"{len(kept)} of the {len(fields)} fields that match, {order}. Search for something narrower."
+    return kept, (
+        f"Only the paths of {len(kept)} of {len(fields)} form fields, {order}. For a field's SQL, type and values, "
+        "or one not listed, call data_describe again with `field_search`: several words separated by commas find "
+        "any of them ('weight, birth, discharge')."
+    )
