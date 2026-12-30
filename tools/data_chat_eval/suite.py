@@ -5,7 +5,9 @@ A suite file (YAML) holds:
 * ``opportunity_sets`` -- named lists of synthetic opportunity ids.
 * ``pages`` -- named places a chat lives: a workflow run (``workflow: {id, program_id |
   opportunity_id, run: latest | <run id>}``) or the Data page (``data: {programs: [...]}`` or
-  ``{opportunities: [...]}``), each with the opportunity set its ground truth reads.
+  ``{opportunities: [...]}``), each with the opportunity set its ground truth reads. A Data
+  page may name ``assistant: synthetic`` (the assistant for generated data, whose conversations
+  can be read back), and ``truth_workflow: {id, program_id}`` lets its truth read indicators.
 * ``scenarios`` -- each a page, a list of turns (``say`` + ``checks``) and ``truth``: named
   SQL the harness runs itself through labs' ``data_query`` as ace, over the page's
   opportunities, so a check can say "the reply names ``truth.total.n``" exactly.
@@ -33,11 +35,13 @@ class Page:
     url: str
     opportunity_ids: list[int]
     describe: str = ""
+    truth_workflow: dict | None = None
 
 
 @dataclass
 class Turn:
     say: str
+    take_offer: bool = False  # first press "Use this workflow" on the page's indicator offer
     checks: list[dict] = field(default_factory=list)
 
 
@@ -72,7 +76,7 @@ def load(path: Path, mcp=None) -> list[Scenario]:
         seen.add(sid)
         if raw["page"] not in pages:
             raise SuiteError(f"{sid}: unknown page {raw['page']}")
-        turns = [Turn(say=t["say"], checks=list(t.get("checks") or [])) for t in raw["turns"]]
+        turns = [Turn(t["say"], bool(t.get("take_offer")), list(t.get("checks") or [])) for t in raw["turns"]]
         if not turns:
             raise SuiteError(f"{sid}: no turns")
         out.append(
@@ -108,8 +112,11 @@ def _page(name: str, spec: dict, sets: dict, mcp) -> Page:
         if sel.get("programs"):
             query = "programs=" + ",".join(str(p) for p in sel["programs"])
         else:
-            query = "opportunities=" + ",".join(str(o) for o in sel.get("opportunities") or opportunity_ids)
-        return Page(name, "data_page", f"{LABS}/labs/data/?{query}", opportunity_ids, spec.get("describe", ""))
+            query = "opps=" + ",".join(str(o) for o in sel.get("opportunities") or opportunity_ids)
+        if sel.get("assistant"):
+            query += f"&assistant={sel['assistant']}"
+        url = f"{LABS}/labs/data/?{query}"
+        return Page(name, "data_page", url, opportunity_ids, spec.get("describe", ""), spec.get("truth_workflow"))
     raise SuiteError(f"page {name}: needs workflow: or data:")
 
 
@@ -123,7 +130,8 @@ def resolve_truth(scenario: Scenario, mcp) -> None:
     """Run each truth query as ace (labs ``data_query``) over the page's opportunities."""
     for name, sql in scenario.truth_sql.items():
         try:
-            result = mcp.query(sql, scenario.page.opportunity_ids, max_rows=5)
+            page = scenario.page
+            result = mcp.query(sql, page.opportunity_ids, max_rows=5, workflow=page.truth_workflow)
         except Exception as e:  # noqa: BLE001 -- recorded on the scenario, reported, never fatal
             scenario.truth_error = f"{name}: {e}"
             return

@@ -112,3 +112,11 @@ def test_haversine_validates():
 @pytest.mark.parametrize("sql", ["SELECT cot(1) FROM visits", "SELECT sind(30) FROM visits"])
 def test_a_function_outside_the_allowlist_is_still_refused(sql):
     assert _refused(sql).error_type == "function_not_allowed"
+
+
+@pytest.mark.parametrize("name", ["sem_indicators", "p_children"])
+def test_a_workflows_table_says_where_it_comes_from(name):
+    refused = _refused(f"SELECT * FROM {name}")
+    assert refused.error_type == "table_not_allowed"
+    assert "choose one as the source" in str(refused)
+    assert "workflow" not in str(_refused("SELECT * FROM users_user"))

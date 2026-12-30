@@ -13,6 +13,7 @@ is available, else from the panel (no ``stop`` button, and the text has stopped 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -20,7 +21,8 @@ from pathlib import Path
 
 from . import canopy_api, vault
 
-SESSION_FILE = Path.home() / ".ace" / "labs-session.json"
+#: Whose labs session drives the page: ace's, or the Playwright storage state this names.
+SESSION_FILE = Path(os.environ.get("LABS_EVAL_SESSION") or Path.home() / ".ace" / "labs-session.json")
 CHAT_FRAME = "canopy.dimagi.com/embed/chat"
 _SEND = re.compile(r"/api/canopy-sessions/([0-9a-f-]{36})/send")
 #: Words in the panel that mean something went wrong around the agent, not in its answer.
@@ -86,7 +88,7 @@ class PanelDriver:
         self.turn_timeout = turn_timeout
         self.canopy = canopy or canopy_api.CanopyAPI()
 
-    def run(self, page_url: str, turns: list[str]) -> ScenarioCapture:
+    def run(self, page_url: str, turns: list[str], take_offer: frozenset[int] = frozenset()) -> ScenarioCapture:
         from playwright.sync_api import sync_playwright
 
         cap = ScenarioCapture(url=page_url)
@@ -102,6 +104,8 @@ class PanelDriver:
                 self._open(page, page_url, cap)
                 frame = self._open_panel(page, cap)
                 for i, text in enumerate(turns):
+                    if i in take_offer:
+                        self._take_offer(page)
                     turn = self._turn(page, frame, text, i, sessions, cap)
                     cap.turns.append(turn)
                     if turn.panel_errors and any("vault key" in e for e in turn.panel_errors):
@@ -160,6 +164,14 @@ class PanelDriver:
             new_chat.first.click()  # never continue an earlier conversation
             page.wait_for_timeout(2000)
         return frame
+
+    def _take_offer(self, page) -> None:
+        """Press "Use this workflow" on the Data page's indicator offer, as a person would."""
+        button = page.locator("#ex-indicator-offer button").first
+        if not _wait(lambda: button.is_visible(), 30):
+            raise Blocked("the page offered no workflow for the program's indicators")
+        button.click()
+        page.wait_for_timeout(5000)
 
     def _chat_frame(self, page):
         for f in page.frames:

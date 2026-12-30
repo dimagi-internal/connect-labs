@@ -1,6 +1,37 @@
-# Data chat eval
+# Data page eval
 
-A harness that chats with the labs data agent the way a person does -- in the canopy panel
+How the Data page and its assistant perform, in three tiers:
+
+| Tier    | Command | Answers                                                                                        | Reads                         | Takes                            |
+| ------- | ------- | ---------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------- |
+| `fast`  | `fast`  | Are the numbers right, do indicators reach people, do errors help, is anything slower?         | synthetic data only           | about a minute, no agent turns   |
+| `chat`  | `run`   | Does the assistant answer a person's question correctly, from the right source?                | synthetic data only           | about a minute or two a question |
+| `usage` | `usage` | How did real queries go: how many reached indicators, what failed and why, how long they took? | the audit log, as totals only | seconds                          |
+
+```bash
+python -m tools.data_chat_eval fast  --out after.json --compare before.json
+python -m tools.data_chat_eval usage --days 14 --aws-profile labs-read --compare before.json
+python -m tools.data_chat_eval run   --suite tools/data_chat_eval/scenarios/synthetic.yaml --no-judge
+```
+
+`fast` and `usage` write one JSON result, and `--compare` says what broke, what was fixed and what
+moved since an earlier one. Run `fast` before and after a deploy that touches `labsdata`; run `usage`
+over the same number of days before and after a change meant to alter what people do. `usage` names
+nobody and no opportunity; leave test accounts out with `--leave-out <username> ...`.
+
+**As someone other than ace.** `LABS_EVAL_SESSION=<Playwright storage state>` runs every tier with that
+person's Labs session, and `CANOPY_WEB_PAT` reads their conversations back. No Labs MCP token is
+needed; the data space and containment scenarios, which need ace's, are skipped.
+
+**The synthetic assistant.** The Data page's own assistant holds sealed conversations, which only an
+account with a vault key can start. On a page whose opportunities are all generated data,
+`?assistant=synthetic` picks the unsealed one instead (`assistant: synthetic` in a suite), so a run
+can read back exactly what was called. It follows the same Labs guidance and tools, but it is a different
+agent on canopy: check a change to the sealed agent's own skill with `kmc.yaml`.
+
+## The chat tier
+
+It chats with the labs data agent the way a person does -- in the canopy panel
 of a real labs page, in a headless browser, signed in as **ace** -- on labs-only synthetic
 data, and grades what comes back. One command runs the suite and writes a report, so the
 loop is: run, read the findings, fix, run again.
@@ -192,7 +223,7 @@ dialog, so `page_showQuery` and `page_proposeSave` are checked from what the per
 
 ## Tests
 
-Not collected by CI (it runs `pytest connect_labs/` only), so run them yourself:
+CI runs them (`Run the tooling's tests` in `ci.yml`). To run them yourself:
 
 ```bash
 $VENV/python -m pytest -p no:django -o addopts="" tools/data_chat_eval/tests -q

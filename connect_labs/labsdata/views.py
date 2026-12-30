@@ -284,7 +284,12 @@ class DataView(LoginRequiredMixin, TemplateView):
             reads=canopy_panel.NO_VISIT_DATA,
             # The agent for data work (labsdata), read-only on sensitive-data runners; with none, no panel.
             # On generated synthetic data only, labsdata-nozdr on an ordinary runner instead.
-            available=canopy_panel.data_page_agent(opportunity_ids=selected),
+            # `?assistant=synthetic` asks for that one even when the other is ready, so its answers can be
+            # tested without a sealed conversation (tools/data_chat_eval).
+            available=canopy_panel.data_page_agent(
+                opportunity_ids=selected or holds.opportunity_ids or (),
+                prefer_synthetic=self.request.GET.get("assistant") == "synthetic",
+            ),
             # The agent's data reads are held to what this page shows (labsdata/page_holds.py).
             holds=holds,
             resource=resource,

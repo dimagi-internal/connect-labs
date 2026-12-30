@@ -51,12 +51,18 @@ class ExplorerValidator(SQLValidator):
                 continue
             name = table.name if table.this.quoted else table.name.lower()
             if name not in self.relations:
+                needs = " It comes with a workflow: choose one as the source." if _from_a_workflow(name) else ""
                 raise SQLValidationError(
-                    f"Unknown table '{table.name}'. The explorer can read: {', '.join(sorted(self.relations))} "
-                    "(plus CTEs you define).",
+                    f"Unknown table '{table.name}'.{needs} The explorer can read: "
+                    f"{', '.join(sorted(self.relations))} (plus CTEs you define).",
                     sql=sql,
                     error_type="table_not_allowed",
                 )
+
+
+def _from_a_workflow(name: str) -> bool:
+    """Indicators (``sem_*``) and pipelines (``p_*``) are there only when their workflow is the source."""
+    return name.startswith(("sem_", "p_"))
 
 
 def validator(max_rows: int = DEFAULT_MAX_ROWS) -> ExplorerValidator:
