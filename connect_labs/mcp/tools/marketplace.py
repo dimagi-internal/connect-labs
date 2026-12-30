@@ -183,7 +183,7 @@ SCOPE_CHARS = 5_000
         "organisations answered. Pass `slug` for one round with its own `questions` "
         "as {id, text} (a list gives only the `question_count`) and one short row per "
         "follow-up form; a form's questions come with `followup_form` (one form) or "
-        "`include: ['followup_questions']` (all of them). It also gives, for those who may read its answers, the `warnings` "
+        "`include: ['followup_questions']` (all of them). Those who may read its answers also get the `warnings` "
         "about answers not arriving. CHANGED 30 December 2026: a round's long parts "
         "come only when `include` names them; `not_included` gives the length in "
         "characters of each one left out, and one that is not there and not in "
