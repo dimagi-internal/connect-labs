@@ -8,6 +8,7 @@ from unittest import mock
 
 import pytest
 from canopy_sdk.testing.built_once import built_once
+from django.db import connection
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -101,6 +102,28 @@ def test_refresh_never_raises_and_needs_a_token():
         report = worker_names.refresh("tok", [OPP.id])
     assert report[0]["opportunity_id"] == OPP.id and "connect down" in report[0]["error"]
     assert worker_names.names_for([OPP.id]) == {}
+
+
+def test_refresh_leaves_the_names_to_a_request_already_storing_them():
+    # A second connection stands for the other open of the page: its transaction is still running.
+    old = timezone.now() - worker_names.MAX_AGE - timedelta(minutes=1)
+    WorkerName.objects.create(opportunity_id=OPP.id, username="u-alpha", name="Old Name", fetched_at=old)
+    other = connection.copy()
+    try:
+        with mock.patch(
+            "connect_labs.labs.analysis.data_access.fetch_flw_names", return_value={"u-alpha": "New Name"}
+        ):
+            with other.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_lock(%s, %s)", [worker_names._STORE_LOCK, OPP.id])
+                report = worker_names.refresh("tok", [OPP.id])
+                assert report[0]["opportunity_id"] == OPP.id and "skipped" in report[0]
+                assert worker_names.names_for([OPP.id]) == {"u-alpha": "Old Name"}
+                cursor.execute("SELECT pg_advisory_unlock(%s, %s)", [worker_names._STORE_LOCK, OPP.id])
+            # The other request is done: the names are stored as usual.
+            assert worker_names.refresh("tok", [OPP.id]) == [{"opportunity_id": OPP.id, "names": 1}]
+            assert worker_names.names_for([OPP.id]) == {"u-alpha": "New Name"}
+    finally:
+        other.close()
 
 
 def test_describe_refreshes_names_for_a_person(cache):
