@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from .models import WorkerName
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 MAX_AGE = timedelta(hours=12)
 #: The most opportunities one ``refresh`` fetches, so a big program cannot hold a page up.
 MAX_FETCHES = 20
+#: Names this module's advisory locks (the other half of the key is the opportunity id).
+_LOCK_CLASS = 0x574E  # "WN"
 
 
 def stale(opp_ids: list[int], now=None) -> list[int]:
@@ -54,13 +56,22 @@ def _fetch(token: str, opp_id: int) -> dict[str, str]:
     return {u: n for u, n in fetch_flw_names(token, opp_id, use_cache=False).items() if n and n != u}
 
 
-def _store(opp_id: int, names: dict[str, str], now) -> None:
+def _store(opp_id: int, names: dict[str, str], now) -> bool:
+    """Replace an opportunity's names. False when another request is replacing them now.
+
+    Two people opening the same programme both find its names old. Without the lock the second
+    waits for the first request to end, then inserts rows the first already wrote."""
     rows = [WorkerName(opportunity_id=opp_id, username=u, name=n[:255], fetched_at=now) for u, n in names.items()]
     # The marker row: "read at ``now``", so an opportunity with no named workers is not re-fetched every open.
     rows.append(WorkerName(opportunity_id=opp_id, username="", name="", fetched_at=now))
     with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", [_LOCK_CLASS, opp_id])
+            if not cursor.fetchone()[0]:
+                return False
         WorkerName.objects.filter(opportunity_id=opp_id).delete()
         WorkerName.objects.bulk_create(rows)
+    return True
 
 
 def refresh(token: str | None, opp_ids: list[int]) -> list[dict]:
@@ -73,12 +84,13 @@ def refresh(token: str | None, opp_ids: list[int]) -> list[dict]:
     for opp_id in stale(list(opp_ids), now)[:MAX_FETCHES]:
         try:
             names = _fetch(token, opp_id)
+            stored = _store(opp_id, names, now)
         except Exception as e:  # noqa: BLE001 -- one opportunity must not cost the page
-            logger.info("labsdata: worker names for opp %s not fetched", opp_id, exc_info=True)
+            logger.info("labsdata: worker names for opp %s not refreshed", opp_id, exc_info=True)
             report.append({"opportunity_id": opp_id, "error": str(e)[:200]})
             continue
-        _store(opp_id, names, now)
-        report.append({"opportunity_id": opp_id, "names": len(names)})
+        if stored:
+            report.append({"opportunity_id": opp_id, "names": len(names)})
     return report
 
 

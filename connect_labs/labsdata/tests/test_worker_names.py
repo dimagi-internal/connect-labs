@@ -8,6 +8,7 @@ from unittest import mock
 
 import pytest
 from canopy_sdk.testing.built_once import built_once
+from django.db import IntegrityError, connection
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -101,6 +102,32 @@ def test_refresh_never_raises_and_needs_a_token():
         report = worker_names.refresh("tok", [OPP.id])
     assert report[0]["opportunity_id"] == OPP.id and "connect down" in report[0]["error"]
     assert worker_names.names_for([OPP.id]) == {}
+
+
+def test_names_another_request_is_storing_are_left_to_it():
+    # A second connection holds what the other request's transaction would hold until it ends.
+    other = connection.copy()
+    try:
+        other.set_autocommit(False)
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", [worker_names._LOCK_CLASS, OPP.id])
+            assert cursor.fetchone()[0] is True
+        with mock.patch("connect_labs.labs.analysis.data_access.fetch_flw_names", return_value={"u-alpha": "A"}):
+            report = worker_names.refresh("tok", [OPP.id, OTHER.id])
+            # The other opportunity is not held up by it.
+            assert report == [{"opportunity_id": OTHER.id, "names": 1}]
+            other.rollback()
+            assert worker_names.refresh("tok", [OPP.id]) == [{"opportunity_id": OPP.id, "names": 1}]
+    finally:
+        other.close()
+
+
+def test_a_name_that_cannot_be_stored_never_fails_the_page():
+    with (
+        mock.patch("connect_labs.labs.analysis.data_access.fetch_flw_names", return_value={"u-alpha": "A"}),
+        mock.patch.object(worker_names, "_store", side_effect=IntegrityError("duplicate key")),
+    ):
+        assert "duplicate key" in worker_names.refresh("tok", [OPP.id])[0]["error"]
 
 
 def test_describe_refreshes_names_for_a_person(cache):
