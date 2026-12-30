@@ -431,7 +431,8 @@ shared with synthetic jobs). Today: `workflow_preview_as_of`, `workflow_rebuild_
 **Long answers.** Claude Code refuses an MCP answer over 25,000 tokens, so the server sends it an outline of any
 read tool's answer over `outline.AGENT_ANSWER_CHARS` (`mcp/outline.py`), saying how to read each part with
 `answer_path` (`rows.0:50`; `*` for the whole). `register` adds that argument to every read tool. Scripts, Views and
-canopy get the whole answer as before; a new read tool needs nothing of its own.
+canopy get the whole answer as before; a new read tool needs nothing of its own. One that can page or shorten its
+answer better than an outline reads the caller's limit from `outline.most()` (`marketplace_round_responses`).
 
 **Auth:** two ways in for people and scripts (plus a third, below, for canopy acting as a visitor), each resolving to a labs user (tools run as that
 user, audit rows attribute to them):

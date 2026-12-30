@@ -962,8 +962,12 @@ def _run_registry_tool_inner(
     if spec.wants_progress:
         handler_kwargs["progress"] = progress
 
+    from . import outline
+
     try:
-        result = spec.handler(user=user, **handler_kwargs)
+        # A path is looked up in the whole answer, so the tool must not shorten that one.
+        with outline.at_most(None if spec.is_write or answer_path else answer_limit):
+            result = spec.handler(user=user, **handler_kwargs)
     except MCPToolError as e:
         audit(user, spec.name, arguments, success=False, error_code=e.code, is_write=spec.is_write)
         raise _tool_error(e) from e
