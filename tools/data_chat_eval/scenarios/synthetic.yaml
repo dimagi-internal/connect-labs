@@ -27,8 +27,9 @@ opportunity_sets:
 pages:
   pair:
     describe: the Data page on two of the program's opportunities, no workflow chosen
-    data: { opps: [10122, 10123], assistant: synthetic }
+    data: { opportunities: [10122, 10123], assistant: synthetic }
     opportunities: pair
+    truth_workflow: { id: 9027, program_id: 10121 }
   program:
     describe: the Data page on the program, no workflow chosen
     data: { programs: [10121], assistant: synthetic }
