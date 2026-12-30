@@ -709,8 +709,8 @@ def data_visits(user, visit_ids, opportunity_ids=None, space_id=None):
         "extracts the pipeline's fields per visit with the pipeline's own expressions. Use it to check that a "
         "workflow is right: recompute its numbers from `visits` and read the visits that disagree with "
         "data_visits. Definitions only, no visit rows. Give the workflow's opportunity_id OR program_id. In a "
-        "data space with a workflow, pass `space_id` alone: it reads the space's workflow; with `definition_id` and its "
-        "scope, one of `access.workflows`."
+        "data space with a workflow, pass `space_id` alone: it reads the space's workflow; with "
+        "`definition_id` and its scope, one of `access.workflows`."
     ),
     input_schema={
         "type": "object",
