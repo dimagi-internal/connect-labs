@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import connections, router, transaction
 from django.utils import timezone
 
 from .models import WorkerName
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 MAX_AGE = timedelta(hours=12)
 #: The most opportunities one ``refresh`` fetches, so a big program cannot hold a page up.
 MAX_FETCHES = 20
+#: First half of the advisory lock key; the second is the opportunity id.
+_STORE_LOCK = 75_101
 
 
 def stale(opp_ids: list[int], now=None) -> list[int]:
@@ -54,13 +56,25 @@ def _fetch(token: str, opp_id: int) -> dict[str, str]:
     return {u: n for u, n in fetch_flw_names(token, opp_id, use_cache=False).items() if n and n != u}
 
 
-def _store(opp_id: int, names: dict[str, str], now) -> None:
+def _store(opp_id: int, names: dict[str, str], now) -> bool:
+    """Replace the opportunity's names. False when another request is storing them right now.
+
+    Two opens of one space both find the names stale; each deleting then inserting ends in a
+    duplicate key. The lock is tried, never waited for: under ``ATOMIC_REQUESTS`` the other
+    request holds it (and its rows) until its whole response is done.
+    """
     rows = [WorkerName(opportunity_id=opp_id, username=u, name=n[:255], fetched_at=now) for u, n in names.items()]
     # The marker row: "read at ``now``", so an opportunity with no named workers is not re-fetched every open.
     rows.append(WorkerName(opportunity_id=opp_id, username="", name="", fetched_at=now))
-    with transaction.atomic():
+    using = router.db_for_write(WorkerName)
+    with transaction.atomic(using=using):
+        with connections[using].cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", [_STORE_LOCK, opp_id])
+            if not cursor.fetchone()[0]:
+                return False
         WorkerName.objects.filter(opportunity_id=opp_id).delete()
         WorkerName.objects.bulk_create(rows)
+    return True
 
 
 def refresh(token: str | None, opp_ids: list[int]) -> list[dict]:
@@ -77,8 +91,10 @@ def refresh(token: str | None, opp_ids: list[int]) -> list[dict]:
             logger.info("labsdata: worker names for opp %s not fetched", opp_id, exc_info=True)
             report.append({"opportunity_id": opp_id, "error": str(e)[:200]})
             continue
-        _store(opp_id, names, now)
-        report.append({"opportunity_id": opp_id, "names": len(names)})
+        if _store(opp_id, names, now):
+            report.append({"opportunity_id": opp_id, "names": len(names)})
+        else:
+            report.append({"opportunity_id": opp_id, "skipped": "another request is storing them"})
     return report
 
 
