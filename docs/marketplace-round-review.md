@@ -483,10 +483,12 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_rounds_list`: rounds with counts; `slug` for one round with its questions' ids and texts
   (a list gives only `question_count`) and its import warnings, `include_applicants` for who answered it.
   The long parts come only when `include` names them (`description`, `goals`, `question_details`);
-  `not_included` gives the length of each one left out.
+  `not_included` gives the length of each one left out. For an agent, a round still too long for one answer
+  keeps every question id and has its texts cut (`question_texts_cut_at`, `question_texts_note`).
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).
   An agent gets as many of the page's submissions as fit one answer, and `page_shortened` says so:
   the next `offset` is always `next_offset`. A script, or `answer_path: "*"`, gets the whole page.
+  Criteria that take over a quarter of the answer lose their long texts on such a page (`round.not_included`).
   `question_ids` gives only those answers, on the application and on any follow-up that asks them
   (`[]` for none); a question in the goals' `area_choice_questions` brings the forms' `area_questions`.
   `summary` gives counts alone: submissions per day, country and form, organisations by the day they

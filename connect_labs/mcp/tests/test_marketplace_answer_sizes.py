@@ -197,3 +197,72 @@ def test_one_submission_too_long_by_itself_is_outlined_not_skipped(ask, round_):
     first.save()
     out = ask("marketplace_round_responses")
     assert "answer_cut" in out and out["count"] == 1 and out["next_offset"] == 1
+
+
+def test_a_question_without_a_text_does_not_break_a_round_too_long_to_send(ask, round_):
+    long = [{**q, "text": q["text"] * 5} for q in round_.questions]
+    long[3]["text"] = None
+    followups = [{**round_.followup_forms[0], "questions": [{"id": "more_0", "text": None}]}]
+    Solicitation.objects.filter(pk=round_.pk).update(questions=long, followup_forms=followups)
+    [row] = ask("marketplace_rounds_list")["rounds"]
+    assert row["questions"][3] == {"id": long[3]["id"], "text": ""}
+    assert row["followup_forms"][0]["questions"] == [{"id": "more_0", "text": ""}]
+
+
+@pytest.mark.parametrize("count, chars", [(20, 2_500), (20, 6_000), (400, 900)])
+def test_long_criteria_do_not_crowd_the_submissions_off_a_page(ask, round_, count, chars):
+    criteria = [
+        {"id": f"c{n}", "name": f"Criterion {n}", "weight": 5, "scoring_guide": "x" * chars} for n in range(count)
+    ]
+    Solicitation.objects.filter(pk=round_.pk).update(evaluation_criteria=criteria, criteria_basis="Why. " * 4_000)
+    out = ask("marketplace_round_responses", question_ids=[])
+    assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
+    assert out["count"] > 90 and out["next_offset"] == out["count"]
+    left_out = out["round"]["not_included"]
+    assert left_out["evaluation_criteria"] == _size(criteria) and "criteria_basis" in left_out
+    if count == 20:
+        assert out["round"]["evaluation_criteria"][0] == {"id": "c0", "name": "Criterion 0", "weight": 5}
+    # The way to them that the page gives works.
+    assert "`answer_path`" in left_out["how"] and "round.evaluation_criteria.0:5" in left_out["how"]
+    part = ask("marketplace_round_responses", question_ids=[], answer_path="round.evaluation_criteria.0:5")
+    assert part["value"] == criteria[:5]
+    # A script, and a page with room for them, get them as before.
+    whole = ask("marketplace_round_responses", receives=None, question_ids=[])["round"]
+    assert whole["evaluation_criteria"] == criteria and "not_included" not in whole
+
+
+def test_criteria_of_an_ordinary_length_stay_on_a_shortened_page(ask, round_):
+    out = ask("marketplace_round_responses", question_ids=[])
+    assert out["round"]["evaluation_criteria"] == round_.evaluation_criteria and "page_shortened" in out
+
+
+SCRIPTS = (
+    "How does your organisation work? ",
+    "كيف تعمل منظمتكم؟ ",
+    "आपका संगठन कैसे काम करता है? ",
+    "ድርጅትዎ እንዴት ይሠራል? ",
+)
+
+
+@pytest.mark.parametrize("questions, forms, scope", [(240, 0, 10), (120, 8, 10), (240, 8, 10), (240, 0, 60_000)])
+def test_a_very_big_round_still_gives_every_question_id(ask, round_, questions, forms, scope):
+    def asked(prefix, count):
+        return [{"id": f"{prefix}_{n}_{'x' * 30}", "text": f"{n} {SCRIPTS[n % 4] * 4}"} for n in range(count)]
+
+    mine = asked("q", questions)
+    more = [{"key": f"f{i}", "label": f"F{i}", "questions": asked(f"f{i}", 25)} for i in range(forms)]
+    Solicitation.objects.filter(pk=round_.pk).update(questions=mine, followup_forms=more, scope_of_work="w" * scope)
+    out = ask("marketplace_rounds_list")
+    assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
+    [row] = out["rounds"]
+    assert [q["id"] for q in row["questions"]] == [q["id"] for q in mine]
+    assert [[q["id"] for q in f["questions"]] for f in row["followup_forms"]] == [
+        [q["id"] for q in f["questions"]] for f in more
+    ]
+    assert f"{row['question_texts_cut_at']} characters" in row["question_texts_note"]
+    assert "rounds.0.questions.0:50" in row["question_texts_note"]
+    assert ask("marketplace_rounds_list", answer_path="rounds.0.questions.0:50")["value"] == mine[:50]
+    if scope > 10:
+        assert "scope_of_work" not in row and row["not_included"]["scope_of_work"] == scope + 2
+        named = ask("marketplace_rounds_list", receives=None, include=["scope_of_work"])["rounds"][0]
+        assert len(named["scope_of_work"]) == scope

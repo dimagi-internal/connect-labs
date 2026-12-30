@@ -165,9 +165,12 @@ def marketplace_orgs_get(user, slugs: list[str], include_contacts: bool = False)
 
 
 #: What `marketplace_rounds_list` leaves out of a round until `include` names it.
-ROUND_PARTS = ("description", "goals", "question_details")
-#: Tried in turn when a round's question texts are too long for one answer.
-TEXT_CHARS = (300, 200, 120, 60)
+ROUND_PARTS = ("description", "goals", "question_details", "scope_of_work")
+#: Tried in turn when a round's question texts are too long for one answer. Text that is not in Latin letters
+#: takes up to six characters a letter, so a big round may have room for its ids alone.
+TEXT_CHARS = (300, 200, 120, 60, 40, 25, 12, 0)
+#: A scope of work longer than this makes way for the questions when a round is too long for one answer.
+SCOPE_CHARS = 5_000
 
 
 @register(
@@ -182,8 +185,8 @@ TEXT_CHARS = (300, 200, 120, 60)
         "come only when `include` names them; `not_included` gives the length in "
         "characters of each one left out, and one that is not there and not in "
         "`not_included` does not exist. Where even the texts are too long for one "
-        "answer they are shortened to `question_texts_cut_at` characters; the ids "
-        "never are. Pass `include_applicants` to get the "
+        "answer they are shortened to `question_texts_cut_at` characters, and "
+        "`question_texts_note` says how to read them whole; the ids never are. Pass `include_applicants` to get the "
         "organisations that answered it with what became of each (whether they "
         "went on to deliver). This is how 'draft something for each org in THIS "
         "EOI' resolves the round the person is looking at: the round page "
@@ -214,7 +217,8 @@ TEXT_CHARS = (300, 200, 120, 60)
                 "description": (
                     "Long parts to give in full; requires `slug`. `description`: the round's description. "
                     "`goals`: what it set out to achieve. `question_details`: each of its `questions` with its "
-                    "type, options, help, section, grid and the forms that ask it."
+                    "type, options, help, section, grid and the forms that ask it. `scope_of_work`: given "
+                    "anyway unless the round is too long for one answer."
                 ),
             },
         },
@@ -303,7 +307,7 @@ def marketplace_rounds_list(
         questions = list(round_.questions or [])
         if questions and "question_details" not in named:
             left_out["question_details"] = outline.size(questions)
-            questions = [{"id": q["id"], "text": q.get("text", "")} for q in questions]
+            questions = [{"id": q["id"], "text": q.get("text") or ""} for q in questions]
         if left_out:
             row["not_included"] = left_out
         if slug:
@@ -329,33 +333,44 @@ def marketplace_rounds_list(
     if slug and not out:
         raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
     if slug and "question_details" not in named:
-        out = [_with_texts_that_fit(out[0])]
+        out = [_with_texts_that_fit(out[0], keep_scope="scope_of_work" in named)]
     return {"rounds": out, "count": len(out)}
 
 
-def _with_texts_that_fit(row: dict) -> dict:
-    """``row`` with its question texts shortened only as far as its caller needs, or as it is when that is no help."""
+def _with_texts_that_fit(row: dict, keep_scope: bool) -> dict:
+    """``row`` with every question id, and its texts shortened only as far as its caller needs; or as it is when
+    that is no help."""
     limit = outline.most()
     room = limit and limit - 100  # for what is around the row
     if not limit or outline.size(row) <= room:
         return row
+    whole, scope = row, outline.size(row["scope_of_work"])
+    if scope > SCOPE_CHARS and not keep_scope:
+        row = {k: v for k, v in row.items() if k != "scope_of_work"}
+        row["not_included"] = {**row.get("not_included", {}), "scope_of_work": scope}
+        if outline.size(row) <= room:
+            return row
     for longest in TEXT_CHARS:
 
         def short(questions):
-            return [
-                {**q, "text": q["text"] if len(q["text"]) <= longest else q["text"][: longest - 1] + "…"}
-                for q in questions
-            ]
+            texts = [q.get("text") or "" for q in questions]
+            cut = [t if len(t) <= longest else t[: longest - 1] + "…" if longest else "" for t in texts]
+            return [{**q, "text": t} for q, t in zip(questions, cut, strict=True)]
 
         shorter = {
             **row,
             "question_texts_cut_at": longest,
+            "question_texts_note": (
+                f"Every question id is here; the texts are cut at {longest} characters to fit one answer. For whole "
+                'texts, call again with `answer_path`, e.g. "rounds.0.questions.0:50" or '
+                '"rounds.0.followup_forms.0.questions".'
+            ),
             "questions": short(row["questions"]),
             "followup_forms": [{**f, "questions": short(f.get("questions") or [])} for f in row["followup_forms"]],
         }
         if outline.size(shorter) <= room:
             return shorter
-    return row
+    return whole
 
 
 #: The most submissions one call returns. The Community Health RFI 2026 has
@@ -382,7 +397,9 @@ MAX_RESPONSES = 200
         "`offset` set to it until it is null — `truncated` alone never means the "
         "read is complete. CHANGED 30 December 2026: a page too long for you to receive "
         "holds fewer submissions than `limit`, whole, and `page_shortened` says how many: "
-        "always take the next `offset` from `next_offset`, never by adding `limit`. "
+        "always take the next `offset` from `next_offset`, never by adding `limit`. Criteria "
+        "too long to leave room for submissions lose their long texts, and "
+        "`round.not_included` says how to read them. "
         "An applicant that answered a follow-up form carries `followups`: [{form, "
         "program, submitted_at, answers: [{question, answer}]}]. Read them with its "
         "application; a review's evidence quotes only the application, so cite a follow-up "
@@ -560,6 +577,9 @@ def marketplace_round_responses(
         "intake": intake.report(round_),
     }
     fits = _page_that_fits(answer, out)
+    if len(fits) < len(out) and (slim := _without_long_criteria(answer["round"])):
+        answer["round"] = slim
+        fits = _page_that_fits(answer, out)
     if len(fits) < len(out):
         answer["page_shortened"] = (
             f"{len(fits)} of the {len(out)} submissions asked for: more is too long for one answer. Go on at "
@@ -577,6 +597,27 @@ def marketplace_round_responses(
         "next_offset": end if end < total else None,
         "truncated": end < total,
     }
+
+
+def _without_long_criteria(round_: dict) -> dict | None:
+    """``round_`` without the texts of its criteria, when they take over a quarter of the answer; else None."""
+    quarter = outline.most() // 4
+    parts = {part: outline.size(round_[part]) for part in ("evaluation_criteria", "criteria_basis")}
+    if sum(parts.values()) <= quarter:
+        return None
+    slim = {k: v for k, v in round_.items() if k not in parts}
+    # Their ids, names and weights, unless those are too many; never an empty list, which says there are none.
+    short = [
+        {k: v for k, v in c.items() if outline.size(v) <= 200} if isinstance(c, dict) else c
+        for c in round_["evaluation_criteria"]
+    ]
+    if outline.size(short) <= quarter:
+        slim["evaluation_criteria"] = short
+    how = (
+        "Too long to give beside the submissions, with their lengths in characters. To read them, call again with "
+        '`answer_path`: "round.evaluation_criteria.0:5" (then 5:10, and so on), "round.criteria_basis".'
+    )
+    return {**slim, "not_included": {**parts, "how": how}}
 
 
 def _page_that_fits(answer: dict, rows: list[dict]) -> list[dict]:
