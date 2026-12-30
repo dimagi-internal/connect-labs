@@ -165,10 +165,12 @@ def marketplace_orgs_get(user, slugs: list[str], include_contacts: bool = False)
 
 
 #: What `marketplace_rounds_list` leaves out of a round until `include` names it.
-ROUND_PARTS = ("description", "goals", "question_details", "scope_of_work")
+ROUND_PARTS = ("description", "goals", "question_details", "followup_questions", "scope_of_work")
 #: Tried in turn when a round's question texts are too long for one answer. Text that is not in Latin letters
 #: takes up to six characters a letter, so a big round may have room for its ids alone.
 TEXT_CHARS = (300, 200, 120, 60, 40, 25, 12, 0)
+#: A shorter text says little: whatever is less useful is left out before a text is cut below this.
+USEFUL_TEXT_CHARS = 60
 #: A scope of work longer than this makes way for the questions when a round is too long for one answer.
 SCOPE_CHARS = 5_000
 
@@ -178,9 +180,10 @@ SCOPE_CHARS = 5_000
     description=(
         "List the EOI and RFP rounds in the labs marketplace — what each is for, "
         "when it opened and closed, when it was last imported, and how many "
-        "organisations answered. Pass `slug` for one round with its `questions` and "
-        "its follow-up forms' as {id, text} (a list gives only each "
-        "`question_count`), and, for those who may read its answers, the `warnings` "
+        "organisations answered. Pass `slug` for one round with its own `questions` "
+        "as {id, text} (a list gives only the `question_count`) and one short row per "
+        "follow-up form; a form's questions come with `followup_form` (one form) or "
+        "`include: ['followup_questions']` (all of them). It also gives, for those who may read its answers, the `warnings` "
         "about answers not arriving. CHANGED 30 December 2026: a round's long parts "
         "come only when `include` names them; `not_included` gives the length in "
         "characters of each one left out, and one that is not there and not in "
@@ -218,8 +221,13 @@ SCOPE_CHARS = 5_000
                     "Long parts to give in full; requires `slug`. `description`: the round's description. "
                     "`goals`: what it set out to achieve. `question_details`: each of its `questions` with its "
                     "type, options, help, section, grid and the forms that ask it. `scope_of_work`: given "
-                    "anyway unless the round is too long for one answer."
+                    "anyway unless the round is too long for one answer. `followup_questions`: every follow-up "
+                    "form's questions; where all are too long for one answer the round's own are left out."
                 ),
+            },
+            "followup_form": {
+                "type": "string",
+                "description": "Give the questions of the follow-up form with this `key`; requires `slug`.",
             },
         },
         "additionalProperties": False,
@@ -231,12 +239,14 @@ def marketplace_rounds_list(
     open_only: bool = False,
     include_applicants: bool = False,
     include: list[str] | None = None,
+    followup_form: str | None = None,
 ) -> dict[str, Any]:
     named = set(include or [])
     if unknown := sorted(named - set(ROUND_PARTS)):
         raise MCPToolError("INVALID_ARGUMENT", f"`include` takes {', '.join(ROUND_PARTS)}; not {', '.join(unknown)}.")
-    if named and not slug:
-        raise MCPToolError("INVALID_ARGUMENT", "`include` needs a `slug`: it gives one round's long parts.")
+    if (named or followup_form) and not slug:
+        which = "include" if named else "followup_form"
+        raise MCPToolError("INVALID_ARGUMENT", f"`{which}` needs a `slug`: it gives one round's long parts.")
     if include_applicants and not slug:
         raise MCPToolError(
             "INVALID_ARGUMENT",
@@ -264,10 +274,9 @@ def marketplace_rounds_list(
             )
 
     out = []
-    # Every question of every round is more than an agent can receive: only a named round gives its own.
-    unlisted = {"spreadsheet_id", "tab", "links"} | (set() if slug else {"questions"})
     first_service = queries.first_service_by_org_name() if include_applicants else {}
     for round_ in rounds:
+        followup_forms, followups_left_out = _followup_rows(round_, "followup_questions" in named, followup_form)
         row = {
             "slug": round_.slug,
             "title": round_.title,
@@ -281,14 +290,8 @@ def marketplace_rounds_list(
             "target_countries": round_.target_countries or "",
             "priority_countries": round_.priority_countries or [],
             # Where follow-ups come from (`marketplace_round_followups_set`), without the
-            # sheet's address; each form's question ids once it has been read.
-            "followup_forms": [
-                {
-                    **{k: v for k, v in f.items() if k not in unlisted},
-                    "question_count": len(f.get("questions") or []),
-                }
-                for f in round_.followup_forms or []
-            ],
+            # sheet's address; a form's questions only when asked for.
+            "followup_forms": followup_forms,
             # `applications` counts submissions; `organisations` counts
             # applicants, counting each unattributed submission separately
             # because assuming two of them are the same org is the judgement
@@ -308,6 +311,8 @@ def marketplace_rounds_list(
         if questions and "question_details" not in named:
             left_out["question_details"] = outline.size(questions)
             questions = [{"id": q["id"], "text": q.get("text") or ""} for q in questions]
+        if followups_left_out:
+            left_out["followup_questions"] = outline.size(followups_left_out)
         if left_out:
             row["not_included"] = left_out
         if slug:
@@ -337,40 +342,82 @@ def marketplace_rounds_list(
     return {"rounds": out, "count": len(out)}
 
 
+def _followup_rows(round_, every: bool, only: str | None) -> tuple[list[dict], list]:
+    """One row per follow-up form, with its questions if ``every`` or its key is ``only``, and the rest."""
+    forms = round_.followup_forms or []
+    if only and only not in {f.get("key") for f in forms}:
+        has = ", ".join(str(f.get("key")) for f in forms) or "none"
+        raise MCPToolError("INVALID_ARGUMENT", f"No follow-up form {only!r} on this round; it has: {has}.")
+    rows, left_out = [], []
+    for form in forms:
+        questions = [{**q, "text": q.get("text") or ""} for q in form.get("questions") or []]
+        row = {k: v for k, v in form.items() if k not in {"spreadsheet_id", "tab", "links", "questions"}}
+        row["question_count"] = len(questions)
+        if every or form.get("key") == only:
+            row["questions"] = questions
+        else:
+            left_out += questions
+        rows.append(row)
+    return rows, left_out
+
+
 def _with_texts_that_fit(row: dict, keep_scope: bool) -> dict:
     """``row`` with every question id, and its texts shortened only as far as its caller needs; or as it is when
     that is no help."""
-    limit = outline.most()
+    whole, limit = row, outline.most()
     room = limit and limit - 100  # for what is around the row
     if not limit or outline.size(row) <= room:
         return row
-    whole, scope = row, outline.size(row["scope_of_work"])
-    if scope > SCOPE_CHARS and not keep_scope:
-        row = {k: v for k, v in row.items() if k != "scope_of_work"}
-        row["not_included"] = {**row.get("not_included", {}), "scope_of_work": scope}
+    if outline.size(row["scope_of_work"]) > SCOPE_CHARS and not keep_scope:
+        row = _left_out(row, "scope_of_work")
         if outline.size(row) <= room:
             return row
-    for longest in TEXT_CHARS:
-
-        def short(questions):
-            texts = [q.get("text") or "" for q in questions]
-            cut = [t if len(t) <= longest else t[: longest - 1] + "…" if longest else "" for t in texts]
-            return [{**q, "text": t} for q, t in zip(questions, cut, strict=True)]
-
-        shorter = {
-            **row,
-            "question_texts_cut_at": longest,
-            "question_texts_note": (
-                f"Every question id is here; the texts are cut at {longest} characters to fit one answer. For whole "
-                'texts, call again with `answer_path`, e.g. "rounds.0.questions.0:50" or '
-                '"rounds.0.followup_forms.0.questions".'
-            ),
-            "questions": short(row["questions"]),
-            "followup_forms": [{**f, "questions": short(f.get("questions") or [])} for f in row["followup_forms"]],
-        }
-        if outline.size(shorter) <= room:
-            return shorter
+    # Everything less useful goes before a text is cut to where it says little.
+    least = row if keep_scope or "scope_of_work" not in row else _left_out(row, "scope_of_work")
+    if any("questions" in f for f in row["followup_forms"]):  # asked for by name, so the round's own make way
+        fewest = _left_out(least, "questions")
+    else:
+        forms = [{k: f[k] for k in ("key", "label", "question_count") if k in f} for f in row["followup_forms"]]
+        fewest = {**least, "followup_forms": forms}
+    for candidate, lengths in (
+        (row, [n for n in TEXT_CHARS if n >= USEFUL_TEXT_CHARS]),
+        (least, [USEFUL_TEXT_CHARS]),
+        (fewest, TEXT_CHARS),
+    ):
+        for longest in lengths:
+            shorter = _with_texts_cut(candidate, longest)
+            if outline.size(shorter) <= room:
+                return shorter
     return whole
+
+
+def _left_out(row: dict, part: str) -> dict:
+    """``row`` without ``part``, named in `not_included`."""
+    rest = {k: v for k, v in row.items() if k != part}
+    return {**rest, "not_included": {**row.get("not_included", {}), part: outline.size(row[part])}}
+
+
+def _with_texts_cut(row: dict, longest: int) -> dict:
+    """``row`` with every question text at most ``longest`` characters, and a note that says so."""
+
+    def short(questions):
+        texts = [q["text"] for q in questions]
+        cut = [t if len(t) <= longest else t[: longest - 1] + "…" if longest else "" for t in texts]
+        return [{**q, "text": t} for q, t in zip(questions, cut, strict=True)]
+
+    row = {
+        **row,
+        "question_texts_cut_at": longest,
+        "question_texts_note": (
+            f"The id of every question asked for is here; the texts are cut at {longest} characters to fit one "
+            'answer. For whole texts, call again with `answer_path`, e.g. "rounds.0.questions.0:50", or for a '
+            "follow-up form name it in `followup_form`."
+        ),
+        "followup_forms": [
+            {**f, "questions": short(f["questions"])} if "questions" in f else f for f in row["followup_forms"]
+        ],
+    }
+    return {**row, "questions": short(row["questions"])} if "questions" in row else row
 
 
 #: The most submissions one call returns. The Community Health RFI 2026 has
@@ -438,7 +485,7 @@ PAGE_NOTE_CHARS = 700
                 "items": {"type": "string"},
                 "description": (
                     "Only these questions' answers (ids as `answers` and `marketplace_rounds_list` with `slug` "
-                    "give them; a follow-up form's are under its `followup_forms`), on the application and on "
+                    "give them; a follow-up form's with its `followup_form`), on the application and on "
                     "any follow-up that asks them; [] for none, which leaves each submission's organisation, "
                     "date and country. With `summary`: count these questions' answers, at most 30, on the "
                     "application only."

@@ -160,6 +160,8 @@ class TestRoundsList:
 
         [one] = tools.marketplace_rounds_list(user, slug="matching-grant-2026")["rounds"]
         assert one["question_count"] == 1 and one["questions"] == [{"id": "q1", "text": "Organisation name"}]
+        assert one["followup_forms"] == listed["followup_forms"]
+        [one] = tools.marketplace_rounds_list(user, slug="matching-grant-2026", followup_form="more")["rounds"]
         assert one["followup_forms"] == [{**form, "question_count": 1}]
 
     def test_one_round_by_slug(self, user, directory):

@@ -119,7 +119,7 @@ def test_one_round_fits_one_answer_with_every_question_id_and_text(ask, round_):
     assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
     [row] = out["rounds"]
     assert row["questions"] == [{"id": q["id"], "text": q["text"]} for q in round_.questions]
-    assert row["followup_forms"][0]["questions"] == round_.followup_forms[0]["questions"]
+    assert row["followup_forms"] == [{"key": "more", "label": "More", "question_count": 20}]
     assert (row["applications"], row["organisations"], row["question_count"]) == (1000, 1000, 120)
     assert row["last_ingested_at"] == "2026-12-01T06:00:00+00:00"
     assert row["scope_of_work"] == round_.scope_of_work
@@ -128,12 +128,12 @@ def test_one_round_fits_one_answer_with_every_question_id_and_text(ask, round_):
 
 def test_the_long_parts_come_when_named_and_are_said_to_be_missing_when_not(ask, round_):
     [row] = ask("marketplace_rounds_list")["rounds"]
-    assert set(row["not_included"]) == {"description", "goals", "question_details"}
+    assert set(row["not_included"]) == {"description", "goals", "question_details", "followup_questions"}
     assert not {"description", "goals"} & set(row)
 
     [row] = ask("marketplace_rounds_list", include=["goals", "description"])["rounds"]
     assert row["goals"] == round_.goals and row["description"] == round_.description
-    assert set(row["not_included"]) == {"question_details"}
+    assert set(row["not_included"]) == {"question_details", "followup_questions"}
 
     [row] = ask("marketplace_rounds_list", receives=None, include=["question_details"])["rounds"]
     assert row["questions"] == round_.questions
@@ -204,7 +204,7 @@ def test_a_question_without_a_text_does_not_break_a_round_too_long_to_send(ask, 
     long[3]["text"] = None
     followups = [{**round_.followup_forms[0], "questions": [{"id": "more_0", "text": None}]}]
     Solicitation.objects.filter(pk=round_.pk).update(questions=long, followup_forms=followups)
-    [row] = ask("marketplace_rounds_list")["rounds"]
+    [row] = ask("marketplace_rounds_list", followup_form="more")["rounds"]
     assert row["questions"][3] == {"id": long[3]["id"], "text": ""}
     assert row["followup_forms"][0]["questions"] == [{"id": "more_0", "text": ""}]
 
@@ -256,9 +256,7 @@ def test_a_very_big_round_still_gives_every_question_id(ask, round_, questions, 
     assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
     [row] = out["rounds"]
     assert [q["id"] for q in row["questions"]] == [q["id"] for q in mine]
-    assert [[q["id"] for q in f["questions"]] for f in row["followup_forms"]] == [
-        [q["id"] for q in f["questions"]] for f in more
-    ]
+    assert [f["question_count"] for f in row["followup_forms"]] == [25] * forms
     assert f"{row['question_texts_cut_at']} characters" in row["question_texts_note"]
     assert "rounds.0.questions.0:50" in row["question_texts_note"]
     assert ask("marketplace_rounds_list", answer_path="rounds.0.questions.0:50")["value"] == mine[:50]
@@ -274,3 +272,63 @@ def test_a_page_of_one_submission_is_not_outlined_for_long_criteria(ask, round_)
     out = ask("marketplace_round_responses", offset=999)
     assert "answer_cut" not in out and out["count"] == 1 and out["responses"][0]["answers"]
     assert "evaluation_criteria" in out["round"]["not_included"]
+
+
+@pytest.fixture
+def many_forms(round_):
+    """139 questions of the round's own in two languages, and 393 on 14 follow-up forms."""
+
+    def asked(prefix, count):
+        return [
+            {"id": f"{prefix}_{n}_{'describe_how_you_work_' * 2}", "text": f"{n}. {list(ASKS.values())[n % 2]} {n}?"}
+            for n in range(count)
+        ]
+
+    round_.questions = asked("own", 139)
+    round_.followup_forms = [
+        {"key": f"form-{i}", "label": f"Form {i}", "program": f"P{i}", "questions": asked(f"f{i}", 29 if i else 16)}
+        for i in range(14)
+    ]
+    round_.save()
+    return round_
+
+
+def test_a_rounds_own_questions_keep_their_texts_beside_many_followup_forms(ask, many_forms):
+    out = ask("marketplace_rounds_list")
+    assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
+    [row] = out["rounds"]
+    assert [q["id"] for q in row["questions"]] == [q["id"] for q in many_forms.questions]
+    assert all(len(q["text"]) >= 60 for q in row["questions"])
+    assert row["followup_forms"][1] == {"key": "form-1", "label": "Form 1", "program": "P1", "question_count": 29}
+    assert sum(f["question_count"] for f in row["followup_forms"]) == 393
+    assert row["not_included"]["followup_questions"] > AGENT_ANSWER_CHARS
+
+
+def test_every_followup_question_can_still_be_read(ask, many_forms):
+    # A script gets them all at once, whole.
+    [row] = ask("marketplace_rounds_list", receives=None, include=["followup_questions"])["rounds"]
+    assert [f["questions"] for f in row["followup_forms"]] == [f["questions"] for f in many_forms.followup_forms]
+    assert row["questions"] == many_forms.questions and "followup_questions" not in row["not_included"]
+
+    # An agent gets every id, the round's own questions making way for what it named.
+    out = ask("marketplace_rounds_list", include=["followup_questions"])
+    assert "answer_cut" not in out and _size(out) <= AGENT_ANSWER_CHARS
+    [row] = out["rounds"]
+    assert [[q["id"] for q in f["questions"]] for f in row["followup_forms"]] == [
+        [q["id"] for q in f["questions"]] for f in many_forms.followup_forms
+    ]
+    assert "questions" not in row and row["not_included"]["questions"]
+    assert all(q["text"] for f in row["followup_forms"] for q in f["questions"])
+    assert "`followup_form`" in row["question_texts_note"]
+
+    # Or one form at a time.
+    [row] = ask("marketplace_rounds_list", followup_form="form-3")["rounds"]
+    given = {f["key"]: f["questions"] for f in row["followup_forms"] if "questions" in f}
+    assert list(given) == ["form-3"]
+    assert [q["id"] for q in given["form-3"]] == [q["id"] for q in many_forms.followup_forms[3]["questions"]]
+    assert all(len(q["text"]) >= 60 for q in given["form-3"] + row["questions"])
+
+
+def test_a_followup_form_the_round_does_not_have_is_refused(round_):
+    with pytest.raises(MCPToolError, match="it has: more"):
+        tools.marketplace_rounds_list(None, slug=SLUG, followup_form="nope")
