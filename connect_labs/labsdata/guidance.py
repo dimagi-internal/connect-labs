@@ -131,10 +131,14 @@ sees the result there.
 PAGE_ACTIONS = """\
 On the Data page (/labs/data/, and a data space's page /labs/data/space/<id>/) you can change what the person
 sees. Each runs in their browser, as them, and returns only an acknowledgement -- never rows or numbers.
-- page_showQuery {sql, title, display}: put a query in the page's canvas and run it there as the person. Use it
+- page_showQuery {sql, title, display, workflow}: put a query in the page's canvas and run it there as the
+person. Use it
   whenever you would otherwise hand SQL back or describe a result the person should look at: validate the SQL
   with data_validate first, give a short title ("Visits per worker, last 30 days") and the same `display`
-  (labels, formats, chart) you would give data_query. The page keeps the person's own editor untouched.
+  (labels, formats, chart) you would give data_query. A query over a workflow the person has not chosen (its
+  sem_ or p_ tables) needs that `workflow` too, as you gave it to data_query. To keep such a query the person
+  first chooses the workflow, so do not propose saving it before then. The page keeps the person's own editor
+  untouched.
 - page_openItem {kind: "query" | "artifact", id}: open one of this space's saved queries (or one of the person's
   own) or one of its artifacts in a new canvas tab; data_describe with space_id lists them under `space.items`.
   It never changes the page's selection, so it never widens what you may read: only the person does that.
@@ -190,8 +194,10 @@ in steps, each step a short query over the one before, instead of one huge WITH.
 SPACE_RULES = """\
 You are working in a data space: a named, fixed set of sources (`space`) a team keeps its queries on. Pass
 `space_id` to every data_* call (data_describe, data_query, data_validate, data_visits, data_workflow_context);
-the call then reads exactly the space's sources and nothing else, and refuses any other opportunities, programs
-or workflow. Do not try to read outside the space; if the person asks about data the space does not hold, say
+the call then reads exactly the space's sources and nothing else, and refuses any other opportunities or programs.
+A workflow that reads only the space's opportunities (`access.workflows`) is part of what the space gives: pass its
+`workflow` beside `space_id` to read its indicators and pipelines. Do not try to read outside the space; if the
+person asks about data the space does not hold, say
 so and suggest they open or make a space with it. You cannot change a space's sources -- only the person can,
 on the page. Useful queries and artifacts are kept by proposing a save (page_proposeSave), never by copying results.
 `space.items` lists what is kept in it (saved queries, artifacts and saved dataspace tables, by id);
@@ -206,7 +212,9 @@ read its SQL first; never rebuild it from scratch.
 PAGE_RULES = """\
 You are the agent on a page, and the data tools read only what that page shows (`page`): a workflow run page
 reads its workflow's opportunities and its pipelines, a data space's page its space, the Data page the
-selection on screen. A call naming anything else is refused with `outside_page` -- a rule, not an error to
+selection on screen. On those last two, `access` lists all of it, including workflows the person has not chosen
+that read only the opportunities shown: use those without asking. A call naming anything else is refused with
+`outside_page` -- a rule, not an error to
 work around. When the person asks about data outside the page: do not try other ids, programs or workflows,
 do not load or count them, and never offer a sum or comparison with them. Say in one line what this page
 covers and that you cannot read beyond it here, and suggest they open the Data page (/labs/data/) and choose

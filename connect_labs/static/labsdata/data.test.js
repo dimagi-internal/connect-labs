@@ -1017,6 +1017,56 @@ describe('page actions (the agent switching the canvas)', () => {
     expect(pane.querySelectorAll('th')[1].textContent).toBe('Visits');
   });
 
+  it('showQuery reads through a workflow the person has not chosen, and leaves the selection', async () => {
+    const workflow = { id: 9, program_id: 40 };
+    const inSpace = mount({ space: SPACE });
+    await settle();
+    await inSpace.window.LABSDATA_ACTIONS.showQuery({ sql: 'S', workflow });
+    expect(inSpace.posts.filter((p) => p.url === '/q').pop().body).toEqual({
+      space_id: 42,
+      workflow,
+      sql: 'S',
+      max_rows: 500,
+    });
+
+    const { window, document, posts } = mount({ panel: true });
+    await settle();
+    const ack = await window.LABSDATA_ACTIONS.showQuery({ sql: 'S', workflow });
+    expect(posts.filter((p) => p.url === '/q').pop().body).toEqual({
+      workflow,
+      sql: 'S',
+      max_rows: 500,
+    });
+    expect(posts.some((p) => p.url === '/ph')).toBe(false);
+    expect(document.querySelector('#ex-chips .ex-chip.wf')).toBeNull();
+    // Opening it in the editor is the person's click, and takes the workflow with it.
+    const buttons = [
+      ...document.querySelectorAll(`#ex-panes [data-tab="${ack.tab}"] button`),
+    ].filter((b) => !b.hasAttribute('hidden'));
+    expect(buttons.map((b) => b.textContent)).not.toContain('Save…');
+    buttons
+      .find((b) => b.textContent === 'Use its workflow and open in editor')
+      .click();
+    await settle();
+    expect(posts.find((p) => p.url === '/ph').body.workflow).toEqual(workflow);
+    expect(posts.filter((p) => p.url === '/q').pop().body.workflow).toEqual(
+      workflow,
+    );
+  });
+
+  it('showQuery refuses a workflow without its one scope', async () => {
+    const { window } = mount();
+    await settle();
+    for (const workflow of [
+      { id: 9 },
+      { program_id: 40 },
+      { id: 9, program_id: 40, opportunity_id: 7 },
+    ])
+      await expect(
+        window.LABSDATA_ACTIONS.showQuery({ sql: 'S', workflow }),
+      ).rejects.toThrow(/workflow must be/);
+  });
+
   it('a failed showQuery tells the agent only the error code, never the message', async () => {
     const { window } = mount({ space: SPACE, queryFails: true });
     await settle();
@@ -1956,13 +2006,47 @@ describe('the offer of a report that defines the indicators', () => {
     expect(box(document).hidden).toBe(false);
   });
 
-  it('is not shown when there is none, or on a space whose sources are fixed', async () => {
+  it('says which one the assistant can already use, where there is an assistant', async () => {
+    const inside = { ...OFFER, also_reads: 0 };
+    const text = async (options) => {
+      const { document } = mount(options);
+      await settle();
+      return box(document).textContent;
+    };
+    expect(await text({ offers: [inside], panel: true })).toContain(
+      'The assistant can already use it',
+    );
+    expect(await text({ offers: [OFFER], panel: true })).toContain(
+      'so the assistant uses it only if you do',
+    );
+    expect(await text({ offers: [inside, OFFER] })).not.toContain('assistant');
+  });
+
+  it('is not shown when there is none', async () => {
     const none = mount({ offers: [] });
     await settle();
     expect(box(none.document).hidden).toBe(true);
-    const inSpace = mount({ offers: [OFFER], space: SPACE });
+  });
+
+  it('on a space only says what the assistant can use: its sources are fixed', async () => {
+    const inside = { ...OFFER, name: 'Inside', also_reads: 0 };
+    const shown = mount({ offers: [OFFER, inside], space: SPACE, panel: true });
     await settle();
-    expect(box(inSpace.document).hidden).toBe(true);
-    expect(inSpace.posts.some((p) => p.url === '/iw/')).toBe(false);
+    expect(
+      shown.posts.find((p) => p.url === '/iw/').body.opportunity_ids,
+    ).toEqual([7]);
+    expect(box(shown.document).hidden).toBe(false);
+    expect(box(shown.document).textContent).toContain('Inside');
+    expect(box(shown.document).textContent).not.toContain(OFFER.name);
+    expect(box(shown.document).querySelector('button')).toBeNull();
+    // Nothing to say when it reads more than the space, or with no assistant to ask.
+    for (const options of [
+      { offers: [OFFER], panel: true },
+      { offers: [inside] },
+    ]) {
+      const quiet = mount({ ...options, space: SPACE });
+      await settle();
+      expect(box(quiet.document).hidden).toBe(true);
+    }
   });
 });

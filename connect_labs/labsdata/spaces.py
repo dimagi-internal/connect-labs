@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -159,7 +159,8 @@ class OutsideSpace(Exception):
             return "This reads the page's selection and nothing else: it cannot name other sources."
         return (
             f"This call is held to data space {self.space_id}: it reads only the space's sources. "
-            "Pass space_id alone (or the space's own sources)."
+            "Pass space_id alone, or with a workflow that reads only the space's opportunities "
+            "({id, opportunity_id} or {id, program_id})."
         )
 
 
@@ -281,6 +282,9 @@ class OpenSpace:
     is_manager: bool = False
     #: Who opened it: the id of the user whose rules it passed.
     viewer_id: int | None = None
+    #: The workflow a call reads this saved space THROUGH (``through``), when it is not the
+    #: space's own source: ``selection`` is then that workflow's, inside the space.
+    through: dict | None = None
 
     @property
     def saved(self) -> bool:
@@ -652,14 +656,39 @@ def _names_other_sources(space: DataSpace, opportunity_ids, program_ids, workflo
 def from_request(caller: Caller, *, space_id=None, opportunity_ids=None, program_ids=None, workflow=None) -> OpenSpace:
     """The space a call reads -- the one door the Data page and the ``data_*`` tools use.
 
-    With ``space_id``: that saved space, through ``open``. Anything else the call names
+    With ``space_id``: that saved space, through ``open`` -- read through a workflow, when the
+    call names one that reads only the space's opportunities (``read_through``). Anything else it names
     must be the space's own sources (``OutsideSpace`` otherwise), so a call held to a space
     cannot widen or swap what it reads. Without one: a space generated from the selection."""
     if space_id not in (None, ""):
         opened = open(caller, space_id)
+        if (
+            workflow
+            and not opportunity_ids
+            and not program_ids
+            and _names_other_sources(opened.space, None, None, workflow)
+        ):
+            return read_through(caller, opened, workflow)
         held_to(opened, opportunity_ids=opportunity_ids, program_ids=program_ids, workflow=workflow)
         return opened
     return generate(caller, opportunity_ids, program_ids=program_ids, workflow=workflow)
+
+
+def read_through(caller: Caller, opened: OpenSpace, workflow) -> OpenSpace:
+    """The open space read through a workflow it does not name, for this call: its indicators and
+    pipelines, over opportunities the space already holds. ``OutsideSpace`` when the workflow reads
+    any other (or the caller cannot read it): a space's sources are never widened (``access``)."""
+    from .workflow_context import WorkflowNotFound
+
+    try:
+        generated = generate(caller, workflow=workflow)
+    except (WorkflowNotFound, scope.ScopeError) as e:
+        if getattr(e, "code", "") == "scopes_unavailable":
+            raise
+        raise OutsideSpace(opened.id) from e
+    if not set(generated.selection.ids) <= {int(o) for o in opened.space.opportunity_ids}:
+        raise OutsideSpace(opened.id)
+    return replace(opened, selection=generated.selection, through=generated.requested["workflow"])
 
 
 def held_to(opened: OpenSpace, *, space_id=None, opportunity_ids=None, program_ids=None, workflow=None) -> None:

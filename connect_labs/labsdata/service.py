@@ -33,6 +33,7 @@ from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
 from . import (
+    access,
     engine,
     fields,
     guidance,
@@ -386,7 +387,7 @@ def describe(
         worker_names.refresh(_token(caller), [o.id for o in opps])
     rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
     _mark_held(caller, space)
-    if rebuilt and rebuilt.get("pending") and getattr(space, "saved", False):
+    if rebuilt and rebuilt.get("pending") and getattr(space, "saved", False) and not space.through:
         # The rest are rebuilt in the background, as this person (upkeep): no need to call again.
         from . import upkeep
 
@@ -399,7 +400,7 @@ def describe(
     )
     status = fields.cache_status(opps)
     registries = related_registries(caller, opps) if include_registries else []
-    offers = indicator_offer.find(caller, selection) if include_registries else []
+    offers = indicator_offer.find(caller, selection) if include_registries and not space.through else []
     if withheld:
         described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
@@ -423,6 +424,8 @@ def describe(
         "sampled_visits": None if withheld else described["sampled_visits"],
         "field_search": field_search,
         "registries": registries,
+        # What this space gives, chosen or not: the same object the page's agent is held to.
+        **({"access": access.of(caller, space).as_dict()} if include_registries else {}),
         **_semantic_entry(selection, registries, offers),
         "answering_rules": guidance.AGENT_RULES if withheld else guidance.ANSWERING_RULES,
         "verifying_a_workflow": guidance.VERIFYING_A_WORKFLOW,
@@ -614,7 +617,9 @@ def _kept(space: OpenSpace, *, exclude: str | None = None) -> list:
     """The space's saved dataspace tables as relations (``kept.relations``); none for a generated space."""
     from . import kept
 
-    return kept.relations(space, exclude=exclude) if space.saved else []
+    # A saved table covers the whole space, and its freshness is judged on the space's own sources. A call
+    # read through a workflow is judged on that workflow's opportunities (whose rows an agent may see).
+    return kept.relations(space, exclude=exclude) if space.saved and not space.through else []
 
 
 def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
@@ -625,6 +630,12 @@ def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
     from . import kept
 
     names = kept.named_relations(sql)
+    if space.through and names:
+        raise engine.QueryError(
+            "table_not_with_workflow",
+            f"{', '.join(sorted(names))}: the space's saved dataspace tables cannot be read together with a workflow "
+            "that is not the space's own source. Query them in separate calls (without `workflow` for the tables).",
+        )
     named = [t for t in spaces.kept_tables(space) if t.name in names and not t.has_rows]
     expired = sorted(t.name for t in named if t.expired)
     waiting = sorted(t.name for t in named if not t.expired)
@@ -826,7 +837,7 @@ def query(
         out["notes"] = [stale_note["note"], *out.get("notes", [])]
     # A saved dataspace table is the answer as of its build: say which, and say STALE when its sources
     # have moved on since (never a silent stale answer, as for the pipelines above).
-    if space.saved:
+    if space.saved and not space.through:
         from . import kept
 
         kept_note = kept.query_notes(space, sql)
@@ -996,7 +1007,8 @@ def open_on_page_url(space: OpenSpace, sql: str = "", *, max_rows: int | None = 
     it takes to run the same query again (the page runs it only when the link asks,
     ``&run=1``, and the person is signed in: ``views.DataView``). A saved space opens on
     its own page (``/labs/data/space/<id>/``) -- a 404 to anyone who may not open it; a
-    generated one on the selection it was made from, which the page generates again."""
+    generated one on the selection it was made from, which the page generates again. One read through
+    a workflow opens on that workflow: the space's own page does not have its relations."""
     from urllib.parse import urlencode
 
     from django.conf import settings
@@ -1004,12 +1016,12 @@ def open_on_page_url(space: OpenSpace, sql: str = "", *, max_rows: int | None = 
 
     params = {}
     base = (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/")
-    if _held(space).saved:
+    if _held(space).saved and not space.through:
         path = reverse("labsdata:space", args=[int(space.id)])
     else:
         path = reverse("labsdata:index")
         asked = space.requested
-        workflow = asked.get("workflow")
+        workflow = space.through or asked.get("workflow")
         if workflow:
             owner = workflow.get("opportunity_id") or workflow.get("program_id")
             kind = "opp" if workflow.get("opportunity_id") else "program"

@@ -722,7 +722,9 @@
   let replacedByOffer = null;
 
   // Workflows that already define the program's indicators for the opportunities chosen.
-  // Only the person takes one: it replaces the selection, and the agent is held to that.
+  // Only the person takes one as the page's selection. The assistant may read one that covers
+  // nothing else without that (labsdata/access.py), so the page says which. A space's sources are
+  // fixed, so there the offer only says what the assistant can already use.
   let offerSeq = 0;
   async function offerIndicators() {
     const box = $('ex-indicator-offer');
@@ -732,31 +734,42 @@
     box.replaceChildren();
     if (
       !cfg.indicatorWorkflowsUrl ||
-      inSpace() ||
       state.workflow ||
-      !hasSelection()
+      !hasSelection() ||
+      (inSpace() && (space.workflow || !cfg.panelPageToken))
     )
       return;
+    const fixed = inSpace();
     let offers;
     try {
-      offers = (await post(cfg.indicatorWorkflowsUrl, selectionBody()))
-        .workflows;
+      offers = (
+        await post(
+          cfg.indicatorWorkflowsUrl,
+          fixed ? { opportunity_ids: space.opportunity_ids } : selectionBody(),
+        )
+      ).workflows;
     } catch (e) {
       return; // An offer only: without it the page works as it did.
     }
-    if (seq !== offerSeq || !offers || !offers.length) return;
+    if (seq !== offerSeq || !offers) return;
+    if (fixed) offers = offers.filter((w) => !w.also_reads);
+    if (!offers.length) return;
     const { chosen, covers } = offers[0];
+    const which = fixed ? 'in this space' : 'you chose';
     const some =
       covers.length < chosen
-        ? `for ${covers.length} of the ${chosen} opportunities you chose`
+        ? `for ${covers.length} of the ${chosen} opportunities ${which}`
         : chosen === 1
           ? 'for this opportunity'
-          : `for all ${chosen} opportunities you chose`;
+          : `for all ${chosen} opportunities ${which}`;
     box.append(
       el(
         'div',
         {},
-        `${offers.length === 1 ? 'A workflow already defines' : 'These workflows already define'} the program’s indicators ${some}. Use ${offers.length === 1 ? 'it' : 'one'} to query them by name.`,
+        `${offers.length === 1 ? 'A workflow already defines' : 'These workflows already define'} the program’s indicators ${some}. ` +
+          (fixed
+            ? 'Ask the assistant for an indicator by name.'
+            : `Use ${offers.length === 1 ? 'it' : 'one'} to query them by name.`),
       ),
     );
     offers.forEach((w) =>
@@ -770,30 +783,40 @@
             {},
             `${w.indicators} indicator${w.indicators === 1 ? '' : 's'}` +
               (w.also_reads
-                ? `. Also reads ${w.also_reads} opportunit${w.also_reads === 1 ? 'y' : 'ies'} you did not choose`
-                : ''),
+                ? `. Also reads ${w.also_reads} opportunit${w.also_reads === 1 ? 'y' : 'ies'} you did not choose` +
+                  (cfg.panelPageToken
+                    ? ', so the assistant uses it only if you do'
+                    : '')
+                : cfg.panelPageToken && !fixed
+                  ? '. The assistant can already use it'
+                  : ''),
           ),
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'ex-btn ghost mt-1',
-              'aria-label': `Use this workflow: ${w.name}`,
-              onclick: (e) => {
-                const before = { opps: state.opps, programs: state.programs };
-                state.workflow = { id: w.id, name: w.name, ...w.scope };
-                state.opps = [];
-                state.programs = [];
-                changed(e);
-                replacedByOffer = before;
-              },
-            },
-            'Use this workflow',
-          ),
+          fixed
+            ? null
+            : el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'ex-btn ghost mt-1',
+                  'aria-label': `Use this workflow: ${w.name}`,
+                  onclick: (e) => takeWorkflow(w, e),
+                },
+                'Use this workflow',
+              ),
         ),
       ),
     );
     box.hidden = false;
+  }
+
+  // The person takes a workflow as the page's selection (`gesture`: their click).
+  function takeWorkflow({ id, name, scope }, gesture) {
+    const before = { opps: state.opps, programs: state.programs };
+    state.workflow = { id, name, ...scope };
+    state.opps = [];
+    state.programs = [];
+    changed(gesture);
+    replacedByOffer = before;
   }
 
   // The person changed the selection (`gesture`: their click). On a space's page while
@@ -1592,10 +1615,19 @@
     display: shown = null,
     max_rows,
     selection = null,
+    through = null,
   }) {
     const tab = openTab(kind, title || 'Query');
     const rows = Number(max_rows) || Number($('ex-max').value) || 500;
-    const body = { ...(selection || selectionBody()), sql, max_rows: rows };
+    // `through`: a workflow the person has not chosen, whose tables this query names. On a
+    // space's page the space is read through it (the server refuses one reading more).
+    const body = {
+      ...(through
+        ? { ...(inSpace() ? { space_id: space.id } : {}), workflow: through }
+        : selection || selectionBody()),
+      sql,
+      max_rows: rows,
+    };
     const out = el(
       'div',
       {},
@@ -1614,7 +1646,14 @@
             {
               type: 'button',
               class: 'ex-btn ghost',
-              onclick: () => {
+              // The editor reads the page's selection, which lacks a `through` workflow's
+              // tables: opening it there takes the workflow. A space's sources are fixed.
+              ...(through && inSpace() ? { hidden: '' } : {}),
+              onclick: (e) => {
+                if (through) {
+                  const { id, ...scope } = through;
+                  takeWorkflow({ id, name: '', scope }, e);
+                }
                 $('ex-sql').value = sql;
                 $('ex-max').value = rows;
                 display = shown;
@@ -1622,13 +1661,14 @@
                 run();
               },
             },
-            'Open in editor',
+            through ? 'Use its workflow and open in editor' : 'Open in editor',
           ),
           el(
             'button',
             {
               type: 'button',
               class: 'ex-btn ghost',
+              ...(through ? { hidden: '' } : {}),
               onclick: () =>
                 openSaveDialog({
                   name: title || '',
@@ -3575,6 +3615,19 @@
     return sql;
   }
 
+  // A workflow named beside a query, as {id, opportunity_id | program_id}; null when none is.
+  function checkWorkflow(workflow) {
+    if (workflow === undefined || workflow === null) return null;
+    const id = Number(workflow.id);
+    const opp = Number(workflow.opportunity_id) || null;
+    const program = Number(workflow.program_id) || null;
+    if (!Number.isInteger(id) || id <= 0 || !opp === !program)
+      throw new Error(
+        'workflow must be {id, opportunity_id} or {id, program_id}, as given to data_query',
+      );
+    return opp ? { id, opportunity_id: opp } : { id, program_id: program };
+  }
+
   function checkText(value, field, max, required) {
     if (value === undefined || value === null || value === '') {
       if (required) throw new Error(`${field} is required`);
@@ -3653,8 +3706,9 @@
 
   const ACTIONS = {
     showQuery: [
-      async ({ sql, display: shown, title } = {}) => {
+      async ({ sql, display: shown, title, workflow } = {}) => {
         checkSql(sql);
+        const through = checkWorkflow(workflow);
         const name =
           checkText(title, 'title', 200, false) || 'Query from the agent';
         const out = await openQueryTab({
@@ -3662,6 +3716,7 @@
           title: name,
           sql,
           display: checkDisplay(shown),
+          through,
         });
         // On a phone the chat covers the page: bring the result to the top, so it is
         // what the person sees when they close the panel.
@@ -3697,6 +3752,17 @@
               type: 'string',
               description:
                 'One SELECT over `visits` (and, with a workflow, its pipelines p_<alias>). Runs over the page’s selection or space.',
+            },
+            workflow: {
+              type: 'object',
+              description:
+                'Only for a query over a workflow the person has not chosen (its sem_ or p_ tables): that workflow, as {id, opportunity_id} or {id, program_id}, as given to data_query. The page’s selection is unchanged.',
+              properties: {
+                id: { type: 'integer' },
+                opportunity_id: { type: 'integer' },
+                program_id: { type: 'integer' },
+              },
+              required: ['id'],
             },
             title: {
               type: 'string',

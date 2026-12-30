@@ -15,7 +15,14 @@ from connect_labs.labsdata import indicator_offer, scope, service, spaces
 from connect_labs.mcp.tools import labsdata as tool
 
 A, B, C = (scope.Opportunity(id=i, name=f"Opp {i}", llo="", program_id=40) for i in (1, 2, 3))
-SEMANTIC = SimpleNamespace(catalog=lambda: [{"id": "c01"}, {"id": "c02"}])
+SEMANTIC = SimpleNamespace(
+    catalog=lambda: [
+        {"id": "c01", "indicator": "C01", "title": "Registered"},
+        {"id": "c02", "indicator": "C02", "title": "Lost by day 28"},
+    ],
+    registry={"registry_id": 55},
+    built_from=[{"alias": "visits"}],
+)
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +49,7 @@ def workflow(wid, opps, *, graded=True, name=None, registry=None):
 def connect(by_scope, *, semantic=SEMANTIC, not_held=(), broken=()):
     """Connect holding ``by_scope``'s workflows: ``{("program_id", 40): [workflow, ...]}``."""
     records = {r.id: r for rs in by_scope.values() for r in rs}
+    built = [SimpleNamespace(pipeline_id=70, name="p_visits", pipeline_name="Weights")]
     listed, resolved = [], []
 
     def access(access_token=None, **owner):
@@ -60,7 +68,7 @@ def connect(by_scope, *, semantic=SEMANTIC, not_held=(), broken=()):
             raise scope.ScopeError("not_held", "no")
         opps = [scope.Opportunity(id=i, name="", llo="") for i in records[wid].opportunity_ids]
         served = semantic.get(wid) if isinstance(semantic, dict) else semantic
-        return SimpleNamespace(opportunities=opps, semantic=served)
+        return SimpleNamespace(opportunities=opps, semantic=served, relations=built)
 
     with (
         mock.patch("connect_labs.workflow.data_access.WorkflowDataAccess", side_effect=access),
@@ -94,6 +102,24 @@ def test_choosing_opportunities_finds_the_report_their_programme_owns():
             "chosen": 2,
             "also_reads": 1,
             "indicators": 2,
+            "definitions": {
+                "name": "Report 9",
+                "workflow": {"id": 9, "program_id": 40},
+                "registry_id": 55,
+                "indicators": [
+                    {"indicator": "C01", "title": "Registered"},
+                    {"indicator": "C02", "title": "Lost by day 28"},
+                ],
+                "pipelines": [
+                    {
+                        "alias": "visits",
+                        "pipeline_id": 70,
+                        "name": "Weights",
+                        "relation": "p_visits",
+                        "indicators": True,
+                    }
+                ],
+            },
         }
     ]
 
@@ -175,6 +201,7 @@ def test_describe_gives_an_agent_the_argument_to_pass():
             "name": "Report 9",
             "workflow": {"id": 9, "program_id": 40},
             "indicators": 2,
+            "in_access": False,
             "covers": "2 of the 2 opportunities chosen",
             "also_reads": "1 opportunities not chosen",
         }

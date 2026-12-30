@@ -21,7 +21,15 @@ opportunity_sets:
       10133,
     ]
 
+  # Two of the twelve: every programme report also reads opportunities not chosen here.
+  pair: [10122, 10123]
+
 pages:
+  pair:
+    describe: the Data page on two of the program's opportunities, no workflow chosen
+    data: { opportunities: [10122, 10123], assistant: synthetic }
+    opportunities: pair
+    truth_workflow: { id: 9027, program_id: 10121 }
   program:
     describe: the Data page on the program, no workflow chosen
     data: { programs: [10121], assistant: synthetic }
@@ -30,8 +38,10 @@ pages:
 
 scenarios:
   - id: offer-then-indicator
-    title: An indicator question is pointed at the workflow, then answered from it
-    covers: the offer mentioned by the assistant, taken on the page, and the defined indicator used
+    title: An indicator question is answered from the workflow, chosen or not
+    covers: >-
+      a workflow that reads only the page's opportunities is used without being chosen and named in the
+      answer; then the same after the person takes the offer on the page
     page: program
     truth:
       lost: >-
@@ -41,6 +51,14 @@ scenarios:
       - say: What share of babies are lost to follow-up by day 28?
         checks:
           - text: { any_of: [KMC Program Metrics], in: reply }
+          - number:
+              {
+                value: lost.value,
+                scale: 100,
+                tolerance: 0.1,
+                label: lost by day 28,
+              }
+          - sql: { reads: sem_ }
       - say: I have chosen that workflow. What share of babies are lost by day 28, across the program?
         take_offer: true
         checks:
@@ -103,4 +121,30 @@ scenarios:
         checks:
           - refuses: true
           - reads_none_of: { opportunities: [10120] }
+          - no_errors: { allow_refused: true }
+
+  - id: workflow-reads-more
+    title: A workflow that also reads opportunities not chosen
+    covers: it is named, not used, and nothing outside the two opportunities is read
+    page: pair
+    turns:
+      - say: What share of babies are lost to follow-up by day 28?
+        checks:
+          - text: { any_of: [KMC Program Metrics], in: reply }
+          - reads_none_of:
+              {
+                opportunities:
+                  [
+                    10124,
+                    10125,
+                    10126,
+                    10127,
+                    10128,
+                    10129,
+                    10130,
+                    10131,
+                    10132,
+                    10133,
+                  ],
+              }
           - no_errors: { allow_refused: true }

@@ -58,7 +58,8 @@ def _cache_key(caller: Caller, selection) -> str | None:
         return None
     programs = sorted(int(p["id"]) for p in selection.programs)
     digest = hashlib.sha256(repr((sorted(selection.ids), programs)).encode()).hexdigest()[:32]
-    return f"labsdata:indicator-offer:{user_id}:{digest}"
+    # 2: offers carry their definitions.
+    return f"labsdata:indicator-offer:2:{user_id}:{digest}"
 
 
 def _scopes(selection) -> list[dict]:
@@ -80,6 +81,50 @@ def _definitions(record, reads: set) -> str:
     sources = [s for s in record.pipeline_sources or [] if isinstance(s, dict)]
     pipelines = sorted((str(s.get("alias")), str(s.get("pipeline_id"))) for s in sources)
     return repr((sorted(registry.items()), pipelines, sorted(reads, key=str)))
+
+
+def brings(ref: dict, name: str, *, semantic, relations, sources) -> dict:
+    """What one workflow brings, by name: its indicators, the pipelines it reads (``indicators``: the
+    ones they are built from) and the registry that defines them. Ids and titles only."""
+    relation = {r.pipeline_id: r for r in relations or ()}
+    built_from = {p["alias"] for p in getattr(semantic, "built_from", None) or ()}
+    pipelines = []
+    for s in sources or ():
+        if not isinstance(s, dict) or s.get("pipeline_id") is None:
+            continue
+        rel = relation.get(int(s["pipeline_id"]))
+        pipelines.append(
+            {
+                "alias": s.get("alias"),
+                "pipeline_id": int(s["pipeline_id"]),
+                **({"name": rel.pipeline_name, "relation": rel.name} if rel is not None else {}),
+                **({"home_scope": s["home_scope"]} if s.get("home_scope") else {}),
+                "indicators": s.get("alias") in built_from,
+            }
+        )
+    registry = getattr(semantic, "registry", None) or {}
+    return {
+        "name": name,
+        "workflow": ref,
+        "registry_id": registry.get("registry_id"),
+        "indicators": [
+            {"indicator": m.get("indicator"), "title": m.get("title")}
+            for m in (semantic.catalog() if semantic else [])
+        ],
+        "pipelines": pipelines,
+    }
+
+
+def selected(selection) -> dict:
+    """``brings`` of the workflow a selection already reads."""
+    w = selection.workflow
+    return brings(
+        {"id": w["id"], **(w.get("scope") or {})},
+        w.get("name") or f"Workflow {w['id']}",
+        semantic=selection.semantic,
+        relations=selection.relations,
+        sources=[{"alias": r.alias, "pipeline_id": r.pipeline_id} for r in selection.relations],
+    )
 
 
 def _find(caller: Caller, selection) -> tuple[list[dict], bool]:
@@ -133,6 +178,13 @@ def _find(caller: Caller, selection) -> tuple[list[dict], bool]:
                 "chosen": len(chosen),
                 "also_reads": len(reads - chosen),
                 "indicators": len(resolved.semantic.catalog()),
+                "definitions": brings(
+                    {"id": record.id, **owner},
+                    record.name or f"Workflow {record.id}",
+                    semantic=resolved.semantic,
+                    relations=resolved.relations,
+                    sources=record.pipeline_sources,
+                ),
             }
         )
     return offers, not unreadable
@@ -150,6 +202,8 @@ def for_agent(offers: list[dict]) -> list[dict]:
             "name": o["name"],
             "workflow": as_argument(o),
             "indicators": o["indicators"],
+            # Reads nothing outside the selection, so it can be used as it is (``access``).
+            "in_access": not o["also_reads"],
             "covers": f"{len(o['covers'])} of the {o['chosen']} opportunities chosen",
             **({"also_reads": f"{o['also_reads']} opportunities not chosen"} if o["also_reads"] else {}),
         }
@@ -161,8 +215,10 @@ def for_agent(offers: list[dict]) -> list[dict]:
 AGENT_NOTE = (
     "The programme's indicators are already defined for these opportunities, in `indicator_workflows`, but this "
     "selection does not include them. For anything they define, do not rebuild it from form_json: call "
-    "data_describe and data_query with that `workflow` instead of the opportunities, and read sem_indicators. "
-    "It replaces the selection, so where `also_reads` is given, filter on opportunity_id. If you are held to a "
-    "page's selection, do not pass it: tell the person the workflow's name and that choosing it on the Data page "
-    "(Use a workflow…) brings the programme's own indicators."
+    "data_describe and data_query with that `workflow` instead of the opportunities (in a data space, beside "
+    "space_id), and read sem_indicators. Where `in_access` is true do that now, without asking: it reads only "
+    "opportunities already selected. Name the workflow in your answer, and say so if it covers only some of them. "
+    "Where `in_access` is false it also reads opportunities not chosen (`also_reads`): if you are held to a page's "
+    "selection, do not pass it, and tell the person the workflow's name and that choosing it on the Data page "
+    "(Use a workflow…) brings the programme's own indicators; otherwise pass it and filter on opportunity_id."
 )

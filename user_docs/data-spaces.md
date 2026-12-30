@@ -40,7 +40,7 @@ The left rail lists each table and its columns (click a name to put it into the 
 2. Choose **programmes, opportunities or a workflow**. To query a workflow's pipelines, click **Use a workflow…** and pick it. Only workflows that have at least one run are offered, because a workflow with no run has no stored pipeline rows.
 3. The left rail fills with the tables you can query and their columns.
 
-**When a workflow already defines the indicators.** If you choose programmes or opportunities, and a workflow you can open defines the programme's indicators for them, the page names it under your sources. Click **Use this workflow** to get its `sem_` tables. It replaces what you chose, so the page says when the workflow also reads opportunities you didn't choose. Remove the workflow to go back to your own choice. The assistant can tell you about the workflow, but only you can switch to it.
+**When a workflow already defines the indicators.** If you choose programmes or opportunities, and a workflow you can open defines the programme's indicators for them, the page names it under your sources. Click **Use this workflow** to get its `sem_` tables. It replaces what you chose, so the page says when the workflow also reads opportunities you didn't choose. Remove the workflow to go back to your own choice. The assistant can answer from the workflow without you choosing it, as long as the workflow reads only opportunities you already chose; it says which workflow a figure came from. When the workflow reads others too, the assistant names it and leaves the choice to you. Only you can change what the page reads.
 
 You can only choose sources you currently have access to. For a workflow, that means **every** opportunity it covers.
 
