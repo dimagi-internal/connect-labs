@@ -480,10 +480,14 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_orgs_get`: directory organisations by slug, with their delivery
   and application history; contacts only with `include_contacts`.
 - `marketplace_org_separate`: move answers to another organisation of the same name (dry run by default).
-- `marketplace_rounds_list`: rounds with counts; `slug` for one round,
-  `include_applicants` for who answered it.
+- `marketplace_rounds_list`: rounds with counts; `slug` for one round with its questions
+  (a list gives only `question_count`), `include_applicants` for who answered it.
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).
-  `summary` gives counts per day, country and form alone; `question_ids` only those answers.
+  `question_ids` gives only those answers, on the application and on any follow-up that asks them
+  (`[]` for none); a question in the goals' `area_choice_questions` brings the forms' `area_questions`.
+  `summary` gives counts alone: submissions per day, country and form, organisations by the day they
+  first applied, and with `question_ids` how many gave each answer (`marketplace/answer_counts.py`:
+  bounded, and a typed answer is listed only when 3 or more submissions gave it).
   `intake` (`marketplace/intake.py`) says per form what the last import found in its sheet, whether
   the Google Form still takes answers, and warns when answers cannot be arriving. The round page
   shows the same warnings, and `marketplace_import` returns them as `intake_warnings`.

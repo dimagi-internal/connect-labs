@@ -505,11 +505,38 @@ def blocks_for(response) -> list[dict]:
     return out
 
 
-def answers_for(round_, responses, include_contacts: bool = False) -> dict[int, list[dict]]:
+def readable_questions(round_, include_contacts: bool = False) -> dict[str, list[dict]]:
+    """{form key: its questions}, without the timestamp, and without contact details unless asked for."""
+    out = {}
+    for key, form in _forms(round_).items():
+        questions = form.get("questions") or []
+        personal = set() if include_contacts else sheet_responses.personal_question_ids(questions)
+        out[key] = [q for q in questions[1:] if q["id"] not in personal]
+    return out
+
+
+def _asked_for(round_, shown: dict[str, list[dict]], question_ids) -> dict[str, list[dict]]:
+    """Of the ``shown`` questions, those that ``question_ids`` ask for.
+
+    An id names the question on whichever form asks it. The round's questions about areas
+    (`area_choice_questions`) bring the follow-up questions the round says add to them (`area_questions`).
+    """
+    wanted = set(question_ids)
+    about_areas = wanted & set((round_.goals or {}).get("area_choice_questions") or [])
+    out = {}
+    for key, form in _forms(round_).items():
+        ids = wanted | set(form.get("area_questions") or []) if about_areas else wanted
+        if questions := [q for q in shown[key] if q["id"] in ids]:
+            out[key] = questions
+    return out
+
+
+def answers_for(round_, responses, include_contacts: bool = False, question_ids=None) -> dict[int, list[dict]]:
     """{response pk: [{form, program, submitted_at, answers: [{question, answer}]}]}, for whoever reviews.
 
     Every submission of an organisation carries its follow-ups, as its page does.
-    Only answered questions, and no contact details unless asked for.
+    Only answered questions, and no contact details unless asked for. With ``question_ids``, only
+    those questions' answers (`_asked_for`), and no follow-up that holds none of them.
     """
     from connect_labs.solicitations.answers import answer_text
     from connect_labs.solicitations.local_models import SolicitationFollowup
@@ -519,11 +546,11 @@ def answers_for(round_, responses, include_contacts: bool = False) -> dict[int, 
         return {}
     by_response: dict = {}
     by_org: dict = {}
-    shown: dict = {}
-    for key, form in forms.items():
-        questions = form.get("questions") or []
-        personal = set() if include_contacts else sheet_responses.personal_question_ids(questions)
-        shown[key] = [q for q in questions[1:] if q["id"] not in personal]
+    shown = readable_questions(round_, include_contacts)
+    if question_ids is not None:
+        shown = _asked_for(round_, shown, question_ids)
+        if not shown:
+            return {}
     rows = SolicitationFollowup.objects.filter(solicitation=round_).exclude(response=None).select_related("response")
     for f in rows:
         answers = [
@@ -531,6 +558,8 @@ def answers_for(round_, responses, include_contacts: bool = False) -> dict[int, 
             for q in shown.get(f.form_key, [])
             if (text := answer_text(f.answers.get(q["id"])).strip())
         ]
+        if question_ids is not None and not answers:
+            continue
         item = {
             "form": f.form_key,
             "program": _label(f, forms),
