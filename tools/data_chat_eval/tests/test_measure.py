@@ -244,3 +244,16 @@ def test_only_its_own_waiting_permission_is_confirmed_and_a_refusal_is_said(wait
     api = canopy_api.CanopyAPI(token="t")
     api._http = httpx.Client(transport=httpx.MockTransport(answer))
     assert api.confirm_own_permission("a") == expected
+
+
+def test_a_permission_another_conversation_just_confirmed_counts_as_confirmed():
+    reads = iter([[{"id": 7, "agent": "a", "requested": True}], []])
+
+    def answer(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=next(reads))
+        return httpx.Response(409, json={"detail": "this permission is already confirmed"})
+
+    api = canopy_api.CanopyAPI(token="t")
+    api._http = httpx.Client(transport=httpx.MockTransport(answer))
+    assert api.confirm_own_permission("a") == (True, "")

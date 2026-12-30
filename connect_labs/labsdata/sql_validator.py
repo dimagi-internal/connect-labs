@@ -183,6 +183,7 @@ ALLOWED_ANALYTICS_FUNCTIONS: frozenset[str] = frozenset(
         "generate_series",
         "greatest",
         "group_concat",
+        "grouping",
         "if",
         "json_agg",
         "json_array_elements",
