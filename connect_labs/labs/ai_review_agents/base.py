@@ -320,6 +320,16 @@ class BaseAIReviewAgent(ABC):
         # Fall back to direct setting lookup
         return getattr(settings, key, default)
 
+    def log_call_failure(self, context: ReviewContext, message: str) -> None:
+        """Log a failed classifier call: an error, unless the caller will try this image again.
+
+        An audit run gives every errored image one more attempt (the retry sweep in
+        _run_ai_review_on_sessions) and sets ``will_retry`` on the first one. A
+        cold-starting gateway fails that first attempt routinely, so it is a warning.
+        """
+        level = logging.WARNING if context.metadata.get("will_retry") else logging.ERROR
+        self.logger.log(level, message)
+
     @abstractmethod
     def review(self, context: ReviewContext) -> ReviewResult:
         """

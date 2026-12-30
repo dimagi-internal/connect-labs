@@ -179,12 +179,12 @@ class ORSPackCheckAgent(BaseAIReviewAgent):
                 )
 
         except json.JSONDecodeError as e:
-            self.logger.error(f"ORS pack check: failed to parse model response: {e}")
+            self.log_call_failure(context, f"ORS pack check: failed to parse model response: {e}")
             return ReviewResult.error(
                 f"Could not parse model response: {e}", error_kind=ERROR_KIND_UNEXPECTED_RESPONSE
             )
         except Exception as e:
-            self.logger.error(f"ORS pack check API error: {type(e).__name__}: {e}")
+            self.log_call_failure(context, f"ORS pack check API error: {type(e).__name__}: {e}")
             return ReviewResult.error(f"API error: {e}", error_kind=ERROR_KIND_AGENT_EXCEPTION)
 
     @staticmethod

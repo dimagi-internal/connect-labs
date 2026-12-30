@@ -237,7 +237,7 @@ class MUACMatchAgent(BaseAIReviewAgent):
                 error_detail = error_data.get("details", str(error_data))
             except Exception:
                 error_detail = e.response.text
-            self.logger.error(f"MUAC match API error: status={e.response.status_code} {error_detail}")
+            self.log_call_failure(context, f"MUAC match API error: status={e.response.status_code} {error_detail}")
             return ReviewResult.error(GATEWAY_ERROR_MESSAGE, error_kind=ERROR_KIND_GATEWAY_ERROR)
 
         # Ordered before the generic httpx.HTTPError below, which it subclasses.
@@ -245,9 +245,9 @@ class MUACMatchAgent(BaseAIReviewAgent):
         # operationally different from "could not connect", and the one that
         # costs a full client timeout of wall-clock per image.
         except httpx.TimeoutException as e:
-            self.logger.error(f"MUAC match timeout after {self.DEFAULT_TIMEOUT}s: {e}")
+            self.log_call_failure(context, f"MUAC match timeout after {self.DEFAULT_TIMEOUT}s: {e}")
             return ReviewResult.error(GATEWAY_TIMEOUT_MESSAGE, error_kind=ERROR_KIND_TIMEOUT)
 
         except httpx.HTTPError as e:
-            self.logger.error(f"MUAC match connection error: {e}")
+            self.log_call_failure(context, f"MUAC match connection error: {e}")
             return ReviewResult.error(GATEWAY_UNREACHABLE_MESSAGE, error_kind=ERROR_KIND_UNREACHABLE)
