@@ -377,6 +377,8 @@ def _with_texts_that_fit(row: dict, keep_scope: bool) -> dict:
 #: 333, so a round can outgrow one call: page with `offset` until `next_offset`
 #: is null. An agent gets fewer when they are too long for one answer (`_page_that_fits`).
 MAX_RESPONSES = 200
+#: Kept free on a page for its counts and `page_shortened`.
+PAGE_NOTE_CHARS = 700
 
 
 @register(
@@ -577,7 +579,9 @@ def marketplace_round_responses(
         "intake": intake.report(round_),
     }
     fits = _page_that_fits(answer, out)
-    if len(fits) < len(out) and (slim := _without_long_criteria(answer["round"])):
+    # Not `len(fits) < len(out)`: a page of one submission is kept even when it is too long.
+    too_long = outline.most() and outline.size([answer, out]) > outline.most() - PAGE_NOTE_CHARS
+    if too_long and (slim := _without_long_criteria(answer["round"])):
         answer["round"] = slim
         fits = _page_that_fits(answer, out)
     if len(fits) < len(out):
@@ -625,7 +629,7 @@ def _page_that_fits(answer: dict, rows: list[dict]) -> list[dict]:
     limit = outline.most()
     if not limit:
         return rows
-    room = limit - outline.size(answer) - 700  # for the counts and `page_shortened`
+    room = limit - outline.size(answer) - PAGE_NOTE_CHARS
     for n, row in enumerate(rows):
         room -= outline.size(row) + 2
         if room < 0:

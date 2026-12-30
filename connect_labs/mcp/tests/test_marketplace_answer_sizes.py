@@ -266,3 +266,11 @@ def test_a_very_big_round_still_gives_every_question_id(ask, round_, questions, 
         assert "scope_of_work" not in row and row["not_included"]["scope_of_work"] == scope + 2
         named = ask("marketplace_rounds_list", receives=None, include=["scope_of_work"])["rounds"][0]
         assert len(named["scope_of_work"]) == scope
+
+
+def test_a_page_of_one_submission_is_not_outlined_for_long_criteria(ask, round_):
+    criteria = [{"id": f"c{n}", "scoring_guide": "x" * 2_500} for n in range(20)]
+    Solicitation.objects.filter(pk=round_.pk).update(evaluation_criteria=criteria)
+    out = ask("marketplace_round_responses", offset=999)
+    assert "answer_cut" not in out and out["count"] == 1 and out["responses"][0]["answers"]
+    assert "evaluation_criteria" in out["round"]["not_included"]
