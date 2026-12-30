@@ -41,12 +41,17 @@ class FormUnreadable(ValueError):
     """The page was fetched but carries no form this module can read."""
 
 
+class FormClosed(FormUnreadable):
+    """The form is there and no longer takes answers."""
+
+
 def fetch(form_url: str, get=None) -> dict:
     """The form behind a public link, as `parse` returns it.
 
     ``get(url)`` returns the page's HTML; it defaults to a plain anonymous GET
     that follows redirects (a ``forms.gle`` short link). Raises on a network
-    error, and `FormUnreadable` on a page that is not an open form -- one
+    error, `FormClosed` on a form that stopped taking answers, and
+    `FormUnreadable` on any other page that is not an open form -- one
     restricted to signed-in users, say.
     """
     if not (form_url or "").startswith("https://"):
@@ -60,6 +65,9 @@ def _anonymous_get(url: str) -> str:
 
     got = httpx.get(url, follow_redirects=True, timeout=30, headers={"Accept-Language": "en"})
     got.raise_for_status()
+    # Google sends every visitor of a closed form here, whatever language its message is in.
+    if got.url.path.endswith("/closedform"):
+        raise FormClosed("the form no longer takes answers")
     return got.text
 
 

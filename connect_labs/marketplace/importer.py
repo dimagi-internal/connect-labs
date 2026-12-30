@@ -31,7 +31,7 @@ from django.db.models import ProtectedError, Q
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import area_choice, directory, eoi, followup, followup_responses
+from connect_labs.marketplace import area_choice, directory, eoi, followup, followup_responses, intake
 from connect_labs.marketplace.identity import ensure_org
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 from connect_labs.marketplace.quality import _fold as fold_name
@@ -472,7 +472,8 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
             for key in keys
             if key in forms
         }
-        got = eoi.ingest_round(round_, rows, human_verdicts=verdicts)
+        tabs = {key: _tab_titles(forms[key]["response_spreadsheet_id"]) for key in rows}
+        got = eoi.ingest_round(round_, rows, human_verdicts=verdicts, tabs=tabs)
         # New or edited answers to "how did you choose your areas" are labelled in the
         # background; a round whose goals do not name that question queues nothing. A
         # round with follow-up forms is queued once they are read (`_import_followups`),
@@ -503,7 +504,22 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
     out["totals"] = totals
     out["followups_sent"] = _import_followups_sent(only, emit, out["access_problems"])
     out["followups"] = _import_followups(only, emit, out["access_problems"])
+    # After every sheet is read, for every round this import covers: a round none of whose
+    # sheets could be read has the most to say.
+    out["intake_warnings"] = []
+    for slug in dict.fromkeys(r["slug"] for r in results):
+        for line in intake.report(eoi.Solicitation.objects.get(slug=slug))["warnings"]:
+            emit("warning", f"  {slug}: {line}")
+            out["intake_warnings"].append({"slug": slug, "warning": line})
     return out
+
+
+def _tab_titles(spreadsheet_id: str) -> list[str]:
+    try:
+        return directory.tab_titles(spreadsheet_id)
+    except Exception as exc:  # noqa: BLE001 — a check on the import must not stop it
+        logger.warning("marketplace_import: tab names not read: %s", exc)
+        return []
 
 
 def _import_followups_sent(only, emit: Emit, access_problems: list) -> dict | None:

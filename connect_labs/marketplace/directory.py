@@ -100,6 +100,26 @@ def read_tab(spreadsheet_id: str, tab: str) -> list[list[str]]:
     return got.json().get("values", [])
 
 
+def tab_titles(spreadsheet_id: str) -> list[str]:
+    """The names of a spreadsheet's tabs, in order, read as the labs service account."""
+    import httpx
+    from google.auth.transport.requests import Request
+
+    from connect_labs.labs.synthetic.gdrive import _load_credentials
+
+    creds = _load_credentials()
+    if not creds.valid:
+        creds.refresh(Request())
+    got = httpx.get(
+        f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}",
+        params={"fields": "sheets.properties.title"},
+        headers={"Authorization": f"Bearer {creds.token}"},
+        timeout=60,
+    )
+    got.raise_for_status()
+    return [s["properties"]["title"] for s in got.json().get("sheets", [])]
+
+
 def _int_or_none(raw: str) -> int | None:
     """People write "50+", "approx 200" and "circa 2010" in number columns.
 

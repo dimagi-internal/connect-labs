@@ -37,3 +37,11 @@ def _no_form_page_fetches(monkeypatch):
         raise form_structure.FormUnreadable("tests do not fetch form pages")
 
     monkeypatch.setattr(form_structure, "_anonymous_get", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_tab_name_reads(monkeypatch):
+    """An import lists each response spreadsheet's tabs; a test never goes to Google."""
+    from connect_labs.marketplace import directory
+
+    monkeypatch.setattr(directory, "tab_titles", lambda sid: ["Form Responses 1"])

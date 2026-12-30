@@ -483,6 +483,10 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_rounds_list`: rounds with counts; `slug` for one round,
   `include_applicants` for who answered it.
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).
+  `summary` gives counts per day, country and form alone; `question_ids` only those answers.
+  `intake` (`marketplace/intake.py`) says per form what the last import found in its sheet, whether
+  the Google Form still takes answers, and warns when answers cannot be arriving. The round page
+  shows the same warnings, and `marketplace_import` returns them as `intake_warnings`.
 - `marketplace_round_scores`: the Review tab's figures; `version`, `compare_with`,
   `reviews` (`lead` or `ai`: the AI's reviews alone, as AI Review and AI Analysis
   read them); also the shown version's `outcome_rules` and `ai_observations`.

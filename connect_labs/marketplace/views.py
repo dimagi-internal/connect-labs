@@ -44,6 +44,7 @@ from connect_labs.marketplace import (
     followup,
     followup_responses,
     goals,
+    intake,
     programs,
     quality,
     queries,
@@ -516,6 +517,7 @@ def round_detail(request, slug):
             "round": round_,
             "goals": round_goals,
             "can_read": can_read,
+            "intake_warnings": intake.report(round_)["warnings"] if can_read else [],
             "applicants": applicants,
             "table_rows": table_rows,
             # Every applicant is drawn and these are the ones not hidden, so the page filters in place.
