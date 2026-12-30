@@ -14,6 +14,11 @@
 
   <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-6 py-5 mb-4.5">
     {% include "marketplace/_round_header.html" with tab="overview" %}
+    {% if intake_warnings %}
+      <div class="mt-4 rounded-lg px-3.5 py-2.5 bg-amber-50 text-amber-800 text-[12.5px]" data-testid="intake-warnings">
+        {% for line in intake_warnings %}<div><i class="fa-solid fa-circle-exclamation mr-1"></i>{{ line }}</div>{% endfor %}
+      </div>
+    {% endif %}
     {% if can_read %}
     {% comment %}
     The round at a glance, in three parts: who applied and when, how far the

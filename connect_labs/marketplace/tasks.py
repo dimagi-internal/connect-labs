@@ -65,7 +65,8 @@ def refresh_open_rounds() -> dict:
         if exc.code == "IMPORT_IN_PROGRESS":
             return {"skipped": "another import is running"}
         raise
-    return {"rounds": (result.get("rounds") or {}).get("selected", [])}
+    rounds = result.get("rounds") or {}
+    return {"rounds": rounds.get("selected", []), "warnings": rounds.get("intake_warnings", [])}
 
 
 @celery_app.task(

@@ -6,9 +6,12 @@ and the contact person's details stay out of a transcript unless asked for.
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
 from canopy_sdk.testing.built_once import built_once
 
+from connect_labs.marketplace.countries import parse_cell
 from connect_labs.mcp.tool_registry import MCPToolError
 from connect_labs.mcp.tools import marketplace as tools
 from connect_labs.solicitations.local_models import SOURCE_DIRECTORY, Solicitation, SolicitationResponse
@@ -99,10 +102,47 @@ def test_contact_details_are_withheld_unless_asked_for(round_):
     assert shown["round"]["questions_withheld"] == 0
 
 
-def test_an_outsider_is_refused(round_):
+@pytest.mark.parametrize("kw", [{}, {"summary": True}, {"question_ids": []}])
+def test_an_outsider_is_refused(round_, kw):
     with pytest.raises(MCPToolError) as err:
-        _call(make_user("outsider"))
+        _call(make_user("outsider"), **kw)
     assert err.value.code == "PERMISSION_DENIED"
+
+
+def test_a_summary_counts_without_any_answer(round_):
+    dated = {"submission_date": datetime.datetime(2026, 10, 2, 5, 33, tzinfo=datetime.UTC)}
+    round_.responses.filter(source_row=2).update(country_as_submitted="Kenya, DRC", source_form="en", **dated)
+    round_.responses.filter(source_row=3).update(country_as_submitted="Kenya", source_form="fr")
+    SolicitationResponse.objects.create(solicitation=round_, source_row=9, status="draft", org_name="Unsent")
+
+    out = _call(make_user("reader", email="d@dimagi.com"), summary=True)
+
+    [congo] = parse_cell("DRC")[0]
+    assert out["total"] == 2, "an unsent draft is not a submission"
+    assert out["by_day"] == {"2026-10-02": 1, "undated": 1}
+    assert out["by_form"] == {"en": 1, "fr": 1}
+    assert out["by_country"] == {"Kenya": 2, congo: 1}
+    assert out["by_country_and_day"] == {
+        congo: {"2026-10-02": 1},
+        "Kenya": {"2026-10-02": 1, "undated": 1},
+    }
+    assert "responses" not in out
+    for told in ("Fenwick", "Ada Example", "solar"):
+        assert told not in repr(out)
+
+
+def test_only_the_questions_asked_for(round_):
+    reader = make_user("reader", email="d@dimagi.com")
+    [first, _] = _call(reader, question_ids=["how_would_you_find_households"])["responses"]
+    assert [a["question_id"] for a in first["answers"]] == ["how_would_you_find_households"]
+    [bare, _] = _call(reader, question_ids=[])["responses"]
+    assert bare["answers"] == [] and bare["org_name"] == "Fenwick Trust"
+    for refused in ("phone", "no_such_question"):
+        with pytest.raises(MCPToolError) as err:
+            _call(reader, question_ids=[refused])
+        assert err.value.code == "INVALID_ARGUMENT" and refused in str(err.value)
+    asked = _call(reader, question_ids=["phone"], include_contacts=True)
+    assert asked["responses"][0]["answers"][0]["answer"] == "+000 000 0000"
 
 
 def test_platform_support_reads_it(round_):

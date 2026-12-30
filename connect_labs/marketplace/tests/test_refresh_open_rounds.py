@@ -19,10 +19,16 @@ def test_it_reads_only_the_open_rounds():
     with (
         _open(True),
         mock.patch(
-            "connect_labs.marketplace.importer.run_import", return_value={"rounds": {"selected": ["call-2026"]}}
+            "connect_labs.marketplace.importer.run_import",
+            return_value={
+                "rounds": {"selected": ["call-2026"], "intake_warnings": [{"slug": "call-2026", "warning": "w"}]}
+            },
         ) as run,
     ):
-        assert tasks.refresh_open_rounds() == {"rounds": ["call-2026"]}
+        assert tasks.refresh_open_rounds() == {
+            "rounds": ["call-2026"],
+            "warnings": [{"slug": "call-2026", "warning": "w"}],
+        }
     run.assert_called_once_with(eoi_rounds=True, open_only=True)
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
+from connect_labs.marketplace import intake
 from connect_labs.marketplace import responses as response_reader
 from connect_labs.marketplace.matching import match_submission, names_agree, normalise
 from connect_labs.solicitations.answers import typed_answers
@@ -101,14 +102,19 @@ def upsert_rounds(rounds) -> dict:
 
 def _forms_json(row, previous) -> list[dict]:
     """The round's forms as stored, keeping each one's last verified access
-    state — that is labs' finding, not the sheet's, and a re-import of the
-    sheet must not wipe it."""
-    states = {f.get("key"): f.get("sa_access_state") for f in (previous or [])}
+    state and what its last read found — those are labs' findings, not the
+    sheet's, and a re-import of the sheet must not wipe them. A form that now
+    points at another sheet or tab has not been read yet."""
+    before = {f.get("key"): f for f in (previous or [])}
+    source = ("response_spreadsheet_id", "response_tab")
     forms = getattr(row, "forms", None) or []
     out = []
     for form in forms:
         data = form.as_json()
-        data["sa_access_state"] = states.get(form.key) or ACCESS_UNKNOWN
+        old = before.get(form.key) or {}
+        data["sa_access_state"] = old.get("sa_access_state") or ACCESS_UNKNOWN
+        if old.get("intake") and all(old.get(k) == data.get(k) for k in source):
+            data["intake"] = old["intake"]
         out.append(data)
     return out
 
@@ -284,24 +290,29 @@ def _long_answer_ids(submissions) -> set[str]:
     return long_ids
 
 
-def apply_form_structure(round_: Solicitation, fetch=None) -> dict:
+def apply_form_structure(round_: Solicitation, fetch=None, accepting: dict | None = None) -> dict:
     """Give the round's questions their Google Forms' structure (`form_structure`).
 
     Each form is read from its public link. Returns ``{form key: questions
     matched}``, or the reason a form could not be read, so the import can say
-    which rounds still show text boxes and why. Does not save.
+    which rounds still show text boxes and why. ``accepting`` is filled with
+    ``{form key: whether it takes answers}`` for the forms that said. Does not save.
     """
     from connect_labs.marketplace import form_structure
 
     fetch = fetch or form_structure.fetch
     multi = len(round_.directory_forms) > 1
     result = {}
+    accepting = {} if accepting is None else accepting
     for entry in round_.directory_forms:
         try:
             form = fetch(entry.get("form_url", ""))
         except Exception as exc:  # noqa: BLE001 -- one unreadable form must not stop the import
+            if isinstance(exc, form_structure.FormClosed):
+                accepting[entry["key"]] = False
             result[entry["key"]] = f"form not read: {exc}"
             continue
+        accepting[entry["key"]] = True
         result[entry["key"]] = form_structure.annotate(round_.questions or [], form, entry["key"] if multi else None)
     return result
 
@@ -330,13 +341,14 @@ def _keeps_its_organisation(stored, sub, state: str) -> bool:
     )
 
 
-def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None) -> dict:
+def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None, tabs=None) -> dict:
     """Store one round's submissions, matched to organisations where certain.
 
     ``rows`` is a response sheet, or ``{form key: response sheet}`` for a round
     that runs several forms; a bare sheet is the round's first form.
     Each form's public page gives the questions their choices, grids and
     sections (`apply_form_structure`; ``read_form`` replaces the page fetch).
+    ``tabs`` is ``{form key: its spreadsheet's tab names}``, for `intake`.
     """
     from connect_labs.labs.models import LabsOrg
     from connect_labs.marketplace.models import OrgContact
@@ -408,7 +420,8 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
             {"id": q.id, "text": q.text, "column": q.column, "forms": asked_on[q.id], "long": q.id in long_answers}
             for q in questions
         ]
-        stats["structure"] = apply_form_structure(round_, read_form)
+        accepting: dict = {}
+        stats["structure"] = apply_form_structure(round_, read_form, accepting)
         # The round before its applications, as `credibility._save` and `separate` lock them: taken last,
         # an import and a credible scoring each held what the other wanted next, and Postgres ended one.
         # `no_key`: a new row that only points at the round need not wait for the import. Taken after the
@@ -468,5 +481,18 @@ def ingest_round(round_: Solicitation, rows, human_verdicts=None, read_form=None
                 stats["unmatched"] += 1
 
         round_.last_ingested_at = timezone.now()
-        round_.save(update_fields=["questions", "last_ingested_at"])
+        round_.forms = [
+            (
+                intake.record(
+                    form,
+                    [s for s in submissions if s.form_key == form["key"]],
+                    accepting=accepting.get(form["key"]),
+                    tabs=(tabs or {}).get(form["key"], []),
+                )
+                if form["key"] in sheets
+                else form
+            )
+            for form in round_.directory_forms
+        ]
+        round_.save(update_fields=["questions", "last_ingested_at", "forms"])
     return stats

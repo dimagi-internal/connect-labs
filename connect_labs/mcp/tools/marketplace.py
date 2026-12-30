@@ -306,7 +306,12 @@ MAX_RESPONSES = 200
         "hold. An applicant that answered a follow-up form carries `followups`: [{form, "
         "program, submitted_at, answers: [{question, answer}]}]. Read them with its "
         "application; a review's evidence quotes only the application, so cite a follow-up "
-        "as {source: 'labs', detail}. Read-only."
+        "as {source: 'labs', detail}. To count or chart answers, pass `summary`: one short "
+        "answer with the totals per day, country and form, and no submissions. To read some "
+        "questions only, pass `question_ids`. `intake` says, per form, how many answers its "
+        "sheet held at the last import beside labs' own, the newest of each, and whether the "
+        "form still takes answers; read its `warnings` before calling a quiet spell a lull. "
+        "Read-only."
     ),
     input_schema={
         "type": "object",
@@ -327,15 +332,33 @@ MAX_RESPONSES = 200
                 "type": "boolean",
                 "description": "Include each submission's contact name, emails, phone and signature line.",
             },
+            "question_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Only these questions' answers (ids as `answers` and `marketplace_rounds_list` give "
+                    "them); [] for none, which leaves each submission's organisation, date and country."
+                ),
+            },
+            "summary": {
+                "type": "boolean",
+                "description": "Counts only: submissions per day, per country and per form. No submissions.",
+            },
         },
         "required": ["slug"],
         "additionalProperties": False,
     },
 )
 def marketplace_round_responses(
-    user, slug: str, include_contacts: bool = False, offset: int = 0, limit: int = MAX_RESPONSES
+    user,
+    slug: str,
+    include_contacts: bool = False,
+    offset: int = 0,
+    limit: int = MAX_RESPONSES,
+    question_ids: list[str] | None = None,
+    summary: bool = False,
 ) -> dict[str, Any]:
-    from connect_labs.marketplace import followup_responses
+    from connect_labs.marketplace import followup_responses, intake
     from connect_labs.solicitations import access
 
     round_ = _reviewable(user, slug)
@@ -349,6 +372,15 @@ def marketplace_round_responses(
     questions = list(round_.questions or [])
     personal = set() if include_contacts else personal_question_ids(questions, round_.column_map)
     shown = [q for q in questions if q["id"] not in personal]
+    withheld = len(questions) - len(shown)
+    if question_ids is not None:
+        refused = sorted(set(question_ids) - {q["id"] for q in shown})
+        if refused:
+            raise MCPToolError(
+                "INVALID_ARGUMENT",
+                f"No such question, or one withheld without `include_contacts`: {', '.join(refused)}.",
+            )
+        shown = [q for q in shown if q["id"] in question_ids]
 
     # An owned call holds respondents' unsent drafts: never read by anyone but the respondent.
     rows = (
@@ -356,6 +388,12 @@ def marketplace_round_responses(
         .select_related("llo_entity")
         .order_by("source_form", "source_row", "pk")
     )
+    if summary:
+        return {
+            "round": {"slug": round_.slug, "title": round_.title},
+            **_response_counts(rows),
+            "intake": intake.report(round_),
+        }
     total = rows.count()
     offset = max(int(offset or 0), 0)
     limit = min(max(int(limit or MAX_RESPONSES), 1), MAX_RESPONSES)
@@ -409,8 +447,9 @@ def marketplace_round_responses(
             "criteria_basis": round_.criteria_basis or "",
             "summary_url": round_.summary_url or "",
             "priority_countries": round_.priority_countries or [],
-            "questions_withheld": len(questions) - len(shown),
+            "questions_withheld": withheld,
         },
+        "intake": intake.report(round_),
         "responses": out,
         "count": len(out),
         "total": total,
@@ -418,6 +457,35 @@ def marketplace_round_responses(
         # Where the next page starts; null once the last submission is out.
         "next_offset": offset + len(out) if offset + len(out) < total else None,
         "truncated": offset + len(out) < total,
+    }
+
+
+def _response_counts(rows) -> dict[str, Any]:
+    """How many submissions, per day, country and form. One that names several countries counts in each."""
+    from collections import Counter
+
+    from connect_labs.marketplace.countries import parse_cell
+
+    days: Counter = Counter()
+    forms: Counter = Counter()
+    countries: Counter = Counter()
+    by_country_and_day: dict[str, Counter] = {}
+    total = 0
+    values = rows.values_list("submission_date", "source_form", "country_as_submitted")
+    for submitted, form, country in values:
+        total += 1
+        day = submitted.date().isoformat() if submitted else "undated"
+        days[day] += 1
+        forms[form] += 1
+        for name in parse_cell(country or "")[0] or ["not recognised"]:
+            countries[name] += 1
+            by_country_and_day.setdefault(name, Counter())[day] += 1
+    return {
+        "total": total,
+        "by_day": dict(sorted(days.items())),
+        "by_form": dict(sorted(forms.items())),
+        "by_country": dict(countries.most_common()),
+        "by_country_and_day": {name: dict(sorted(c.items())) for name, c in sorted(by_country_and_day.items())},
     }
 
 
