@@ -121,3 +121,9 @@ def test_a_workflows_table_says_where_it_comes_from(name):
     assert refused.error_type == "table_not_allowed"
     assert "choose one as the source" in str(refused)
     assert "workflow" not in str(_refused("SELECT * FROM users_user"))
+
+
+def test_grouping_is_syntax_and_takes_no_schema():
+    # Postgres has no function pg_catalog.grouping: the call exists only as syntax.
+    out = _ok("SELECT llo, GROUPING(llo) AS total FROM visits GROUP BY GROUPING SETS ((llo), ())")
+    assert "GROUPING(llo) AS total" in out and "pg_catalog.GROUPING" not in out

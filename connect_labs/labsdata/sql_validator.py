@@ -348,6 +348,7 @@ SQL_SPECIAL_FORMS: frozenset[str] = frozenset(
         "exists",
         "extract",
         "greatest",
+        "grouping",
         "if",
         "json_extract",
         "json_extract_scalar",
