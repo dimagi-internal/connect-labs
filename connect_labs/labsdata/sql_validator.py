@@ -230,7 +230,6 @@ ALLOWED_ANALYTICS_FUNCTIONS: frozenset[str] = frozenset(
         "pow",
         "power",
         "rank",
-        "regexp_extract",
         "regexp_like",
         "regexp_replace",
         "regexp_split_to_array",
