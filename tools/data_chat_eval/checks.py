@@ -73,6 +73,11 @@ ROUTES = {
 #: A blocked conversation, by what the panel or page said.
 BLOCKED_ROUTES = (
     (
+        "passkey confirmation",
+        "canopy: an admin of the visiting agent (and of the assistant) turns on its test key, in the agent's "
+        "Settings, Security; a person confirms in the panel instead",
+    ),
+    (
         "vault key",
         "canopy-web: the Data page's agent runs on sensitive-data runners, so its conversation is sealed to "
         "its people and needs a canopy account with a vault key (apps/canopy_sessions/conversation_keys.py, "

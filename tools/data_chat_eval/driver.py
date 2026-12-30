@@ -187,7 +187,7 @@ class PanelDriver:
         box.fill(text)
         box.press("Enter")
         t0 = time.time()
-        last_text, stable, retried = "", 0, False
+        last_text, stable, retried, confirmed = "", 0, False, False
         while time.time() - t0 < self.turn_timeout:
             page.wait_for_timeout(5000)
             if sessions and not cap.session_id:
@@ -215,6 +215,10 @@ class PanelDriver:
                 if session and canopy_api.turn_finished(session, text, index):
                     turn.finished, turn.status = True, session.get("turn_status") or {}
                     break
+                if session and not confirmed:
+                    confirmed, refused = self.canopy.confirm_own_permission(session.get("agent_slug") or "")
+                    if refused:
+                        raise Blocked(f"the assistant waits for a passkey confirmation: {refused}")
                 if session and canopy_api.never_ran(session):
                     raise Blocked(self.canopy.why_not_run(cap.session_id) or "canopy ended the turn before it ran")
             else:
