@@ -60,12 +60,15 @@ function walk(node, out, depth = 0) {
   return walk(node.props && node.props.children, out, depth + 1);
 }
 
+// Compiled once, as the file loads: it is most of the work here, and inside a test it
+// counts against that test's time limit, which a busy machine then exceeds.
+const CODE = transformSync(renderCode(), {
+  presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  babelrc: false,
+  configFile: false,
+}).code;
+
 function draw({ oppMeta, opportunityIds, selected }) {
-  const code = transformSync(renderCode(), {
-    presets: [['@babel/preset-react', { runtime: 'classic' }]],
-    babelrc: false,
-    configFile: false,
-  }).code;
   const urls = [];
   const fetch = (url) => {
     urls.push(String(url));
@@ -87,7 +90,7 @@ function draw({ oppMeta, opportunityIds, selected }) {
     clearTimeout: () => {},
   };
   vm.createContext(sandbox);
-  vm.runInContext(code, sandbox);
+  vm.runInContext(CODE, sandbox);
   const tree = sandbox.WorkflowUI({
     definition: { config: { opp_meta: oppMeta } },
     instance: {

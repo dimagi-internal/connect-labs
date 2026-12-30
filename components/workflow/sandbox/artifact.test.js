@@ -3,7 +3,7 @@
 // A data space artifact is drawn by the workflow sandbox itself (./artifact.tsx): the same
 // opaque-origin frame, shell and bridge, its queries' rows handed in as `pipelines`, and
 // nothing else answered -- no fetch, no supply or workflow reads, no run.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { artifactPayload, artifactPipelines, mountArtifact } from './artifact';
 import { HELLO, INIT, SHELL_PATH } from './protocol';
 
@@ -39,9 +39,8 @@ const INPUT = {
   today: '2026-10-25',
 };
 
-function tick() {
-  return new Promise((r) => setTimeout(r, 0));
-}
+// Long only when something is wrong: each wait ends as soon as what it checks is there.
+const WAIT = { timeout: 4000, interval: 5 };
 
 describe('an artifact in the sandbox', () => {
   it('hands each named query to the render as a pipeline of row objects', () => {
@@ -78,10 +77,12 @@ describe('an artifact in the sandbox', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const mounted = mountArtifact(container, INPUT);
-    await tick();
-    await tick();
-    const iframe = container.querySelector('iframe');
-    expect(iframe).not.toBeNull();
+    // React draws in as many turns as the machine's load makes it take.
+    const iframe = await vi.waitFor(() => {
+      const drawn = container.querySelector('iframe');
+      expect(drawn).not.toBeNull();
+      return drawn;
+    }, WAIT);
     // allow-scripts ONLY: no allow-same-origin, so the frame holds no labs cookies,
     // cannot read this page and its requests are cross-site (the shell's CSP adds the
     // rest: workflow/sandbox.py frame_policy).
@@ -123,7 +124,7 @@ describe('an artifact in the sandbox', () => {
     });
     port.postMessage({ id: 3, method: 'querySupply', params: { alias: 'x' } });
     port.postMessage({ id: 4, method: 'updateState', params: { state: {} } });
-    for (let i = 0; i < 20 && answers.length < 4; i++) await tick();
+    await vi.waitFor(() => expect(answers).toHaveLength(4), WAIT);
     const byId = Object.fromEntries(answers.map((a) => [a.id, a]));
     expect(byId[1].error).toMatch(/not available on a page/);
     expect(byId[2].error).toMatch(/not available on a page/);
