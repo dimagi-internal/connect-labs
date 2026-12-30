@@ -482,7 +482,8 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_org_separate`: move answers to another organisation of the same name (dry run by default).
 - `marketplace_rounds_list`: rounds with counts; `slug` for one round with its questions' ids and texts
   (a list gives only `question_count`) and its import warnings, `include_applicants` for who answered it.
-  The long parts come only when `include` names them (`description`, `goals`, `question_details`);
+  The long parts come only when `include` names them (`description`, `goals`, `question_details`,
+  `followup_questions`; one follow-up form's questions with `followup_form`);
   `not_included` gives the length of each one left out. For an agent, a round still too long for one answer
   keeps every question id and has its texts cut (`question_texts_cut_at`, `question_texts_note`).
 - `marketplace_round_responses`: every submission to a round, with its matched org (owner only).
