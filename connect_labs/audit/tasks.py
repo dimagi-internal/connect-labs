@@ -622,7 +622,7 @@ def _run_ai_review_on_sessions(
             # within a single image, independent reviewers (e.g. MUAC OverZoom +
             # MUAC Match) are further parallelized in their own small pool -- see
             # the note below _run_one.
-            def _fetch_and_review(item):
+            def _fetch_and_review(item, last_attempt=False):
                 v_id, b_id, reading_by_field, q_id, img_qid = item
                 resolved_reviewers = resolve(img_qid)
                 # This image's OWN opportunity when it carries one -- a multi-opp
@@ -676,6 +676,7 @@ def _run_ai_review_on_sessions(
                             "blob_id": b_id,
                             "opportunity_id": img_opp_id,
                             "session_id": session_id,
+                            "will_retry": not last_attempt,
                         },
                     )
                     ai_n = None
@@ -884,7 +885,9 @@ def _run_ai_review_on_sessions(
                             logger.debug(f"{tag} FAIL: blob={outcome.blob_id}")
                         else:
                             total_errors += 1
-                            logger.error(f"{tag} ERROR: blob={outcome.blob_id}, reason={outcome.ai_notes!r}")
+                            # Not an error yet: the retry sweep below tries it again,
+                            # and the run summary reports whatever is left after that.
+                            logger.warning(f"{tag} ERROR: blob={outcome.blob_id}, reason={outcome.ai_notes!r}")
 
                         _persist_outcome(outcome)
                         session_updated = True
@@ -955,7 +958,7 @@ def _run_ai_review_on_sessions(
                     max_workers=min(len(retry_candidates), _MAX_CONCURRENT_IMAGES_PER_SESSION)
                 ) as retry_pool:
                     retry_fut_map = {
-                        retry_pool.submit(_fetch_and_review, item): (item, first_pass_error_kinds)
+                        retry_pool.submit(_fetch_and_review, item, last_attempt=True): (item, first_pass_error_kinds)
                         for item, first_pass_error_kinds in retry_candidates
                     }
                     for fut in as_completed(retry_fut_map):
@@ -1099,7 +1102,12 @@ def _run_ai_review_on_sessions(
         + (" (cancelled)" if cancelled else "")
     )
     if error_kind_counts:
-        logger.warning(f"{tag} Error breakdown: {_breakdown(error_kind_counts)}")
+        # What is left here had its retry and still has no verdict, so this is the one
+        # place a run reports it as an error. A cancelled run never got to its retries.
+        logger.log(
+            logging.WARNING if cancelled else logging.ERROR,
+            f"{tag} Error breakdown: {_breakdown(error_kind_counts)}",
+        )
     if skip_reason_counts:
         logger.info(f"{tag} Skip breakdown: {_breakdown(skip_reason_counts)}")
 

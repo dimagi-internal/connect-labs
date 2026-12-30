@@ -9,6 +9,9 @@ that now runs, within the same task invocation, over images that ended
 their first pass in "error".
 """
 
+import logging
+
+import httpx
 import pytest
 
 from connect_labs.audit import tasks
@@ -387,3 +390,73 @@ def test_retry_sweep_backoff_stops_early_on_cancellation(monkeypatch):
     assert waits == [2.0]
     assert sum(waits) < tasks._RETRY_SWEEP_BACKOFF_SECONDS
     assert agent.calls == 1
+
+
+def _scale_agent(monkeypatch, settings, statuses):
+    """The real scale agent against a gateway that answers these statuses in turn."""
+    from connect_labs.labs.ai_review_agents.agents.scale_validation import ScaleValidationAgent
+
+    settings.SCALE_VALIDATION_API_KEY = "test-key"
+    answers = iter(statuses)
+    agent = ScaleValidationAgent()
+    agent._client = httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(next(answers), json={"match": True}))
+    )
+    session = _FakeSession(
+        {
+            "visit_images": {
+                "1": [
+                    {
+                        "blob_id": "blobA",
+                        "question_id": "form/photo_a",
+                        "related_fields": [{"path": "form/weight", "value": "1535"}],
+                    }
+                ]
+            }
+        }
+    )
+    monkeypatch.setattr("connect_labs.labs.ai_review_agents.registry.get_agent", lambda aid: agent)
+    return tasks._run_ai_review_on_sessions(
+        data_access=_FakeDataAccess(session),
+        session_ids=[10],
+        access_token="tok",
+        opp_id=42,
+        ai_reviewers={"form/photo_a": [{"agent_id": agent.agent_id, "comparison_field": "form/weight"}]},
+    )
+
+
+def test_a_gateway_error_the_retry_clears_is_not_logged_as_an_error(monkeypatch, settings, caplog):
+    """A classifier that is still starting answers the first photos with a 500. The
+    sweep gets their verdicts, so nothing is wrong for anybody to look into."""
+    caplog.set_level(logging.INFO)
+
+    result = _scale_agent(monkeypatch, settings, [500, 200])
+
+    assert result["total_passed"] == 1
+    assert result["total_errors"] == 0
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("Scale validation API error: status=500" in r.getMessage() for r in caplog.records)
+
+
+def test_a_gateway_error_that_outlasts_the_retry_is_logged_as_an_error(monkeypatch, settings, caplog):
+    caplog.set_level(logging.INFO)
+
+    result = _scale_agent(monkeypatch, settings, [500, 500])
+
+    assert result["total_errors"] == 1
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("Scale validation API error: status=500" in m for m in errors), errors
+    assert any("Error breakdown: gateway_error=1" in m for m in errors), errors
+
+
+def test_a_failed_review_nobody_retries_is_logged_as_an_error(settings, caplog):
+    from connect_labs.labs.ai_review_agents.agents.scale_validation import ScaleValidationAgent
+    from connect_labs.labs.ai_review_agents.types import ReviewContext
+
+    settings.SCALE_VALIDATION_API_KEY = "test-key"
+    agent = ScaleValidationAgent()
+    agent._client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500)))
+
+    agent.review(ReviewContext(images={"scale": b"img"}, form_data={"reading": "1535"}))
+
+    assert [r.levelno for r in caplog.records if "Scale validation API error" in r.getMessage()] == [logging.ERROR]
