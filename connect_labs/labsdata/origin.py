@@ -82,7 +82,7 @@ def of(selection, named, reads: list[dict], decision: stored.Decision | None, ta
 
 
 def _apart(decision: stored.Decision) -> str:
-    """"reg_date for 12 of 340, birth_weight_g for 3 of 340", the first three."""
+    """ "reg_date for 12 of 340, birth_weight_g for 3 of 340", the first three."""
     return ", ".join(f"{d['name']} for {d['entities']:,} of {d['of']:,}" for d in decision.apart[:3])
 
 

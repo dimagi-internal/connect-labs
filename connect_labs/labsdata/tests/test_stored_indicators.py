@@ -343,8 +343,13 @@ def test_the_visits_answer_the_same_from_only_the_fields_a_query_needs(selection
     """Every indicator, at every grain, and every entity column: leaving out the fields a query does
     not read changes no value. Nothing checks these at run time, so this does."""
     everything = len(selection.semantic.pipeline_config.fields)
-    asked = [f"SELECT * FROM sem_indicators WHERE measure = '{m['id']}' ORDER BY 1,2,3,4,5" for m in selection.semantic.catalog()]
-    asked += [f"SELECT baby_id, {p['name']} FROM sem_baby ORDER BY 1" for p in selection.semantic.props_doc["properties"]]
+    asked = [
+        f"SELECT * FROM sem_indicators WHERE measure = '{m['id']}' ORDER BY 1,2,3,4,5"
+        for m in selection.semantic.catalog()
+    ]
+    asked += [
+        f"SELECT baby_id, {p['name']} FROM sem_baby ORDER BY 1" for p in selection.semantic.props_doc["properties"]
+    ]
     asked += ["SELECT COUNT(*) AS n FROM sem_baby"]
     smallest = everything
     for sql in asked:

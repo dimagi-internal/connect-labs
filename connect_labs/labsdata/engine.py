@@ -638,7 +638,12 @@ def run_query(
         stored=stored,
     )
     columns, types, rows = _execute_typed(
-        q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants, fresh_rows=getattr(stored, "fresh_rows", False)
+        q.final_sql,
+        q.params,
+        q.grants,
+        statement_timeout_ms,
+        q.kept_grants,
+        fresh_rows=getattr(stored, "fresh_rows", False),
     )
     truncated = len(rows) > q.cap
     return QueryResult(
