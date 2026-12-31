@@ -229,3 +229,29 @@ def test_a_case_field_whose_sources_tightened_is_refused_when_asked_for(people, 
     monkeypatch.setattr(lineage, "for_space", lambda caller, opened: {"available": False, "reason": "gone"})
     assert _post(ann, _api(space, "exports/")).json()["error"] == "cases_unavailable"
     assert not SpaceExport.objects.exists()
+
+
+def test_a_name_on_a_visit_before_the_window_is_still_found_in_a_case_field(
+    people, space, monkeypatch, django_capture_on_commit_callbacks
+):
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    # Cases are computed from every visit, so a case can carry what only an earlier visit said.
+    visits = RawVisitCache.objects.filter(opportunity_id=OPP).order_by("visit_date")
+    visits.filter(pk=visits.first().pk).update(entity_name="Zainab Okafor")
+    last = visits.last().visit_date
+    query = {"sql": "SELECT 'x|b1' AS baby_id, 'Zainab' AS label", "row_id": "baby_id", "registry": {}}
+    monkeypatch.setattr(cases, "compile_sql", lambda caller, opened, as_of: query)
+    named = {"available": True, "columns": [], "properties": [{"name": "label", "inherits": "keep"}]}
+    monkeypatch.setattr(lineage, "for_space", lambda caller, opened: named)
+    ann = _client(people["ann"])
+    _post(ann, _api(space, "dictionary/cases/"))
+    _post(ann, _api(space, "dictionary/accept/"), {"keys": ["@case:label", "@entity_id"]})
+    with django_capture_on_commit_callbacks(execute=True):
+        pk = _post(ann, _api(space, "exports/"), {"date_from": str(last)[:10]}).json()["export"]["id"]
+    export = SpaceExport.objects.get(pk=pk)
+    scan = next(c for c in export.checks["checks"] if c["name"] == "pii_scan")
+    assert export.rows == 1 and export.status == SpaceExport.BLOCKED
+    assert "case.label" in scan["detail"]["fail"]
+    export.case_rows = 1
+    assert "not only those with a visit in these dates" in exports._readme(export, [])

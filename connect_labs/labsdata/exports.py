@@ -421,6 +421,11 @@ def _learn_sources(job: _Job) -> dict:
                 if value not in (None, ""):
                     job.seen_sources.add((fieldscan.dotted(path), du))
         _learn_people(job, page)
+    if job.case_fields and (export.date_from or export.date_to):
+        # A case is computed from every visit it had, so it can carry what one outside the
+        # window said: the people in those are looked for too.
+        for page in _pages(job.opps, None, None):
+            _learn_people(job, page)
     counted = _count(job.opps, export.date_from, export.date_to)
     export.source_rows = sum(counted.values())
     if export.source_rows != read:
@@ -763,7 +768,8 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
                 f"- cases.csv: {export.case_rows} cases, computed by the programme's indicator registry "
                 f"{(export.case_query.get('registry') or {}).get('registry_id') or ''} as of "
                 f"{export.date_to or 'the export date'}, one row per case, keyed by the same case codes as "
-                "data.csv. Each case field is at least as strict as the form fields it is computed from."
+                "data.csv. It holds every case of these opportunities, computed from all its visits up to then, "
+                "not only those with a visit in these dates. Each case field is at least as strict as the form fields it is computed from."
             ]
             if export.case_rows
             else []
