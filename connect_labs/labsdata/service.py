@@ -662,6 +662,15 @@ def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
             f"{', '.join(expired)} expired with the source data it was built from (a saved dataspace table never "
             "outlives its sources), and is being rebuilt now. Query it again once data_table says it is ready.",
         )
+    narrowed = sorted(
+        t.name for t in spaces.kept_tables(space) if t.name in names and t.has_rows and not kept.readable(space, t)
+    )
+    if narrowed:
+        raise engine.QueryError(
+            "table_not_ready",
+            f"{', '.join(narrowed)} was built over opportunities this space no longer reads. Rebuild it (the space "
+            "page's Rebuild, or data_table with rebuild: true), then query it once it is ready.",
+        )
     if waiting:
         raise engine.QueryError(
             "table_not_ready",

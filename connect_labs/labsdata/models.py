@@ -212,8 +212,8 @@ class KeptTable(models.Model):
 
     ``sources`` is the freshness the rows were built from (``kept.snapshot``): per opportunity the
     visit generation ``visits`` served, per pipeline relation it named the configuration and
-    generation, per kept table it named that table's ``built_at``. A query over a table whose
-    sources have moved on says so (``kept.stale_reasons``)."""
+    generation, per kept table it named that table's ``built_at``, and a hash of the SQL built. A
+    query over a table whose sources have moved on says so (``kept.stale_reasons``)."""
 
     QUEUED = "queued"
     BUILDING = "building"

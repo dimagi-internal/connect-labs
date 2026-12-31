@@ -102,8 +102,19 @@ def named_relations(sql: str) -> set[str]:
 # --- reading -------------------------------------------------------------------------------
 
 
+def _outside(opened: spaces.OpenSpace, item: KeptTable) -> list[int]:
+    """The opportunities ``item`` was built over that its space no longer reads."""
+    return sorted({int(o) for o in item.opportunity_ids} - {int(o) for o in opened.space.opportunity_ids})
+
+
+def readable(opened: spaces.OpenSpace, item: KeptTable) -> bool:
+    """Rows a query over the space may read now. The database hides a table built over an
+    opportunity the space gave up, which would read as an empty table, not a refused one."""
+    return item.has_rows and not _outside(opened, item)
+
+
 def relations(opened: spaces.OpenSpace, *, exclude: str | None = None) -> list[engine.KeptRelation]:
-    """The space's saved dataspace tables that hold rows, as relations its queries may name."""
+    """The space's saved dataspace tables that can be read, as relations its queries may name."""
     return [
         engine.KeptRelation(
             name=t.name,
@@ -112,7 +123,7 @@ def relations(opened: spaces.OpenSpace, *, exclude: str | None = None) -> list[e
             opportunity_ids=tuple(int(o) for o in t.opportunity_ids),
         )
         for t in spaces.kept_tables(opened)
-        if t.has_rows and t.name != exclude
+        if readable(opened, t) and t.name != exclude
     ]
 
 
@@ -179,7 +190,12 @@ def snapshot(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> d
             if rel.name in names
         },
         "tables": {t.name: t.built_at.isoformat() if t.built_at else None for t in upstream},
+        "sql_sha256": _sha256(sql),
     }
+
+
+def _sha256(sql: str) -> str:
+    return hashlib.sha256(sql.encode("utf-8")).hexdigest()
 
 
 def source_expiry(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> dt.datetime:
@@ -295,6 +311,14 @@ def stale_reasons(opened: spaces.OpenSpace, item: KeptTable, *, _seen=None, _vis
     reasons: list[str] = []
     if item.status == KeptTable.FAILED:
         reasons.append(f"its last rebuild failed ({item.error or 'see the space page'}), so it holds older rows")
+    if sources.get("sql_sha256", _sha256(item.sql)) != _sha256(item.sql):
+        reasons.append("its definition was changed since, and these rows are the old one's")
+    outside = _outside(opened, item)
+    if outside:
+        reasons.append(f"it was built over opportunities {outside}, which this space no longer reads")
+    added = sorted({int(o) for o in opened.space.opportunity_ids} - {int(o) for o in item.opportunity_ids})
+    if added:
+        reasons.append(f"this space also reads opportunities {added} now, which it does not cover")
     recorded = sources.get("visits") or {}
     now = _visits if _visits is not None else _visit_generations([int(o) for o in recorded])
     moved = sorted(
@@ -498,9 +522,10 @@ def run_build(table_id: int) -> dict | None:
         return None
     opps = opened.selection.opportunities
     upstream_items = [t for t in spaces.kept_tables(opened) if t.name in set(item.reads or [])]
-    not_ready = sorted(set(item.reads or []) - {t.name for t in upstream_items if t.has_rows})
+    not_ready = sorted(set(item.reads or []) - {t.name for t in upstream_items if readable(opened, t)})
     if not_ready:
-        _fail(table_id, "upstream_not_ready", f"it reads {', '.join(not_ready)}, which has no rows yet.", user=user)
+        message = f"it reads {', '.join(not_ready)}, which has no rows it can read yet."
+        _fail(table_id, "upstream_not_ready", message, user=user)
         return None
     upstream = [k for k in relations(opened, exclude=item.name) if k.name in set(item.reads or [])]
     sources = snapshot(opened, item.sql, upstream_items)
@@ -563,7 +588,7 @@ def run_build(table_id: int) -> dict | None:
     meta = {
         "space_id": opened.id,
         "table_id": table_id,
-        "sql_sha256": hashlib.sha256(item.sql.encode("utf-8")).hexdigest(),
+        "sql_sha256": _sha256(item.sql),
         "sql_length": len(item.sql),
         "row_count": result.row_count,
     }
