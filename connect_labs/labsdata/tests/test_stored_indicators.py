@@ -62,7 +62,10 @@ def _visits(opp: int, seed: int, babies: int = 40) -> list[RawVisitCache]:
                     "jaundice_grp": {"jaundice": rng.choice(["yes", "no", "no"])},
                     "child_referred": rng.choice(["yes", "no", ""]),
                 },
-                "kmc_24-hour_recall": {"kmc_hours": str(rng.randint(0, 20)), "total_kmc_hours": str(rng.randint(0, 24))},
+                "kmc_24-hour_recall": {
+                    "kmc_hours": str(rng.randint(0, 20)),
+                    "total_kmc_hours": str(rng.randint(0, 24)),
+                },
             }
             if i == 0:
                 form["reg_date"] = first.isoformat()
@@ -153,7 +156,13 @@ def selection(db):
 
 def _rows(selection, sql, stored=None, as_of=None):
     result = engine.run_query(
-        OPPS, sql, max_rows=5000, relations=selection.relations, semantic=selection.semantic, stored=stored, as_of=as_of
+        OPPS,
+        sql,
+        max_rows=5000,
+        relations=selection.relations,
+        semantic=selection.semantic,
+        stored=stored,
+        as_of=as_of,
     )
     return [dict(zip(result.columns, r)) for r in result.rows]
 
@@ -181,7 +190,9 @@ def test_every_covered_indicator_is_the_visits_number(selection):
     assert titles["pct_impossible_weight_changes"] in covered and titles["pct_thin"] in covered
     checked = 0
     for indicator in sorted(covered):
-        checked += len(_same(selection, f"SELECT * FROM sem_indicators WHERE indicator = '{indicator}' ORDER BY 1,2,3,4,5"))
+        checked += len(
+            _same(selection, f"SELECT * FROM sem_indicators WHERE indicator = '{indicator}' ORDER BY 1,2,3,4,5")
+        )
     assert checked > len(covered) * 5
     listed = ", ".join(f"'{i}'" for i in sorted(covered))
     _same(selection, f"SELECT * FROM sem_indicators WHERE indicator IN ({listed}) ORDER BY 1,2,3,4,5,7")
@@ -190,7 +201,10 @@ def test_every_covered_indicator_is_the_visits_number(selection):
 
 def test_the_entity_rows_are_the_same(selection):
     stored_indicators.run_check(selection)
-    _same(selection, "SELECT baby_id, opportunity_id, username, llo, died, started, birth_weight_g FROM sem_baby ORDER BY 1")
+    _same(
+        selection,
+        "SELECT baby_id, opportunity_id, username, llo, died, started, birth_weight_g FROM sem_baby ORDER BY 1",
+    )
     _same(
         selection,
         "SELECT b.llo, COUNT(*) AS n, COUNT(v.visit_id) AS visits FROM sem_baby b "
@@ -297,7 +311,10 @@ def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(sel
 
 def test_a_result_says_where_it_came_from(selection):
     stored_indicators.run_check(selection)
-    reads = [{"opportunity_id": o.id, "read_at": f"2026-01-0{i + 1}T00:00:00", "state": "loaded"} for i, o in enumerate(OPPS)]
+    reads = [
+        {"opportunity_id": o.id, "read_at": f"2026-01-0{i + 1}T00:00:00", "state": "loaded"}
+        for i, o in enumerate(OPPS)
+    ]
     decision = stored_indicators.decide(selection, SQL)
     told = origin.of(selection, ["sem_baby"], reads, decision)
     assert told["indicators"]["from"] == "pipelines"
@@ -439,7 +456,5 @@ def test_a_query_that_may_read_a_whole_row_needs_every_column(sql, sem):
 
 
 def test_a_query_that_names_its_columns_needs_those(sem):
-    need = stored_indicators.needs(
-        "WITH b AS (SELECT died, llo FROM sem_baby) SELECT *, COUNT(*) OVER () FROM b", sem
-    )
+    need = stored_indicators.needs("WITH b AS (SELECT died, llo FROM sem_baby) SELECT *, COUNT(*) OVER () FROM b", sem)
     assert "died" in need.columns and "started" not in need.columns and need.measures == frozenset()

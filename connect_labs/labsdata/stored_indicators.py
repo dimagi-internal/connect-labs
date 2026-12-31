@@ -558,7 +558,8 @@ def check(src: Sources, opps) -> dict:
             "FROM visit_agg a" + (f" LEFT JOIN weight_agg w ON w.{rid} = a.{rid}" if with_series else "")
         )
         tests = ", ".join(
-            f"COUNT(*) FILTER (WHERE o.{names[leaf]} IS DISTINCT FROM s.{names[leaf]}_{i})" for leaf, i, _sql in compared
+            f"COUNT(*) FILTER (WHERE o.{names[leaf]} IS DISTINCT FROM s.{names[leaf]}_{i})"
+            for leaf, i, _sql in compared
         )
         run(
             f",\nofficial AS MATERIALIZED (\n{official}\n),\nstored AS MATERIALIZED (\n{stored}\n)\n"
@@ -685,10 +686,7 @@ def _whole_row(tree, select, alias: str, name: str) -> bool:
             return True
         if not column.table and column.name.lower() in (alias, name):  # the row as one value
             return True
-    return any(
-        not isinstance(star.parent, exp.Column | exp.Count | exp.Select)
-        for star in tree.find_all(exp.Star)
-    )
+    return any(not isinstance(star.parent, exp.Column | exp.Count | exp.Select) for star in tree.find_all(exp.Star))
 
 
 def _only(where, alias: str, sem) -> frozenset | None:

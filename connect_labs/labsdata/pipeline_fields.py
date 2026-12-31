@@ -23,9 +23,7 @@ from . import engine, stored_indicators
 
 logger = logging.getLogger(__name__)
 
-_CANNOT_EDIT = (
-    "You can't change this pipeline from your account. Ask someone who manages the program or opportunity it belongs to."
-)
+_CANNOT_EDIT = "You can't change this pipeline from your account. Ask someone who manages the program or opportunity it belongs to."
 
 
 def _open(token: str, user, home: dict):
@@ -41,7 +39,9 @@ def add(caller, space, token: str, pipeline_id: int, names: list[str]) -> dict:
     src = stored_indicators.sources(getattr(selection, "semantic", None), selection.relations)
     names = [str(n) for n in names or []]
     if src is None or src.visit is None or src.visit.pipeline_id != pipeline_id or not src.visit.home:
-        raise engine.QueryError("not_offered", "This pipeline has no suggested fields. Reload the page to see what does.")
+        raise engine.QueryError(
+            "not_offered", "This pipeline has no suggested fields. Reload the page to see what does."
+        )
     if not names or len(set(names)) != len(names) or len(names) > stored_indicators.MOST_FIELDS:
         raise engine.QueryError("not_offered", "Those fields are not a suggestion for this pipeline.")
     if not set(names) <= stored_indicators.addable(src):
@@ -62,7 +62,9 @@ def add(caller, space, token: str, pipeline_id: int, names: list[str]) -> dict:
             offered = {f.get("name"): f for f in (source.schema or {}).get("fields") or []}
             new = [copy.deepcopy(offered[n]) for n in names if n not in held and n in offered]
             if [n for n in names if n not in held and n not in offered]:
-                raise engine.QueryError("not_offered", "Those fields are not in the workflow's other pipeline any more.")
+                raise engine.QueryError(
+                    "not_offered", "Those fields are not in the workflow's other pipeline any more."
+                )
             if new:
                 schema["fields"] = [*(schema.get("fields") or []), *new]
                 access.update_definition(pipeline_id, schema=schema)
