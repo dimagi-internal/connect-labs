@@ -15,10 +15,15 @@ _WHY = {
         "from the visits, and they matched for every {one}."
     ),
     "unavailable": "This workflow's pipelines store nothing the indicators can read, so they come from the visits.",
-    "not_built": "The workflow's pipelines are not built for every opportunity, so the indicators come from the visits.",
+    "not_built": (
+        "The workflow's pipelines are not built for every opportunity, so the indicators come from the visits."
+    ),
     "checking": "Labs is checking the pipelines' rows against the visits. Until it finishes, the visits are used.",
     "failed": "The pipelines' rows could not be checked against the visits, so the visits are used.",
-    "as_of": "The date asked for is before the latest visit. The pipelines' rows include later ones, so the visits are used.",
+    "as_of": (
+        "The date asked for is before the latest visit. The pipelines' rows include later ones, "
+        "so the visits are used."
+    ),
     "unsupported": "Part of this query is only ever worked out from the visits.",
     "not_stored": "The workflow's pipelines do not hold everything this query needs, so it comes from the visits.",
 }

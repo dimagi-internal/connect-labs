@@ -208,7 +208,8 @@ def test_the_entity_rows_are_the_same(selection):
     _same(
         selection,
         "SELECT b.llo, COUNT(*) AS n, COUNT(v.visit_id) AS visits FROM sem_baby b "
-        "JOIN p_visits v ON b.baby_id = v.opportunity_id || '|' || v.baby_case_id WHERE b.eligible_28d GROUP BY 1 ORDER BY 1",
+        "JOIN p_visits v ON b.baby_id = v.opportunity_id || '|' || v.baby_case_id "
+        "WHERE b.eligible_28d GROUP BY 1 ORDER BY 1",
     )
 
 
