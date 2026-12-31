@@ -1,7 +1,8 @@
-# Harvested from dimagi-rad/scout @ d5ca8aa6, mcp_server/services/sql_validator.py -- unchanged
-# apart from black's formatting.
-# Keep it a copy: labs-specific rules live in connect_labs/labsdata/validator.py, so a
-# Scout fix can be diffed in. Upstream tests: dimagi-rad/scout tests/test_sql_validator.py.
+# Harvested from dimagi-rad/scout @ d5ca8aa6, mcp_server/services/sql_validator.py. Changed here since:
+# which functions are allowed (trigonometry, GROUPING; no REGEXP_EXTRACT), how GROUPING is written, and
+# the tool a catalog refusal names. A Scout fix is still diffed in against that commit, by hand.
+# Labs' own rule on tables lives in connect_labs/labsdata/validator.py. Upstream tests:
+# dimagi-rad/scout tests/test_sql_validator.py.
 """
 SQL validation for the Scout MCP server.
 
