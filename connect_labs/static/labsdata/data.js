@@ -3878,8 +3878,21 @@
     };
   }
 
+  // One save at a time: a second Enter would save twice, and a save that finished after its
+  // dialog was closed would close whatever dialog came next.
+  let saving = false;
+  function setSaving(on) {
+    saving = on;
+    $('ex-save-confirm').disabled = on;
+    $('ex-save-cancel').disabled = on;
+  }
+
+  function cancelSave() {
+    if (!saving) closeSaveDialog();
+  }
+
   async function confirmSave() {
-    if (!pendingSave) return;
+    if (!pendingSave || saving) return;
     const name = $('ex-save-name').value.trim();
     if (!name) {
       $('ex-save-error').textContent =
@@ -3891,8 +3904,16 @@
       $('ex-save-error').hidden = false;
       return;
     }
+    setSaving(true);
+    try {
+      await sendSave(name);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendSave(name) {
     const target = $('ex-save-target').value;
-    $('ex-save-confirm').disabled = true;
     if (pendingSave.kind === 'table') {
       try {
         await post(spaceApi(space.id, 'tables/'), {
@@ -3905,8 +3926,6 @@
         $('ex-save-error').textContent =
           e.message || 'Could not save the table.';
         $('ex-save-error').hidden = false;
-      } finally {
-        $('ex-save-confirm').disabled = false;
       }
       return;
     }
@@ -3920,8 +3939,6 @@
         $('ex-save-error').textContent =
           e.message || 'Could not save the artifact.';
         $('ex-save-error').hidden = false;
-      } finally {
-        $('ex-save-confirm').disabled = false;
       }
       return;
     }
@@ -3965,8 +3982,6 @@
     } catch (e) {
       $('ex-save-error').textContent = e.message || 'Could not save the query.';
       $('ex-save-error').hidden = false;
-    } finally {
-      $('ex-save-confirm').disabled = false;
     }
   }
 
@@ -3997,12 +4012,12 @@
 
   on('ex-save', 'click', save);
   on('ex-save-confirm', 'click', confirmSave);
-  on('ex-save-cancel', 'click', closeSaveDialog);
+  on('ex-save-cancel', 'click', cancelSave);
   on('ex-save-target', 'change', showNewSpaceName);
   on('ex-save-as-table', 'change', toggleSaveAsTable);
   on('ex-save-name', 'keydown', (e) => {
     if (e.key === 'Enter') confirmSave();
-    if (e.key === 'Escape') closeSaveDialog();
+    if (e.key === 'Escape') cancelSave();
   });
   on('ex-space-switch', 'change', (e) => goToSpace(e.target.value));
   on('ex-space-new', 'click', newSpace);
@@ -4462,6 +4477,10 @@
       } = {}) => {
         if (!['query', 'artifact', 'table'].includes(kind))
           throw new Error('kind must be "query", "artifact" or "table"');
+        if (saving)
+          throw new Error(
+            'The person is saving something now; propose this again in a moment.',
+          );
         if (kind === 'table') {
           if (!space)
             throw new Error(

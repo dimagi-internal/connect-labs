@@ -2556,3 +2556,37 @@ describe('answers that come back late', () => {
     );
   });
 });
+
+describe('a save under way', () => {
+  it('is sent once, however often Enter is pressed, and its dialog waits for it', async () => {
+    const { window, document } = mount({ space: SPACE });
+    await settle();
+    let release;
+    let saves = 0;
+    answering(window, '/sp/42/items/', () => {
+      saves += 1;
+      return new Promise((resolve) => {
+        release = () => resolve(json({ saved: { id: 1, version: 1 } }));
+      });
+    });
+    const dialog = document.getElementById('ex-save-dialog');
+    const name = document.getElementById('ex-save-name');
+    const press = (key) =>
+      name.dispatchEvent(new window.KeyboardEvent('keydown', { key }));
+    document.getElementById('ex-save').click();
+    name.value = 'Mine';
+    press('Enter');
+    press('Enter');
+    press('Escape');
+    expect(saves).toBe(1);
+    expect(dialog.hidden).toBe(false);
+    // The assistant's proposal would be closed by the save that is finishing.
+    await expect(
+      window.LABSDATA_ACTIONS.proposeSave({ name: 'Other', sql: 'SELECT 2' }),
+    ).rejects.toThrow('saving something now');
+    release();
+    await settle();
+    expect(dialog.hidden).toBe(true);
+    expect(document.getElementById('ex-save-confirm').disabled).toBe(false);
+  });
+});
