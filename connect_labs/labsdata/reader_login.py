@@ -26,13 +26,17 @@ from __future__ import annotations
 
 import logging
 import secrets
+import time
 from contextlib import closing
 
 import psycopg2
 from django.conf import settings
 from django.db import connection
 from psycopg2 import sql
+from psycopg2.extensions import cursor as BaseCursor
 from psycopg2.extensions import encrypt_password
+
+from connect_labs.utils.request_telemetry import record_database_statement
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +58,23 @@ def configured() -> bool:
 
 def required() -> bool:
     return bool(getattr(settings, "LABSDATA_READER_LOGIN_REQUIRED", False))
+
+
+#: What the request telemetry calls every statement run here (``db_slowest_sql``), so a slow
+#: line says "a Data statement" and never what the person wrote.
+STATEMENT_LABEL = "labsdata reader statement"
+
+
+class TimedCursor(BaseCursor):
+    """Bills each statement to the request's ``db_ms``: these connections are not Django's,
+    so its query timer does not see them."""
+
+    def execute(self, query, vars=None):
+        started = time.perf_counter()
+        try:
+            return super().execute(query, vars)
+        finally:
+            record_database_statement(STATEMENT_LABEL, (time.perf_counter() - started) * 1000)
 
 
 def _where() -> dict:
@@ -124,7 +145,7 @@ def run(
     rollback and the connection."""
     token = secrets.token_hex(32)
     with closing(_app_connection()) as app:
-        with app.cursor() as cur:
+        with app.cursor(cursor_factory=TimedCursor) as cur:
             cur.execute("DELETE FROM public.labsdata_scope_grant WHERE expires_at < now()")
             cur.execute("DELETE FROM public.labsdata_kept_grant WHERE expires_at < now()")
             if grants:
@@ -145,7 +166,7 @@ def run(
         try:
             with closing(_connect_reader(token)) as reader:
                 reader.set_session(readonly=readonly)
-                with reader.cursor() as cur:
+                with reader.cursor(cursor_factory=TimedCursor) as cur:
                     cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
                     cur.execute(f"SET LOCAL search_path = {search_path}")
                     try:
@@ -153,6 +174,6 @@ def run(
                     finally:
                         reader.rollback()
         finally:
-            with app.cursor() as cur:
+            with app.cursor(cursor_factory=TimedCursor) as cur:
                 cur.execute("DELETE FROM public.labsdata_scope_grant WHERE token = %s", [token])
                 cur.execute("DELETE FROM public.labsdata_kept_grant WHERE token = %s", [token])

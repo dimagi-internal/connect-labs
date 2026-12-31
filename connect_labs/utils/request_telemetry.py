@@ -370,6 +370,24 @@ def record_retry_wait(elapsed_ms: float) -> None:
     stats.retry_wait_ms += elapsed_ms
 
 
+def record_database_statement(label: str, elapsed_ms: float) -> None:
+    """Bill one statement run on a connection Django does not own. No-op outside a request.
+
+    The middleware times queries with ``connection.execute_wrapper``, which sees only
+    Django's own connection. The Data page's SQL runs on a second login (``labsdata/
+    reader_login.py``), so on 2026-12-31 a 10 s query was logged as ``db_ms: 300`` with
+    10 s of ``self_ms``: the residual trap of #1298, #1386 and #1435 once more.
+
+    ``label`` is a fixed name for the caller, never the SQL: a person wrote that SQL, and
+    the audit trail keeps only its hash.
+    """
+    stats = _stats.get()
+    if stats is None:
+        return
+    stats.db_queries += 1
+    stats.note_query(label, elapsed_ms)
+
+
 # Where the start time is stashed between the request and response hooks. An
 # attribute on the Request object rather than a ContextVar: with HTTP keep-alive
 # and connection pooling several calls can be in flight, and a single shared
