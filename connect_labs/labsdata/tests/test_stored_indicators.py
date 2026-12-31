@@ -310,6 +310,30 @@ def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(sel
         service._from_stored_rows(slow, decision)
 
 
+def test_rows_just_built_are_never_joined_row_by_row(selection):
+    """Postgres has no statistics for rows built a moment ago and expects one of each. Over 60,000
+    visits its row-by-row plan ran past three minutes; hashed, the same check takes seconds."""
+    asked = []
+    real = engine.plan_for_fresh_rows
+    with mock.patch.object(engine, "plan_for_fresh_rows", side_effect=lambda c: (asked.append(1), real(c))):
+        stored_indicators.run_check(selection)
+        assert len(asked) == 1
+        _rows(selection, SQL)
+        assert len(asked) == 1
+        plan = stored_indicators.decide(selection, SQL).plan
+        _rows(selection, SQL, stored=plan)
+        assert len(asked) == 2
+        explained = engine.explain_query(
+            OPPS,
+            "SELECT * FROM sem_indicators WHERE measure = 'pct_thin'",
+            relations=selection.relations,
+            semantic=selection.semantic,
+            stored=stored_indicators.decide(selection, "SELECT * FROM sem_indicators WHERE measure = 'pct_thin'").plan,
+        )
+    text = str(explained)
+    assert "Hash Cond" in text and "entity_id" in text.split("Hash Cond", 1)[1]
+
+
 def test_a_result_says_where_it_came_from(selection):
     stored_indicators.run_check(selection)
     reads = [
