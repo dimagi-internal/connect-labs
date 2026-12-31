@@ -1117,6 +1117,13 @@ def addable(src: Sources) -> set[str]:
     return {f.name for f in getattr(config, "fields", None) or [] if field_value_sql(config, f.name) is not None}
 
 
+def suggestible(src: Sources) -> set[str]:
+    """Every field some ``suggestion`` could name: one that, copied across, gives an indicator's value."""
+    offered = addable(src)
+    lacking = [src.visit_fields_missing(leaf) or set() for leaf in src.leaves]
+    return set().union(*(fields for fields in lacking if fields <= offered))
+
+
 def entity_pipeline(src: Sources) -> dict | None:
     entry = next((p for p in src.sem.built_from if p.get("alias") == src.model.entity_pipeline), None)
     return {"id": entry.get("pipeline_id"), "name": entry.get("name"), "alias": entry.get("alias")} if entry else None

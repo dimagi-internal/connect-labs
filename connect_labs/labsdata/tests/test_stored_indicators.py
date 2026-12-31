@@ -516,9 +516,34 @@ def test_the_person_adds_the_suggested_field_word_for_word(selection, pipelines,
     assert [f["name"] for f in WEIGHT_SERIES_SCHEMA["fields"]] == before
 
 
+def test_adding_a_field_that_is_already_there_writes_and_records_nothing(
+    selection, pipelines, django_user_model, monkeypatch
+):
+    user = django_user_model.objects.create(username="twice")
+    fuller = {**WEIGHT_SERIES_SCHEMA, "fields": [*WEIGHT_SERIES_SCHEMA["fields"], {"name": "death_visits"}]}
+    monkeypatch.setattr(
+        pipelines,
+        "get_definition",
+        lambda self, pid: SimpleNamespace(
+            id=pid, name=str(pid), schema=fuller if pid == WEIGHTS else CASE_PROPERTIES_SCHEMA
+        ),
+    )
+    with mock.patch.object(pipeline_fields, "record") as recorded:
+        assert _add(selection, user, ["death_visits"])["added"] == []
+    assert not pipelines.saved and not recorded.called
+
+
 def test_nothing_else_can_be_added_and_connect_decides_who_may(selection, pipelines, django_user_model):
     user = django_user_model.objects.create(username="reader")
-    for names, pid in ((["made_up"], WEIGHTS), ([], WEIGHTS), (["death_visits"], CHILDREN)):
+    # In the other pipeline, but no indicator would gain by it, so nothing suggests it.
+    src = stored_indicators.sources(selection.semantic, selection.relations)
+    unasked = sorted(stored_indicators.addable(src) - stored_indicators.suggestible(src))[0]
+    for names, pid in (
+        (["made_up"], WEIGHTS),
+        ([], WEIGHTS),
+        (["death_visits"], CHILDREN),
+        (["death_visits", unasked], WEIGHTS),
+    ):
         with pytest.raises(engine.QueryError) as refused:
             _add(selection, user, names, pid)
         assert refused.value.code == "not_offered"

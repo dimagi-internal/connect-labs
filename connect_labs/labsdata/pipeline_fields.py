@@ -7,7 +7,7 @@ their session, after a confirmation that names the pipeline and the fields. No a
 page action reaches it. Connect decides whether they may write the record.
 
 A field is copied word for word from the workflow's own other pipeline, never written here, and
-only a field that suggestion could offer: anything else is refused.
+only a field that suggestion could offer: anything else is refused. One already there is left alone.
 """
 
 from __future__ import annotations
@@ -47,8 +47,8 @@ def add(caller, space, token: str, pipeline_id: int, names: list[str]) -> dict:
         )
     if not names or len(set(names)) != len(names) or len(names) > stored_indicators.MOST_FIELDS:
         raise engine.QueryError("not_offered", "Those fields are not a suggestion for this pipeline.")
-    if not set(names) <= stored_indicators.addable(src):
-        raise engine.QueryError("not_offered", "Those fields are not in the workflow's other pipeline any more.")
+    if not set(names) <= stored_indicators.suggestible(src) | set(src.visit.field_names):
+        raise engine.QueryError("not_offered", "Those fields are not a suggestion for this pipeline any more.")
     try:
         access = _open(token, caller.user, dict([src.entity_home or src.visit.home]))
         try:
@@ -78,12 +78,13 @@ def add(caller, space, token: str, pipeline_id: int, names: list[str]) -> dict:
         if e.status_code in (401, 403, 404):
             raise engine.QueryError("not_editable", _CANNOT_EDIT) from e
         raise engine.QueryError("not_saved", "Connect did not save the change. Try again in a minute.") from e
-    record(
-        Action.UPDATE,
-        resource_type="pipeline_definition",
-        resource_id=pipeline_id,
-        opportunity_id=selection.opportunities[0].id,
-        metadata={"added_fields": [f["name"] for f in new], "copied_from": source.id, "via": "labsdata"},
-        user=caller.user,
-    )
+    if new:
+        record(
+            Action.UPDATE,
+            resource_type="pipeline_definition",
+            resource_id=pipeline_id,
+            opportunity_id=selection.opportunities[0].id,
+            metadata={"added_fields": [f["name"] for f in new], "copied_from": source.id, "via": "labsdata"},
+            user=caller.user,
+        )
     return {"pipeline": {"id": pipeline_id, "name": target.name}, "added": [f["name"] for f in new]}
