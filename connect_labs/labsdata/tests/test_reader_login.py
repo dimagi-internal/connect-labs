@@ -8,12 +8,15 @@ The password is a fixed test value, not a secret: the role is cluster-wide, and 
 workers running these at once must all set the same one. Fixture data is invented.
 """
 
+import json
+import logging
 from datetime import date, timedelta
 
 import psycopg2
 import pytest
 from canopy_sdk.testing.built_once import built_once
 from django.db import connection
+from django.test import RequestFactory
 from django.utils import timezone
 
 from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
@@ -21,6 +24,7 @@ from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
 from connect_labs.labsdata import reader_login
 from connect_labs.labsdata.engine import QueryError, run_query
 from connect_labs.labsdata.scope import Opportunity
+from connect_labs.utils import request_telemetry
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -93,6 +97,26 @@ def test_the_session_user_is_the_reader_itself(login):
 
     rows = reader_login.run("SELECT session_user, current_user", [], [], read, 1000, "labs_explorer_no_tables")
     assert rows == [("labs_data_reader", "labs_data_reader")]
+
+
+def test_the_wait_for_a_data_query_is_database_time_on_the_request_line(login, monkeypatch, caplog):
+    # 2026-12-31: this login's statements were invisible, so a 10 s query read as 10 s of our Python.
+    monkeypatch.setattr(request_telemetry, "SLOW_REQUEST_MS", 0)
+    logger = logging.getLogger("connect_labs.telemetry.request")
+    monkeypatch.setattr(logger, "propagate", True)
+
+    def view(_request):
+        return run_query([HELD], "SELECT 'Jane Invented' AS who, pg_sleep(0.3)")
+
+    _without_the_validator(monkeypatch)
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        request_telemetry.RequestTelemetryMiddleware(view)(RequestFactory().get("/labs/data/api/query/"))
+
+    line = next(json.loads(r.getMessage()) for r in caplog.records if r.name == logger.name)
+    assert 300 <= line["db_slowest_ms"] <= line["db_ms"]
+    assert line["db_slowest_sql"] == reader_login.STATEMENT_LABEL
+    # What the person wrote never reaches the log.
+    assert "Jane" not in caplog.text and "pg_sleep" not in caplog.text
 
 
 def test_past_the_validator_the_cache_shows_only_the_granted_opportunity(login, cache, monkeypatch):

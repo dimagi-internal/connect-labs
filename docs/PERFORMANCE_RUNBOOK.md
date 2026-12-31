@@ -394,6 +394,18 @@ canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; th
 what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
 labs.
 
+**Who was waiting?** The ranking names the route, not the person, and a slow page is often one
+login. Ask before you treat it as people waiting (labs-observe, Logs Insights on `/ecs/labs-jj-web`):
+
+```
+filter ispresent(outbound_calls) and duration_ms > 10000
+| stats count(*) as cnt, max(duration_ms) as worst by path, username | sort cnt desc
+```
+
+If it is all `hal`, it is an agent timing the page on production, as at 2026-12-31 16:19Z (23 of 23
+requests, before-and-after timings of a speed fix). Nobody waited, but the page is still that slow
+for the next person, so check the slow path has a fix or an owner before closing it.
+
 **Second, did a deploy finish just before the slow minutes?** Run the §5 `describe-services`
 events and look for `deployment completed` up to ~10 minutes before the first breaching minute.
 `labs-jj-deploy-in-progress` mutes the CPU alarms during a rollout, not this one, so a page shortly
@@ -469,6 +481,12 @@ duration are a deliberate wait at its limit, called again and again by a page: o
 Data page's load waited 25 s per call for its worker job, back to back, and paged
 `labs-jj-alb-latency-high` with web CPU idle. A page's request should answer in a few seconds
 and the page should pause before asking again (`labsdata/loads.py` `PAGE_WAIT_SECONDS`).
+
+**Data page SQL is `db_ms`, named `labsdata reader statement`** (`db_slowest_fp` `8ec7d18ba1bd`). It
+runs on its own login (`labsdata/reader_login.py`), which Django's query timer cannot see, so lines
+written before that was billed (2026-12-31) show a 10 s query as `db_ms` 300 and `self_ms` 10,000.
+The label is fixed on purpose: a person wrote the SQL, and only its hash is kept (audit trail).
+Any other connection opened outside Django must call `request_telemetry.record_database_statement`.
 
 Counting is opt-in. A client is instrumented only if it was built with
 `event_hooks=request_telemetry.httpx_event_hooks()`, or calls
