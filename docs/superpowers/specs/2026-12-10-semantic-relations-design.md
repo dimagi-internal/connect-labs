@@ -108,6 +108,12 @@ when it can prove they are the same.
   background task works out every per-entity value both ways and keeps only those equal for every entity
   (`IS NOT DISTINCT FROM`, with no entity on one side only). The record belongs to one registry, one set of
   pipeline definitions and one copy of the visits and rows; any of them moving discards it.
+- **Otherwise the visits, with only the fields the query needs** (`FromVisits`). Most of a live query's time goes
+  on unpacking form fields, and a query rarely needs a tenth of them. The registry's documents and the pipeline's
+  field list are cut to what the query reads; the definitions are the registry's own, so nothing is checked at run
+  time (`test_the_visits_answer_the_same_from_only_the_fields_a_query_needs` compares every indicator and column).
+  Fields the pipeline filters on are always kept. A registry with window columns in play, lookups, or a worker-day
+  measure reads every field.
 - **All or nothing per query.** Every value a query needs is verified, or the whole query reads the visits.
   A statement that fails over stored rows runs again over the visits. An `as_of` before the latest visit
   reads the visits, since stored rows include later ones.

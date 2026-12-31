@@ -42,7 +42,7 @@ from . import engine, pipelines, semantic_relations
 logger = logging.getLogger(__name__)
 
 #: Part of every record's key: raise it when what is compared, or how, changes.
-CHECK_VERSION = 1
+CHECK_VERSION = 2
 CHECK_TIMEOUT_MS = 180_000
 #: A record outlives the longest a pipeline's rows are held (a working day).
 RECORD_SECONDS = 26 * 3600
@@ -153,6 +153,19 @@ class Sources:
             if below is None:
                 return None
             out |= below
+        return out
+
+    def columns_behind(self, columns) -> set[str]:
+        """The registry's visit columns among ``columns``, and those they read in turn."""
+        from connect_labs.semantic.layer1 import _reads
+
+        out: set[str] = set()
+        todo = set(columns)
+        while todo:
+            col = self.visit_columns.get(todo.pop())
+            if col is not None and col.name not in out:
+                out.add(col.name)
+                todo |= _reads(col)
         return out
 
     def series_columns(self) -> set[str]:
@@ -575,10 +588,12 @@ def check(src: Sources, opps) -> dict:
         )
         entities, unmatched, *different = cursor.fetchone()
         kept: dict[str, int] = {}
+        apart: dict[str, int] = {}
         if not unmatched:
             for (leaf, i, _sql), n in zip(compared, different):
                 if not n:
                     kept.setdefault(leaf, i)
+                apart[leaf] = min(n, apart.get(leaf, n))
         return {
             "values": kept,
             "layer1": layer1,
@@ -587,6 +602,8 @@ def check(src: Sources, opps) -> dict:
             "unmatched": unmatched,
             # Stored under a name that looks the same, and not the same value.
             "differs": sorted(leaf for leaf in ways if leaf not in kept),
+            # For how many entities, at best.
+            "apart": {leaf: n for leaf, n in apart.items() if n},
         }
 
     grants = engine.visit_grants(opps) + engine.pipeline_grants(opps, src.relations)
@@ -807,6 +824,8 @@ class Plan:
     record: dict
     key: str
     opps: list = field(default_factory=list)
+    #: Its rows may have been built seconds ago (``engine.plan_for_fresh_rows``).
+    fresh_rows = True
 
     @property
     def used(self) -> Sources:
@@ -853,6 +872,60 @@ class Plan:
         return state(self.src, self.opps).key == self.key
 
 
+@dataclass
+class FromVisits:
+    """A query's ``sem_*`` relations worked out from the visits, extracting only the form fields it
+    needs: the registry's own definitions over fewer columns, so there is nothing to check. Most
+    of the time over the visits goes on unpacking fields, and a query rarely needs a tenth."""
+
+    #: The semantic binding cut to the query: its documents, and its pipelines' fields.
+    sem: Any
+    #: Read as any query over the visits is (``engine.plan_for_fresh_rows`` is for stored rows).
+    fresh_rows = False
+
+    def rows_cte(self, opps, now) -> tuple[str, list]:
+        return "", []
+
+    def semantic_ctes(self, opportunity_ids: list[int], as_of: str) -> str:
+        return semantic_relations.ctes(self.sem, opportunity_ids, as_of=as_of)
+
+
+def from_visits(sem, sql: str) -> FromVisits | None:
+    """``sql``'s semantic relations over only the fields it needs, or None when it needs them all or
+    the registry reads across visits or other pipelines (then nothing is left out)."""
+    from connect_labs.semantic import legacy
+    from connect_labs.semantic.model import resolve_model
+
+    if legacy.predates_model(sem.props_doc) or not hasattr(sem.pipeline_config, "fields"):
+        return None
+    model = resolve_model(sem.props_doc)
+    if model.lookups or model.worker_follows_visits or sem.pipeline_config.histograms:
+        return None
+    src = Sources(sem, model, None, None)
+    need = needs(sql, sem)
+    wanted = cut(src, need)
+    if wanted.unsupported or (need.measures is None and need.columns is None):
+        return None
+    columns = {model.key}
+    for leaf in wanted.leaves & set(src.aggregates):
+        columns |= _columns(src.aggregates[leaf])
+    if any(leaf in src.derived for leaf in wanted.leaves):
+        columns |= src.series_columns()
+    fields, named = src.fields_of(columns), src.columns_behind(columns)
+    if fields is None:
+        return None
+    # A pipeline can filter its rows on one of its own fields, and the extraction ignores a filter
+    # on a field it does not have (``query_builder._field_filter_predicates``).
+    fields |= set(sem.pipeline_config.filters or {})
+    small = pruned(src, wanted)
+    doc = {**small.props_doc}
+    if "visit_columns" in doc:
+        doc["visit_columns"] = [c for c in doc["visit_columns"] if c.get("name") in named]
+    config = replace(sem.pipeline_config, fields=[f for f in sem.pipeline_config.fields if f.name in fields])
+    extra = {k: v for k, v in (sem.extra_fields or {}).items() if k in fields}
+    return FromVisits(replace(small, props_doc=doc, pipeline_config=config, extra_fields=extra))
+
+
 #: More fields than this to add is a rewrite of the pipeline, not a suggestion.
 MOST_FIELDS = 5
 
@@ -891,12 +964,23 @@ class Decision:
     """How a query's ``sem_*`` relations are read, and why."""
 
     plan: Plan | None
-    #: stored, or why not: unavailable, not_built, checking, failed, as_of, not_stored, unsupported.
+    #: stored, or why not: unavailable, not_built, checking, failed, as_of, not_stored, differs,
+    #: unsupported.
     reason: str
     state: State | None = None
     src: Sources | None = None
     #: The per-entity values the stored rows cannot give (``not_stored``).
     missing: tuple = ()
+    #: Those the rows do hold, with another value than the registry's (``differs``; ``_apart``).
+    apart: tuple = ()
+
+
+def _apart(record: dict, wanted: dict[str, int]) -> tuple:
+    """The ``wanted`` values stored under the registry's name that are not its value, the most
+    wanted first: ``({"name", "entities", "of"}, ...)``."""
+    held = record.get("apart") or {}
+    names = sorted((leaf for leaf in wanted if leaf in held), key=lambda leaf: (-wanted[leaf], leaf))
+    return tuple({"name": n, "entities": held[n], "of": record["entities"]} for n in names)
 
 
 def decide(selection, sql: str, as_of=None, *, on_unchecked=None) -> Decision:
@@ -923,7 +1007,8 @@ def decide(selection, sql: str, as_of=None, *, on_unchecked=None) -> Decision:
         return Decision(None, "unsupported", st, src)
     missing = tuple(sorted(wanted.leaves - set(record["values"])))
     if missing:
-        return Decision(None, "not_stored", st, src, missing)
+        apart = _apart(record, {leaf: 1 for leaf in missing})
+        return Decision(None, "differs" if apart else "not_stored", st, src, missing, apart)
     return Decision(Plan(src, wanted, record, st.key, list(selection.opportunities)), "stored", st, src)
 
 
@@ -932,9 +1017,10 @@ def decide(selection, sql: str, as_of=None, *, on_unchecked=None) -> Decision:
 
 def coverage(src: Sources, record: dict) -> dict:
     """Which indicators stored rows answer, and the pipeline fields that would let them answer
-    more: ``{"stored": [...], "live": [...], "suggestion": {...} | None}`` (indicator ids)."""
+    more: ``{"stored": [...], "live": [...], "suggestion": {...} | None}`` (indicator ids). And
+    ``differs``: the values that keep the most indicators from being read from the rows."""
     held = set(record.get("values") or {})
-    stored, live, gains = [], [], {}
+    stored, live, gains, blocks = [], [], {}, {}
     for m in src.sem.catalog():
         wanted = cut(src, Needs(frozenset({m["id"]}), frozenset()))
         short = wanted.leaves - held
@@ -942,9 +1028,12 @@ def coverage(src: Sources, record: dict) -> dict:
             stored.append(m["indicator"])
             continue
         live.append(m["indicator"])
+        for leaf in short:
+            blocks[leaf] = blocks.get(leaf, 0) + 1
         if not wanted.unsupported and suggestion(src, short):
             gains[m["indicator"]] = short
-    return {"stored": stored, "live": live, "suggestion": _best(src, gains)}
+    apart = list(_apart(record, blocks))[:MOST_FIELDS]
+    return {"stored": stored, "live": live, "suggestion": _best(src, gains), "differs": apart}
 
 
 def _best(src: Sources, gains: dict[str, set[str]]) -> dict | None:

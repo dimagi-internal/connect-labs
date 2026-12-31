@@ -240,7 +240,12 @@ def test_a_stored_value_that_differs_is_never_used(selection):
     assert "kmc_hours_mean" in report["differs"]
     by_measure = {m["id"]: m["indicator"] for m in selection.semantic.catalog()}
     hours = f"SELECT value FROM sem_indicators WHERE indicator = '{by_measure['mean_kmc_hours']}'"
-    assert stored_indicators.decide(selection, hours).reason == "not_stored"
+    decision = stored_indicators.decide(selection, hours)
+    assert decision.reason == "differs" and decision.apart[0]["name"] == "kmc_hours_mean"
+    assert decision.apart[0]["entities"] == 1
+    why = origin.of(selection, {"sem_indicators"}, [], decision)["indicators"]["why"]
+    assert f"kmc_hours_mean for 1 of {report['entities']}" in why
+    assert "kmc_hours_mean" in [d["name"] for d in stored_indicators.overview(selection)["differs"]]
     assert stored_indicators.decide(selection, "SELECT started FROM sem_baby").plan is not None
 
 
@@ -334,6 +339,92 @@ def test_rows_just_built_are_never_joined_row_by_row(selection):
     assert "Hash Cond" in text and "entity_id" in text.split("Hash Cond", 1)[1]
 
 
+def test_the_visits_answer_the_same_from_only_the_fields_a_query_needs(selection):
+    """Every indicator, at every grain, and every entity column: leaving out the fields a query does
+    not read changes no value. Nothing checks these at run time, so this does."""
+    everything = len(selection.semantic.pipeline_config.fields)
+    asked = [
+        f"SELECT * FROM sem_indicators WHERE measure = '{m['id']}' ORDER BY 1,2,3,4,5"
+        for m in selection.semantic.catalog()
+    ]
+    asked += [
+        f"SELECT baby_id, {p['name']} FROM sem_baby ORDER BY 1" for p in selection.semantic.props_doc["properties"]
+    ]
+    asked += ["SELECT COUNT(*) AS n FROM sem_baby"]
+    smallest = everything
+    for sql in asked:
+        only = stored_indicators.from_visits(selection.semantic, sql)
+        assert only is not None, sql
+        assert _rows(selection, sql, stored=only) == _rows(selection, sql), sql
+        smallest = min(smallest, len(only.sem.pipeline_config.fields))
+    assert smallest <= 2 < everything / 10
+
+
+def test_a_registry_over_connects_own_columns_answers_the_same_too(selection):
+    """Another programme's registry: no pipeline fields, no series, its own visit columns."""
+    from connect_labs.semantic.model import resolve_model
+
+    props, inds = load_registry("visit_quality")
+    model = resolve_model(props, inds)
+    sem = replace(
+        selection.semantic,
+        props_doc=props,
+        indicators_doc=inds,
+        llo_map={},
+        settings={},
+        pipeline_config=_config({**CASE_PROPERTIES_SCHEMA, "fields": []}, CHILDREN),
+        extra_fields={},
+        entity=f"sem_{model.entity_name}",
+        entity_label=model.entity_name,
+        row_id=model.row_id,
+        _catalog=None,
+    )
+    chosen = SimpleNamespace(**{**vars(selection), "semantic": sem, "relations": []})
+    asked = [f"SELECT * FROM sem_indicators WHERE measure = '{m['id']}' ORDER BY 1,2,3,4,5" for m in sem.catalog()]
+    asked += [f"SELECT {model.row_id}, {p['name']} FROM {sem.entity} ORDER BY 1" for p in props["properties"]]
+    cut = 0
+    for sql in asked:
+        only = stored_indicators.from_visits(sem, sql)
+        assert only is None or _rows(chosen, sql, stored=only) == _rows(chosen, sql), sql
+        cut += only is not None
+    assert cut
+
+
+def test_a_query_is_answered_the_quickest_way_that_works(selection):
+    stored_indicators.run_check(selection)
+    tried = []
+
+    def run(stored=None):
+        tried.append(type(stored).__name__)
+        if len(tried) < fails_until:
+            raise engine.QueryError("invalid_sql", "no")
+        return "rows"
+
+    for fails_until, ways in ((1, ["Plan"]), (2, ["Plan", "FromVisits"]), (3, ["Plan", "FromVisits", "NoneType"])):
+        tried.clear()
+        result, _ = service._run_indicators(run, stored_indicators.decide(selection, SQL), selection.semantic, SQL)
+        assert result == "rows" and tried == ways
+
+
+def test_a_pipelines_own_row_filter_is_kept(selection):
+    """The extraction ignores a filter on a field it lacks, so a filtered field is never cut."""
+    config = selection.semantic.pipeline_config
+    everyone = _rows(selection, SQL + " ORDER BY 1")
+    field = "gestational_age_wks"
+    filters = {field: [str(n) for n in range(26, 34)]}
+    narrowed = replace(selection.semantic, pipeline_config=replace(config, filters=filters))
+    chosen = SimpleNamespace(**{**vars(selection), "semantic": narrowed})
+    only = stored_indicators.from_visits(narrowed, SQL)
+    assert field in [f.name for f in only.sem.pipeline_config.fields]
+    kept = _rows(chosen, SQL + " ORDER BY 1", stored=only)
+    assert kept == _rows(chosen, SQL + " ORDER BY 1") and 0 < len(kept) < len(everyone)
+
+
+def test_a_query_that_needs_everything_leaves_nothing_out(selection):
+    sql = "SELECT * FROM sem_indicators i JOIN sem_baby b ON TRUE"
+    assert stored_indicators.from_visits(selection.semantic, sql) is None
+
+
 def test_a_result_says_where_it_came_from(selection):
     stored_indicators.run_check(selection)
     reads = [
@@ -348,7 +439,7 @@ def test_a_result_says_where_it_came_from(selection):
 
     decision = stored_indicators.decide(selection, "SELECT * FROM sem_indicators")
     told = origin.of(selection, ["sem_indicators", "p_visits"], reads, decision)
-    assert told["indicators"]["from"] == "visits" and told["indicators"]["reason"] == "not_stored"
+    assert told["indicators"]["from"] == "visits" and told["indicators"]["reason"] == "differs"
     assert told["read"][0] == {
         "kind": "visits",
         "name": "Connect visits",

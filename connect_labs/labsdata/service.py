@@ -797,9 +797,7 @@ def query(
 
     try:
         _refuse_unbuilt_tables(sql, space)
-        result, decision = _from_stored_rows(run, decision)
-        if result is None:
-            result = run()
+        result, decision = _run_indicators(run, decision, semantic, text)
     except engine.QueryError as e:
         record(
             Action.LIST,
@@ -927,6 +925,23 @@ def _from_stored_rows(run, decision):
         return None, replace(decision, plan=None, reason="unsupported")
 
 
+def _run_indicators(run, decision, semantic, sql: str):
+    """``(result, decision)`` by the quickest way that is right: the pipelines' stored rows, else the
+    visits with only the fields the query needs, else the visits with every field."""
+    result, decision = _from_stored_rows(run, decision)
+    if result is None and decision is not None:
+        try:
+            only = stored_indicators.from_visits(semantic, sql)
+            result = run(stored=only) if only is not None else None
+        except engine.QueryError as e:
+            if e.code == "timeout":
+                raise
+            logger.info("labsdata: a query over only its own fields did not run (%s)", e.code)
+        except Exception:  # noqa: BLE001 -- every field answers
+            logger.warning("labsdata: could not cut a query's fields to what it needs", exc_info=True)
+    return (run() if result is None else result), decision
+
+
 def add_pipeline_fields(caller: Caller, space: OpenSpace, pipeline_id: int, names: list[str]) -> dict:
     from . import pipeline_fields
 
@@ -992,9 +1007,9 @@ def explain(
         )
 
     try:
-        plan, _decision = _from_stored_rows(estimate, _indicators_from(caller, space, text, None))
-        if plan is None:
-            plan = estimate()
+        plan, _decision = _run_indicators(
+            estimate, _indicators_from(caller, space, text, None), getattr(selection, "semantic", None), text
+        )
     except engine.QueryError as e:
         record(
             Action.LIST,

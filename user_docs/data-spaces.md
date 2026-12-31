@@ -48,9 +48,11 @@ You can only choose sources you currently have access to. For a workflow, that m
 
 - **Connect visits**: how many are loaded, and when.
 - **Each pipeline**: when it was built, and for how many opportunities it is not built yet. **Build now** builds the rest.
-- **The indicators**: how many are read from the pipelines (about a second) and how many are worked out from the visits (several seconds on a large programme). Labs reads an indicator from the pipelines only after checking, for every case, that they give the same value as the visits.
+- **The indicators**: how many are read from the pipelines and how many are worked out from the visits, which takes a little longer because Labs reads the forms again. Labs reads an indicator from the pipelines only after checking, for every case, that they give the same value as the visits.
 
 Every result also has a line such as "From **KMC Case Properties**, built 09:42". **Details** says why it was read that way.
+
+Sometimes a pipeline records a value differently from the indicator's definition. For example, a pipeline can keep the first registration date sent while the indicator uses the earliest. Labs then uses the indicator's definition. The card's **Where the pipelines and the indicators differ** lists those values and how many cases they affect, so whoever owns the pipeline can decide whether to change it.
 
 If adding a few fields to a pipeline would make more indicators fast, the card offers it as **Make 8 more indicators fast**. It names the fields and the pipeline. Nothing changes until you click **Add** and confirm. The pipeline changes for everyone who uses it, so you need to be able to edit it. Click **Hide** if you don't want it.
 

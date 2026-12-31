@@ -1025,7 +1025,7 @@
         ? 'Indicators are worked out from the visits.'
         : !rest
           ? `All ${n} indicators are read from these pipelines.`
-          : `${n} of ${n + rest} indicators are read from these pipelines. The other ${rest} are worked out from the visits, which takes longer.`,
+          : `${n} of ${n + rest} indicators are read from these pipelines. The other ${rest} are worked out from the visits.`,
     }[rows.state];
     return el(
       'div',
@@ -1042,6 +1042,40 @@
             named(rows.live),
           )
         : '',
+      differs(rows),
+    );
+  }
+
+  // Values the pipelines record otherwise than the indicators define them: for whoever owns the
+  // pipeline to judge, so it is a closed line and never a warning.
+  function differs(rows) {
+    const list = rows.differs || [];
+    if (!list.length) return '';
+    return el(
+      'details',
+      {},
+      el(
+        'summary',
+        { class: 'ex-link' },
+        'Where the pipelines and the indicators differ',
+      ),
+      el(
+        'p',
+        { class: 'mt-1' },
+        'The pipelines record these values differently from the indicators’ definitions, so indicators that need them are not read from the pipelines:',
+      ),
+      el(
+        'ul',
+        { class: 'mt-1' },
+        ...list.map((d) =>
+          el(
+            'li',
+            {},
+            el('code', {}, d.name),
+            ` for ${Number(d.entities).toLocaleString()} of ${Number(d.of).toLocaleString()}`,
+          ),
+        ),
+      ),
     );
   }
 

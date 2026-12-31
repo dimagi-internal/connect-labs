@@ -278,8 +278,9 @@ Start from the governed measures when the workflow has them (`semantic` in data_
   to a p_ relation the same way; check the match rate (COUNT of joined vs unjoined) before relying on it.
 They are as of today, or as of data_query's `as_of` (a saved run's period end gives that run's figures).
 Labs reads them from the workflow's stored pipeline rows (about a second) when those rows are current and labs
-has checked they give the visits' own values; otherwise it works them out from the visits (several seconds on a
-large space). `semantic.stored_rows` lists which indicators are `stored`. A query is as slow as its slowest
+has checked they give the visits' own values; otherwise it works them out from the visits, reading only
+the form fields your query needs, so fewer indicators and columns is faster.
+`semantic.stored_rows` lists which indicators are `stored`. A query is as slow as its slowest
 indicator, so name the ones you want (WHERE indicator IN (...)) and the sem_<entity> columns you want, never
 SELECT *, and read all you need in ONE query. Every result's `origin` says what it was read from and when that
 was loaded: use it whenever the person asks where a number comes from.
