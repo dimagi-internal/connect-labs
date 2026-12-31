@@ -31,6 +31,11 @@
   const $ = (id) => document.getElementById(id);
   let lastResult = null;
   let lastSql = '';
+  // What it was run over: the selection on screen may have changed since.
+  let lastSelection = null;
+  // Runs and estimates share the result box, and answers can come back out of order: only
+  // the latest one asked for is shown.
+  let resultSeq = 0;
   let described = null;
   // Clicking a cell opens the rows behind it; ``trail`` is how to get back. Each
   // entry is a result as it was shown: its SQL, its rows, and the line above it.
@@ -1410,6 +1415,8 @@
   async function describe(loadMissing, note = '') {
     syncUrlAndPanel();
     if (!loadMissing) offerIndicators();
+    // Taken even with nothing chosen, so a read still under way cannot fill the rail.
+    const seq = ++describeSeq;
     if (!hasSelection()) {
       $('ex-cache').textContent =
         'Choose programs, opportunities or a workflow.';
@@ -1419,7 +1426,6 @@
       $('ex-origin-card').hidden = true;
       return;
     }
-    const seq = ++describeSeq;
     const missing = described
       ? described.opportunities.filter((o) => !o.cached_visits).length
       : 0;
@@ -1532,7 +1538,9 @@
       trail: renderTrail(),
       drillable,
       shown,
-      rerun: () => run({ keepTrail: true }),
+      // Rows behind a cell are read again from where the cell was, not from the chips.
+      rerun: () =>
+        run({ keepTrail: true, over: trail.length ? lastSelection : null }),
     });
     $('ex-csv').disabled = !data.rows.length;
   }
@@ -1880,18 +1888,26 @@
   }
 
   async function drillInto(row, column, columnName) {
+    const seq = resultSeq;
     try {
       const d = await post(cfg.drillUrl, {
-        ...selectionBody(),
+        ...lastSelection,
         sql: lastSql,
         row,
         column,
       });
+      // Something else was run meanwhile: it owns the editor and the result.
+      if (seq !== resultSeq) return;
       const groupCols = (lastResult.drill.kinds || [])
         .map((kind, i) => (kind === 'group' && i !== column ? i : -1))
         .filter((i) => i >= 0)
         .map((i) => `${lastResult.columns[i]} = ${formatCell(row[i])}`);
-      trail.push({ sql: lastSql, result: lastResult, banner });
+      trail.push({
+        sql: lastSql,
+        selection: lastSelection,
+        result: lastResult,
+        banner,
+      });
       banner = {
         column: columnName,
         value: row[column],
@@ -1901,8 +1917,9 @@
         description: d.description,
       };
       $('ex-sql').value = d.sql;
-      await run({ keepTrail: true });
+      await run({ keepTrail: true, over: lastSelection });
     } catch (e) {
+      if (seq !== resultSeq) return;
       $('ex-result').prepend(
         el(
           'div',
@@ -1916,8 +1933,10 @@
   function back() {
     const prev = trail.pop();
     if (!prev) return;
+    resultSeq += 1;
     banner = prev.banner;
     lastSql = prev.sql;
+    lastSelection = prev.selection;
     lastResult = prev.result;
     $('ex-sql').value = prev.sql;
     renderResult(prev.result);
@@ -2298,13 +2317,17 @@
     }
   }
 
-  async function run({ keepTrail = false } = {}) {
+  // Runs the editor's query over the page's selection, or `over` the given one. Answers
+  // whether its result is the one now shown.
+  let runSeq = 0;
+  async function run({ keepTrail = false, over = null } = {}) {
+    const seq = ++resultSeq;
     if (!keepTrail) {
       // A query of the person's own starts a new trail.
       trail.length = 0;
       banner = null;
     }
-    if (!hasSelection()) {
+    if (!over && !hasSelection()) {
       $('ex-result').replaceChildren(
         el(
           'div',
@@ -2312,29 +2335,37 @@
           'Choose a program, an opportunity or a workflow.',
         ),
       );
-      return;
+      return false;
     }
+    runSeq = seq;
     $('ex-run').disabled = true;
     $('ex-result').replaceChildren(
       el('p', { class: 'text-sm ex-muted' }, 'Running…'),
     );
     try {
       const sql = $('ex-sql').value;
-      lastResult = await post(cfg.queryUrl, {
-        ...selectionBody(),
+      const selection = over || selectionBody();
+      const data = await post(cfg.queryUrl, {
+        ...selection,
         sql,
         max_rows: Number($('ex-max').value) || 500,
       });
+      if (seq !== resultSeq) return false;
+      lastResult = data;
       lastSql = sql;
+      lastSelection = selection;
       renderResult(lastResult);
+      return true;
     } catch (e) {
+      if (seq !== resultSeq) return false;
       lastResult = null;
       $('ex-csv').disabled = true;
       $('ex-result').replaceChildren(
         el('div', { class: 'ex-error' }, e.message || 'The query failed.'),
       );
+      return false;
     } finally {
-      $('ex-run').disabled = false;
+      if (seq === runSeq) $('ex-run').disabled = false;
     }
   }
 
@@ -2379,19 +2410,20 @@
   }
   async function estimate() {
     if (!hasSelection()) return run();
+    const seq = ++resultSeq;
     $('ex-explain').disabled = true;
     $('ex-result').replaceChildren(
       el('p', { class: 'text-sm ex-muted' }, 'Estimating…'),
     );
     try {
-      renderExplain(
-        await post(cfg.explainUrl, {
-          ...selectionBody(),
-          sql: $('ex-sql').value,
-          max_rows: Number($('ex-max').value) || 500,
-        }),
-      );
+      const out = await post(cfg.explainUrl, {
+        ...selectionBody(),
+        sql: $('ex-sql').value,
+        max_rows: Number($('ex-max').value) || 500,
+      });
+      if (seq === resultSeq) renderExplain(out);
     } catch (e) {
+      if (seq !== resultSeq) return;
       $('ex-result').replaceChildren(
         el(
           'div',
@@ -2588,8 +2620,7 @@
     setDisplay(q.display, q.sql);
     takeSelection(sel, gesture);
     showTab('editor');
-    await run();
-    return { ok: !!lastResult };
+    return { ok: await run() };
   }
   async function deleteSaved(q) {
     if (!window.confirm(`Delete the saved query “${q.name}”?`)) return;
@@ -4581,12 +4612,12 @@
         $('ex-sql').value = sql;
         $('ex-sql').focus();
         if (!runIt) return { ok: true, placed: true, ran: false };
-        await run();
+        const shown = await run();
         return {
           ok: true,
           placed: true,
           ran: true,
-          outcome: lastResult ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: shown ? 'shown_to_person' : 'error_shown_to_person',
         };
       },
       {

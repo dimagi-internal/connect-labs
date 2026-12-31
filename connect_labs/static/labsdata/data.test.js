@@ -2434,3 +2434,81 @@ describe("a query's labels", () => {
     });
   });
 });
+
+describe('answers that come back late', () => {
+  const drillable = (sql) => ({
+    ...RESULT,
+    columns: ['q', 'n'],
+    rows: [[sql, 5]],
+    drill: { columns: [false, true], kinds: ['group', 'agg'] },
+  });
+
+  it('only the last run is shown, whichever answers first', async () => {
+    const { window, document } = mount();
+    await settle();
+    const waiting = {};
+    answering(window, '/q', ({ sql }) =>
+      new Promise((resolve) => (waiting[sql] = resolve)).then(() =>
+        json(drillable(sql)),
+      ),
+    );
+    const editor = document.getElementById('ex-sql');
+    for (const sql of ['OLD', 'NEW']) {
+      editor.value = sql;
+      editor.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }),
+      );
+    }
+    waiting.OLD();
+    await settle();
+    // The run still wanted has not answered: Run stays off, and nothing old is shown.
+    expect(document.getElementById('ex-run').disabled).toBe(true);
+    expect(document.getElementById('ex-result').textContent).toBe('Running…');
+    waiting.NEW();
+    await settle();
+    expect(document.querySelector('#ex-result td').textContent).toBe('NEW');
+    expect(document.getElementById('ex-run').disabled).toBe(false);
+  });
+
+  it('a cell opens its rows from what the result was run over, not from the chips now', async () => {
+    const { window, document, posts } = mount({ result: drillable('a') });
+    await settle();
+    window.LABSDATA.drillUrl = '/dr';
+    const drilled = [];
+    answering(window, '/dr', (body) => {
+      drilled.push(body);
+      return json({ sql: 'ROWS', rows_behind: 5, matches: true });
+    });
+    document.getElementById('ex-run').click();
+    await settle();
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    document.querySelector('#ex-result .ex-drill').click();
+    await settle();
+    expect(drilled[0].opportunity_ids).toEqual([7]);
+    expect(sent(posts, '/q')).toMatchObject({
+      opportunity_ids: [7],
+      sql: 'ROWS',
+    });
+  });
+
+  it('a load under way when the last source is removed leaves the rail empty', async () => {
+    const { document, releaseLoad } = mount({
+      cached: 0,
+      cachedAfterLoad: 40,
+      holdLoad: true,
+    });
+    await settle();
+    document.querySelector('#ex-cache button').click();
+    await settle();
+    document.querySelector('#ex-chips button').click();
+    releaseLoad();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toBe(
+      'Nothing chosen yet.',
+    );
+    expect(document.getElementById('ex-cache').textContent).toBe(
+      'Choose programs, opportunities or a workflow.',
+    );
+  });
+});
