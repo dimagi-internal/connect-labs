@@ -213,3 +213,19 @@ def test_a_case_field_that_carries_a_name_fails_the_leak_scan(
     export = SpaceExport.objects.get(pk=pk)
     scan = next(c for c in export.checks["checks"] if c["name"] == "pii_scan")
     assert export.status == SpaceExport.BLOCKED and "case.worker_label" in scan["detail"]["fail"]
+
+
+def test_a_case_field_whose_sources_tightened_is_refused_when_asked_for(people, space, monkeypatch):
+    _real_case_query(monkeypatch)
+    ann = _client(people["ann"])
+    _post(ann, _api(space, "dictionary/cases/"))
+    _post(ann, _api(space, "dictionary/accept/"), {"keys": ["@case:num_visits", "@case:birth_weight_g"]})
+    now = json.loads(json.dumps(LINEAGE))
+    now["columns"][1]["inherits"] = "drop"  # nobody pressed "Add as case fields" again
+    monkeypatch.setattr(lineage, "for_space", lambda caller, opened: now)
+    res = _post(ann, _api(space, "exports/"))
+    assert res.status_code == 409 and res.json()["error"] == "looser_than_sources"
+    assert "case.birth_weight_g" in res.json()["message"] and "num_visits" not in res.json()["message"]
+    monkeypatch.setattr(lineage, "for_space", lambda caller, opened: {"available": False, "reason": "gone"})
+    assert _post(ann, _api(space, "exports/")).json()["error"] == "cases_unavailable"
+    assert not SpaceExport.objects.exists()

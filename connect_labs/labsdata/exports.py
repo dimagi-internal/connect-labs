@@ -46,7 +46,7 @@ from connect_labs.labs.deid import classify, fieldscan, leaks, transforms
 
 from . import cases
 from . import dictionary as dictionary_mod
-from . import engine, fields, spaces
+from . import engine, fields, lineage, spaces
 from .models import SpaceExport
 from .scope import Opportunity
 
@@ -120,10 +120,12 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
             status=409,
         )
     case_query = {}
-    if any(cases.is_case_entry(e) for e in allowed):
+    case_fields = [e for e in allowed if cases.is_case_entry(e)]
+    if case_fields:
         try:
+            _hold_to_sources(case_fields, lineage.for_space(caller, opened))
             case_query = cases.compile_sql(caller, opened, as_of=end)
-        except dictionary_mod.DictionaryError:
+        except (dictionary_mod.DictionaryError, ExportError):
             raise
         except Exception as e:  # noqa: BLE001 -- said as itself: the case fields cannot be computed
             raise ExportError("cases_unavailable", f"The case fields could not be computed: {str(e)[:300]}") from e
@@ -140,6 +142,25 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
 
     transaction.on_commit(lambda: build_space_export.delay(export.pk))
     return export
+
+
+def _hold_to_sources(case_fields: list[dict], now: dict) -> None:
+    """Refuse a case field looser than what its form fields, the pipelines and the registry
+    say NOW (``lineage``): what its entry inherits was read when someone last added the
+    case fields. Freezes the current answer into each entry."""
+    if not now.get("available"):
+        raise ExportError("cases_unavailable", f"The case fields could not be checked: {now.get('reason') or ''}")
+    inherits = {n["name"]: n["inherits"] for n in [*now["columns"], *now["properties"]]}
+    for e in case_fields:
+        e["inherits"] = inherits.get(e["key"][len(cases.PREFIX) :], lineage.UNSET)
+    loose = [e["label"] for e in case_fields if not cases.allowed(e["setting"], e["inherits"])]
+    if loose:
+        raise ExportError(
+            "looser_than_sources",
+            f"The form fields behind {', '.join(loose)} are stricter now than these case fields are. "
+            "Add the case fields again, review them, then ask again.",
+            status=409,
+        )
 
 
 def for_space(opened: spaces.OpenSpace):
