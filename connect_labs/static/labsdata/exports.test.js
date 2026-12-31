@@ -147,3 +147,63 @@ describe('changing a setting', () => {
     ]);
   });
 });
+
+describe('the lists that refresh themselves', () => {
+  const type = (node, value) => {
+    node.focus();
+    node.value = value;
+  };
+  const ONE = { id: 2, status: 'ready', can_sign_off: true };
+
+  it('wait for whoever is typing, then show what changed', async () => {
+    const labs = { scan: 'running', field: { label: 'old' } };
+    const { document, poll } = mount(labs);
+    const rows = document.getElementById('dx-rows');
+    await settle();
+    const meaning = rows.querySelector('textarea');
+    type(meaning, 'half typed');
+    labs.field = { label: 'new' };
+    await poll();
+    expect(rows.querySelector('textarea')).toBe(meaning);
+    expect(document.activeElement).toBe(meaning);
+    meaning.blur();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(rows.querySelector('.path').textContent).toContain('new');
+    expect(rows.querySelector('textarea').value).toBe('half typed');
+  });
+
+  it('keep a sign-off note that is written but not sent', async () => {
+    const labs = { exports: [ONE, { id: 1, status: 'building' }] };
+    const { document, poll } = mount(labs);
+    await settle();
+    const note = () => document.querySelector('[data-note="2"]');
+    type(note(), 'For the evaluators');
+    note().blur();
+    labs.exports = [ONE, { id: 1, status: 'ready' }];
+    await poll();
+    expect(document.getElementById('dx-export-rows').textContent).not.toContain(
+      'building',
+    );
+    expect(note().value).toBe('For the evaluators');
+  });
+
+  it('are looked at once at a time, and again after a look that failed', async () => {
+    const labs = { scan: 'running' };
+    const { window, document, waiting, poll } = mount(labs);
+    await settle();
+    const search = document.getElementById('dx-search');
+    for (const value of ['a', 'ab', '']) {
+      search.value = value;
+      search.dispatchEvent(new window.Event('input'));
+    }
+    expect(waiting()).toHaveLength(1);
+    labs.down = true;
+    await poll();
+    expect(waiting()).toHaveLength(1);
+    labs.down = false;
+    labs.scan = 'done';
+    await poll();
+    expect(waiting()).toHaveLength(0);
+    expect(document.getElementById('dx-fields-error').textContent).toBe('');
+  });
+});
