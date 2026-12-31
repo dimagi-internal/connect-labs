@@ -2,7 +2,7 @@
 
 The **Data page** at [labs.connect.dimagi.com/labs/data/](https://labs.connect.dimagi.com/labs/data/) is where you can look at the raw data behind a Labs Workflow.  You can view every Connect visit you have access to down to the submitted form, and the rows a workflow's pipelines produced. You query it in SQL, or ask the assistant in the panel to write the SQL for you.
 
-A **Data Space** is a SQL workbench over raw Connect visit data. It has a table called visits with every column plus the full submitted form, a list of the form fields, and a SQL editor to display results.
+A **Data Space** is a SQL workbench over raw Connect visit data. It has a table called `visits` with every column plus the full submitted form, and a SQL editor that shows the results.
 
 !!! info "Who this is for"
     Anyone who wants to check a number on a dashboard against the visits behind it, explore an opportunity's data, or keep a set of useful queries where their team can find them.
@@ -26,7 +26,7 @@ When you choose your sources, the page gives you these tables to query:
 
 **For a number the programme already defines, use the `sem_` tables.** They use the same definitions as the workflow's report, so you don't have to rebuild an indicator from the form. If the left rail shows no `sem_` tables, any indicator you work out in SQL is your own version of it. When a workflow you can open already defines them for the opportunities you chose, the page [offers it](#1-open-the-data-page-and-choose-your-sources).
 
-The left rail lists each table and its columns (click a name to put it into the editor), along with the form fields of the chosen opportunities, how often each is filled in, and the values each categorical field takes.
+The left rail lists each table and its columns (click a name to put it into the editor). It doesn't list the form's own fields. To find one, open a visit and read the whole form, query `form_json`, or ask the assistant which fields the forms have and how often each is filled in.
 
 **Who a worker is.** `visits.username` is the worker's Connect username, an opaque id. `visits.flw_name` beside it is their display name, as Connect's worker list for the opportunity shows it, so you can read the data and match it to the rest of Connect (`SELECT username, flw_name, COUNT(*) FROM visits GROUP BY 1, 2`). Labs fetches the names when you open the page, as you, and refreshes them twice a day. It's empty when Connect has no name for the worker.
 
@@ -65,14 +65,14 @@ If adding a few fields to a pipeline would make more indicators fast, the card o
 - **Open a visit** to read the whole form. Questions and answers appear in the form's own words, and hidden and calculated values are folded away below them.
 - **Ask the assistant** in the panel on the right, in plain words: *"How many approved visits per worker last week?"*, *"Which work areas have visits but none approved?"* It writes the SQL, runs it on the page **as you**, and opens the result in a new canvas tab. You allow it once, in Canopy. After that it reads only the sources selected on the page, with your access. It runs on machines set aside for sensitive data, with an AI account that has zero data retention.
 
-The canvas keeps your last few results as tabs, so the assistant opening something new never loses your work.
+The canvas keeps the last six results as tabs, and closes the oldest when a seventh opens. The assistant usually opens a new tab, but it can also put its own query in the editor in place of yours, so save a query you want to keep.
 
 ### 3. Save it as a space
 
-Until you save, you are working in an **Unsaved space: this selection**, and what you build lasts only for the session.
+Until you save, the **Space** switcher says **Not saved — save this selection as a space**. Your sources and results last only until you leave the page. Queries you save go to **My queries**.
 
 1. Click **Save as a space** and give it a name ("Jigawa CHC — ward coverage checks").
-2. Save the queries worth keeping with **Save query**. Choose **Save to** the space (shared with the space) or keep it under **My queries** (only you). A query saved with a chart opens on that chart next time.
+2. Save the queries worth keeping with **Save query**. Choose **Save to** the space (shared with the space) or keep it under **My queries** (only you). A query saved with a chart opens on that chart next time. A query that reads sources of its own can't be saved into a space that reads others. Keep it under **My queries**, or, before you have saved a space, start a new one from its sources.
 3. Save useful assistant conversations with **Save this conversation**. The space keeps a *pointer* to the conversation, never its words, and only a conversation started on this space's page can be saved to it.
 
 Your space now appears in the **Space** switcher for everyone who can open it.
@@ -125,7 +125,7 @@ The Data page and the pipeline editor are two views of that recipe. The editor s
 | You want to… | Go to |
 | --- | --- |
 | Find out why a dashboard number looks wrong | **Data page** — compare the `p_` table with `visits` |
-| Find the right form field, and how often it's filled in | **Data page** — the left rail lists every field and its fill rate |
+| Find the right form field, and how often it's filled in | **Data page** — ask the assistant, or query `form_json` in `visits` |
 | Answer a one-off question, or save a query or chart for your team | **Data page / a Data Space** |
 | Add a column to a report, fix a wrong question path, change a filter or an aggregation | **[Pipeline editor](workflow-engine.md#where-to-edit-one)**, or ask Claude |
 | See the SQL a pipeline generates | [Raw data vs. the SQL that produced it](#raw-data-vs-the-sql-that-produced-it), below |
