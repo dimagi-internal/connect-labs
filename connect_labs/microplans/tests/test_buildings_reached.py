@@ -184,7 +184,7 @@ def test_the_load_step_loads_what_is_missing_in_its_own_request(client, person):
         patch.object(
             page.loads,
             "load_missing",
-            lambda caller, space: called.append(space)
+            lambda caller, space, wait_seconds: called.append(wait_seconds)
             or ([{"opportunity_id": 1, "loaded_visits": 5}, {"opportunity_id": 2, "pending": True}], None),
         ),
     ):
@@ -193,7 +193,9 @@ def test_the_load_step_loads_what_is_missing_in_its_own_request(client, person):
             data=json.dumps({"opps": "1,2"}),
             content_type="application/json",
         )
-    assert resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and len(called) == 1
+    assert (
+        resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and called == [page.loads.PAGE_WAIT_SECONDS]
+    )
     assert resp.json()["pending"] == 1
 
 
@@ -208,7 +210,7 @@ def test_a_load_that_failed_is_said_not_answered_with_zeros(client, person):
         patch.object(
             page.loads,
             "load_missing",
-            lambda caller, space: ([{"opportunity_id": 9, "error": "no Connect token"}], None),
+            lambda caller, space, **_: ([{"opportunity_id": 9, "error": "no Connect token"}], None),
         ),
     ):
         resp = client.post(

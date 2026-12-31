@@ -6,8 +6,9 @@ the same visits), and rebuilding a workflow's pipelines on it. Checking the cloc
 opportunities cannot bound either, because one opportunity can outlast any budget: calls took
 65, 116 and 598 seconds in December 2026, and the caller had given up at 60.
 
-So the work runs in the Celery worker, and the call only WAITS for it, ``BUDGET_SECONDS`` at
-most. What is not done by then is reported as pending and carries on; the next call for the same
+So the work runs in the Celery worker, and the call only WAITS for it: ``BUDGET_SECONDS`` at
+most for an agent's tool call, ``PAGE_WAIT_SECONDS`` for a page, which can ask again by itself.
+What is not done by then is reported as pending and carries on; the next call for the same
 person and selection joins the running job instead of starting another.
 
 One cache entry per (person, selection) is the job's whole state: which job it is, what is done,
@@ -39,6 +40,11 @@ logger = logging.getLogger(__name__)
 
 #: The longest one call waits for the work before it answers with the rest pending.
 BUDGET_SECONDS = 25
+#: The longest a PAGE's call waits. The wait holds one of the web tier's few request threads, and
+#: a page asks again until the load is done, so a long one keeps that thread for the whole load:
+#: on 2026-12-31 one person's load was 26-second requests back to back, and paged
+#: ``labs-jj-alb-latency-high`` (requests over 10 s). The page pauses between calls instead.
+PAGE_WAIT_SECONDS = 3
 POLL_SECONDS = 0.5
 #: A job starts no further opportunity after this long; the next call starts a job for the rest.
 #: With the task's own time limit it stays under the broker's one-hour redelivery.
@@ -57,15 +63,16 @@ class _Superseded(Exception):
     """Another job has taken this one's place."""
 
 
-def load_missing(caller: Caller, space) -> tuple[list[dict], dict | None]:
-    """Load what the open ``space`` has not stored, waiting ``BUDGET_SECONDS`` at most.
+def load_missing(caller: Caller, space, *, wait_seconds: float | None = None) -> tuple[list[dict], dict | None]:
+    """Load what the open ``space`` has not stored, waiting ``wait_seconds`` at most
+    (``BUDGET_SECONDS`` unless given; a page gives ``PAGE_WAIT_SECONDS``).
 
     Returns ``(loaded, rebuilt)``: one entry per opportunity whose visits were missing
     (``loaded_visits``, ``error`` or ``pending``), and what became of the pipelines without
     current rows (``rebuilt`` / ``failed`` / ``pending``; None when there were none)."""
     from . import service
 
-    deadline = time.monotonic() + BUDGET_SECONDS
+    deadline = time.monotonic() + (BUDGET_SECONDS if wait_seconds is None else wait_seconds)
     missing = service.missing_visits(space.selection.opportunities)
     stale = service.stale_pipeline_opportunities(space.selection)
     if not missing and not stale:

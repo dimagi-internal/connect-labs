@@ -377,6 +377,7 @@ def describe(
     *,
     field_search: str | None = None,
     load_missing: bool = False,
+    load_wait_seconds: float | None = None,
     include_registries: bool = True,
     for_agent: bool = False,
     include_fields: bool = True,
@@ -393,7 +394,11 @@ def describe(
     _rebuild_expired(caller, space)
     withheld = not agent_sees_sensitive_rows(for_agent, opps)
     # Within a time budget: the rest is pending and carries on in the worker (``loads``).
-    loaded, rebuilt = loads.load_missing(caller, _held(space)) if load_missing and not withheld else ([], None)
+    loaded, rebuilt = (
+        loads.load_missing(caller, _held(space), wait_seconds=load_wait_seconds)
+        if load_missing and not withheld
+        else ([], None)
+    )
     if not withheld:
         # ``visits.flw_name``: the workers' names, fetched as the caller when missing or stale.
         from . import worker_names

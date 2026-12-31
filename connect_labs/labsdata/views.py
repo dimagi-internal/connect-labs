@@ -20,7 +20,7 @@ from django.views.generic import TemplateView
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.chrome import NOT_USED, STARTED_FROM, PageChrome
 
-from . import display, kept, limits, page_holds, scope, service, spaces
+from . import display, kept, limits, loads, page_holds, scope, service, spaces
 from .engine import QueryError
 from .scope import ScopeError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -396,6 +396,8 @@ class DescribeView(_JsonView):
             _caller(request),
             space,
             load_missing=bool(body.get("load_missing")),
+            # The page asks again while anything is pending (data.js), so it never holds a request.
+            load_wait_seconds=loads.PAGE_WAIT_SECONDS,
             # The page shows no registries and no form-field index; skip both. The
             # agent's data_describe keeps them -- they are how it finds fields and
             # governed measures.

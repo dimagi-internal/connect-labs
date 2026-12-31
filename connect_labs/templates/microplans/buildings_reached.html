@@ -507,13 +507,15 @@
       .then(function (r) { return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) { /* an HTML error page */ } return {status: r.status, ok: r.ok, j: j}; }); })
       .then(function (x) { if (!x.ok || !x.j) { throw new Error(failure(x.status, x.j && x.j.message)); } return x.j; });
   }
-  // Each load call answers within about 25 seconds; ask again while labs is still loading.
-  function loadVisits(body, calls) {
+  // Each load call answers within a few seconds; pause, then ask again while labs is still loading
+  // (its longest job is 30 minutes). A request that waited instead would hold one of the site's few threads.
+  function loadVisits(body, until, calls) {
     return post(LOAD_URL, body).then(function (r) {
       if (!r.pending) { return r; }
-      if (calls <= 1) { throw new Error('The visits are still loading. Try again in a few minutes.'); }
+      if (Date.now() > until) { throw new Error('The visits are still loading. Try again in a few minutes.'); }
       $('br-status').textContent = 'Still loading the visits of ' + r.pending + (r.pending === 1 ? ' opportunity' : ' opportunities') + ' from Connect.';
-      return loadVisits(body, calls - 1);
+      return new Promise(function (resolve) { setTimeout(resolve, calls <= 6 ? 5000 : 15000); })
+        .then(function () { return loadVisits(body, until, calls + 1); });
     });
   }
   function lensBar() {
@@ -638,7 +640,7 @@
       empty = 'No household with a recorded visit was found in this project. Check the app and form namespace, the form paths under Change settings, and that the project has synced.';
     } else {
       // Load first (its own request, so the visits are committed), then read them.
-      chain = loadVisits(body, 75).then(function () { $('br-status').textContent = 'Reading the footprints and placing the households.'; return post(RUN_URL, body); });
+      chain = loadVisits(body, Date.now() + 31 * 60 * 1000, 1).then(function () { $('br-status').textContent = 'Reading the footprints and placing the households.'; return post(RUN_URL, body); });
     }
     chain
       .then(function (res) {

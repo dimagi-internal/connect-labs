@@ -289,6 +289,11 @@ function mount({
           };
     return ok(body);
   };
+  // The pauses between two calls of one load, held until the test ends one.
+  const pauses = [];
+  const realSetTimeout = window.setTimeout.bind(window);
+  window.setTimeout = (fn, ms, ...rest) =>
+    ms >= 5000 ? pauses.push({ ms, end: fn }) : realSetTimeout(fn, ms, ...rest);
   const clicks = [];
   window.URL.createObjectURL = () => 'blob:x';
   window.HTMLAnchorElement.prototype.click = function () {
@@ -312,6 +317,7 @@ function mount({
     gets,
     clicks,
     drawn,
+    pauses,
     releaseLoad: () => releaseLoad && releaseLoad(),
   };
 }
@@ -1487,8 +1493,8 @@ describe('opening a space loads what its sources have not loaded', () => {
     ).toHaveLength(1);
   });
 
-  it('asks again while labs is still loading, and only then says they have loaded', async () => {
-    const { document, posts, releaseLoad } = mount({
+  it('asks again, after a pause, while labs is still loading, and only then says they have loaded', async () => {
+    const { document, posts, releaseLoad, pauses } = mount({
       space: SPACE,
       cached: 0,
       cachedAfterLoad: 40,
@@ -1507,10 +1513,15 @@ describe('opening a space loads what its sources have not loaded', () => {
     await settle();
     releaseLoad();
     await settle();
-    expect(loadCalls()).toBe(2);
+    // Between two calls the page holds no request: labs has few threads to hold them with.
+    expect(loadCalls()).toBe(1);
+    expect(pauses.map((p) => p.ms)).toEqual([5000]);
     expect(rail.textContent).toContain(
       'Still loading 1 opportunity from Connect',
     );
+    pauses[0].end();
+    await settle();
+    expect(loadCalls()).toBe(2);
     const warn = document.querySelector('#ex-result .ex-warn');
     expect(warn.textContent).toContain('loading from Connect now');
     releaseLoad();
