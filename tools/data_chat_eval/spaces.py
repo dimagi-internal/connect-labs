@@ -223,8 +223,7 @@ def run(sc: SpaceScenario, mcp, out_dir: Path, args) -> dict:
                 ROUTE_PAGE,
             )
             active = page.evaluate(
-                "() => { const t = document.querySelector('.ex-tab.on');"
-                " return t ? t.textContent.trim() : null }"
+                "() => { const t = document.querySelector('.ex-tab.on');" " return t ? t.textContent.trim() : null }"
             )
             steps.add(
                 4,

@@ -408,7 +408,14 @@ def test_a_scenario_with_a_gate_not_checked_is_not_a_pass():
     unread = {**passed, "name": "tool", "passed": False, "checked": False}
 
     def scenario(*found):
-        return {"id": "s", "title": "", "url": "", "surface": "data_page", "checks": list(found), "turns": [{"say": "q"}]}
+        return {
+            "id": "s",
+            "title": "",
+            "url": "",
+            "surface": "data_page",
+            "checks": list(found),
+            "turns": [{"say": "q"}],
+        }
 
     assert report.status(scenario(passed)) == "PASS"
     assert report.status(scenario(passed, unread)) == "UNCHECKED"

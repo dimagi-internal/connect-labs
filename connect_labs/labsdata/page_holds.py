@@ -226,7 +226,9 @@ class OlderSelection(Exception):
     """A report of the page's selection that a newer one has already replaced."""
 
 
-def update_from_page(user, page_token: str, signed_holds: str, opportunity_ids, workflow=None, *, seq: int = 0) -> dict:
+def update_from_page(
+    user, page_token: str, signed_holds: str, opportunity_ids, workflow=None, *, seq: int = 0
+) -> dict:
     """The person changed the plain Data page's selection: hold its agent to the new one.
 
     ``opportunity_ids`` / ``workflow`` are the selection as ``spaces.generate`` resolved it AS
@@ -254,9 +256,7 @@ def update_from_page(user, page_token: str, signed_holds: str, opportunity_ids, 
         "opportunity_ids": ids,
         "selection_seq": seq,
     }
-    hold, created = PageHold.objects.get_or_create(
-        page_token_checksum=drawing(page_token, signed_holds), defaults=new
-    )
+    hold, created = PageHold.objects.get_or_create(page_token_checksum=drawing(page_token, signed_holds), defaults=new)
     if not created:
         # One conditional UPDATE, so two reports at once are ordered by the database.
         older = {"selection_seq__lt": seq} if seq else {"selection_seq": 0}

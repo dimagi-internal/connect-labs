@@ -72,10 +72,7 @@ def judge(scenario, capture, results, shots_dir: Path, model: str | None = None,
         url=capture.final_url or scenario.page.url,
         rubric_extra=f"Scenario-specific rubric: {scenario.rubric}\n" if scenario.rubric else "",
         truth=json.dumps(scenario.truth, indent=1, default=str) if scenario.truth else "(none)",
-        checks="\n".join(
-            f"- turn {r['turn']}: {mark(r)} {r['name']} -- {r['detail']}" for r in results
-        )
-        or "(none)",
+        checks="\n".join(f"- turn {r['turn']}: {mark(r)} {r['name']} -- {r['detail']}" for r in results) or "(none)",
         conversation=_conversation(capture),
         shots_dir=shots_dir,
         rubric=RUBRIC,

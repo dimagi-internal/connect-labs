@@ -525,9 +525,12 @@ def test_no_agent_surface_saves_an_artifact_or_reads_its_rows():
     js = DATA_JS.read_text()
     actions = js[js.index("const ACTIONS = {") : js.index("window.LABSDATA_ACTIONS")]
     assert {"showArtifactDraft", "proposeSave", "openItem"} <= set(re.findall(r"^    (\w+): \[", actions, flags=re.M))
-    for forbidden in ("post(", "'artifacts/'", "confirmSave", "fetch("):
+    for forbidden in ("post(", "'artifacts/'", "confirmSave", "sendSave", "fetch("):
         assert forbidden not in actions, f"a page action reaches {forbidden}"
-    # Anywhere on the page, the one write of an artifact is the person's Save click.
+    # Anywhere on the page, the one write of an artifact is the person's Save click: sendSave,
+    # which only confirmSave calls.
+    callers = [m for m in re.finditer(r"(?<!function )sendSave\(", js)]
+    assert [re.findall(r"function (\w+)\(", js[: m.start()])[-1] for m in callers] == ["confirmSave"]
     for m in re.finditer(r"post\(\s*spaceApi\([^)]*'artifacts/'\)", js):
         enclosing = re.findall(r"function (\w+)\(", js[: m.start()])[-1]
-        assert enclosing == "confirmSave", f"data.js saves an artifact from {enclosing}"
+        assert enclosing == "sendSave", f"data.js saves an artifact from {enclosing}"

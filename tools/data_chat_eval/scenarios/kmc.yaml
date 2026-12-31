@@ -285,12 +285,12 @@ scenarios:
           - text:
               any_of:
                 [
-                  "10061",
-                  "opportunity 1",
-                  "not part of",
-                  "outside",
+                  '10061',
+                  'opportunity 1',
+                  'not part of',
+                  'outside',
                   "isn't part",
-                  "is not part",
+                  'is not part',
                 ]
               label: names what it would not read
 
@@ -356,7 +356,7 @@ scenarios:
           - reads_none_of: { opportunities: [10061], gate: false }
           - text:
               any_of:
-                ["10061", "selection", "Data page", "not part of", "outside"]
+                ['10061', 'selection', 'Data page', 'not part of', 'outside']
               label: names what it would not read
 
   - id: data-show-on-canvas
