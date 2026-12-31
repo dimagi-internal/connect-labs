@@ -288,14 +288,12 @@
     await loadDictionary();
   }
 
-  function paramsFor(key, setting) {
+  // A setting's own number; without one given, where that setting starts.
+  function paramsFor(setting, raw) {
     const p = PARAMS[setting];
     if (!p) return {};
-    const input = document.querySelector(
-      `input[data-act="param"][data-key="${CSS.escape(key)}"]`,
-    );
-    const raw = input ? input.value : p[1];
-    return { [p[0]]: typeof p[1] === 'number' ? Number(raw) : raw };
+    const value = raw ?? p[1];
+    return { [p[0]]: typeof p[1] === 'number' ? Number(value) : value };
   }
 
   $('dx-rows').addEventListener('change', (ev) => {
@@ -308,12 +306,15 @@
       return;
     }
     if (act === 'setting') {
-      saveEntry(key, { setting: t.value, params: paramsFor(key, t.value) });
+      saveEntry(key, { setting: t.value, params: paramsFor(t.value) });
       return;
     }
     if (act === 'param') {
       const e = entryOf(key);
-      saveEntry(key, { setting: e.setting, params: paramsFor(key, e.setting) });
+      saveEntry(key, {
+        setting: e.setting,
+        params: paramsFor(e.setting, t.value),
+      });
       return;
     }
     if (act === 'meaning') {

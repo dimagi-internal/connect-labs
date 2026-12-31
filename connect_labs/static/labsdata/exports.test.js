@@ -132,3 +132,18 @@ describe('what labs refuses', () => {
     expect(said(document, 'dx-fields-error')).toBe('');
   });
 });
+
+describe('changing a setting', () => {
+  it('starts at its own number, never the one the old setting had', async () => {
+    const { document, posts, choose } = mount();
+    await settle();
+    await choose(document.querySelector('[data-act="setting"]'), 'round');
+    await choose(document.querySelector('[data-act="setting"]'), 'coarsen');
+    await choose(document.querySelector('[data-act="param"]'), '14');
+    expect(posts.map((p) => p.body)).toEqual([
+      { key: 'k', setting: 'round', params: { step: 25 } },
+      { key: 'k', setting: 'coarsen', params: { decimals: 2 } },
+      { key: 'k', setting: 'shift', params: { max_days: 14 } },
+    ]);
+  });
+});
