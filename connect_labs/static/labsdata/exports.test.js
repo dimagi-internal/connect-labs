@@ -187,6 +187,20 @@ describe('the lists that refresh themselves', () => {
     expect(note().value).toBe('For the evaluators');
   });
 
+  it('that could not be read offer to try again', async () => {
+    const labs = { down: true };
+    const { document } = mount(labs);
+    await settle();
+    for (const where of ['dx-fields-error', 'dx-exports-error']) {
+      const box = document.getElementById(where);
+      labs.down = false;
+      box.querySelector('button').click();
+      await settle();
+      expect(box.textContent).toBe('');
+    }
+    expect(document.querySelectorAll('#dx-rows .path')).not.toHaveLength(0);
+  });
+
   it('are looked at once at a time, and again after a look that failed', async () => {
     const labs = { scan: 'running' };
     const { window, document, waiting, poll } = mount(labs);

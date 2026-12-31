@@ -63,7 +63,7 @@
       .filter((c) => causes[c])
       .map(
         (c) =>
-          `<div class="dx-error" role="alert">${esc(causes[c].message || causes[c])}</div>`,
+          `<div class="dx-error" role="alert">${esc(causes[c].message || causes[c])}${c === 'load' ? ' <button type="button" class="dx-btn ghost" data-again>Try again</button>' : ''}</div>`,
       )
       .join('');
   }
@@ -642,6 +642,14 @@
           .join('')
       : '<tr><td colspan="7" class="dx-muted">No exports yet.</td></tr>';
   }
+
+  // A list that could not be read is read again.
+  const again = (where, load) =>
+    $(where).addEventListener('click', (ev) => {
+      if ('again' in ev.target.dataset) load();
+    });
+  again('dx-fields-error', () => loadDictionary());
+  again('dx-exports-error', () => loadExports());
 
   $('dx-request').addEventListener('click', async () => {
     await doing('dx-exports-error', async () => {
