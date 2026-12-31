@@ -585,6 +585,25 @@ def test_a_query_that_may_read_a_whole_row_needs_every_column(sql, sem):
     assert stored_indicators.needs(sql, sem).columns is None
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT y, COUNT(*) AS n FROM sem_baby AS b(id, x, y) GROUP BY 1",
+        "SELECT x.* FROM (sem_baby b CROSS JOIN (SELECT 1 AS one) o) x",
+        "SELECT x.n FROM ((SELECT 1 AS n) p JOIN sem_baby b ON TRUE) x",
+        'SELECT "B".* FROM sem_baby "B"',
+        "SELECT b.to_jsonb FROM sem_baby b",
+        "SELECT x FROM (TABLE sem_baby) x",
+        "TABLE sem_baby",
+        "SELECT COUNT(*) FROM sem_indicators \"I\" CROSS JOIN sem_indicators i WHERE i.indicator = 'X'",
+        "SELECT v FROM sem_indicators AS i(indicator, v) WHERE indicator = 'X'",
+    ],
+)
+def test_a_query_that_cannot_be_followed_needs_everything(sql, sem):
+    """Each ran over a cut relation without an error, and gave another answer."""
+    assert stored_indicators.needs(sql, sem) == stored_indicators.Needs(None, None)
+
+
 def test_a_query_that_names_its_columns_needs_those(sem):
     need = stored_indicators.needs("WITH b AS (SELECT died, llo FROM sem_baby) SELECT *, COUNT(*) OVER () FROM b", sem)
     assert "died" in need.columns and "started" not in need.columns and need.measures == frozenset()

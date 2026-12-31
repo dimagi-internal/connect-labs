@@ -17,8 +17,10 @@ moves, the record no longer applies and queries read the visits until the next c
 depends on the report date is never taken from stored rows, and an ``as_of`` before the last visit
 reads the visits, because the stored rows were built from all of them.
 
-What a query needs is read from its SQL (``needs``), always erring towards "everything". If that is
-ever wrong the pruned statement lacks a column and fails, and ``service.query`` runs it live.
+What a query needs is read from its SQL (``needs``). A column it names and is not given makes the
+statement fail, and ``service.query`` then reads every field. One it reads without naming (a star, a
+position) or a row it counts would only change the answer, so whatever ``needs`` cannot follow with
+certainty needs everything.
 """
 
 from __future__ import annotations
@@ -668,7 +670,8 @@ class Needs:
 
 
 def needs(sql: str, sem) -> Needs:
-    """What ``sql`` reads of ``sem``'s relations. Anything not plainly narrower is everything."""
+    """What ``sql`` reads of ``sem``'s relations. Anything not plainly narrower is everything: a
+    query given too little may run and answer wrongly."""
     import sqlglot
     from sqlglot import exp
 
@@ -681,6 +684,8 @@ def needs(sql: str, sem) -> Needs:
     if any((c.alias or "").lower() in sem.names for c in tree.find_all(exp.CTE)):
         return everything
     if any(str(j.args.get("method") or "").upper() == "NATURAL" for j in tree.find_all(exp.Join)):
+        return everything
+    if not _followed(tree, sem):
         return everything
     measures: frozenset | None = frozenset()
     columns: frozenset | None = frozenset()
@@ -699,6 +704,37 @@ def needs(sql: str, sem) -> Needs:
         elif columns is not None:
             columns = names
     return Needs(measures, columns)
+
+
+def _followed(tree, sem) -> bool:
+    """Whether every read of ``sem``'s relations is by a name this module can match to them."""
+    from sqlglot import exp
+
+    if not isinstance(tree, exp.Query):
+        return False
+    named = {n.lower() for n in sem.names}
+    known = {c["name"].lower() for c in semantic_relations.entity_columns(sem)}
+    entities = {sem.entity.lower()}
+    for i in tree.find_all(exp.Identifier):
+        if i.name.lower() in named and not isinstance(i.parent, exp.Table) and i.arg_key != "table":
+            return False  # neither a relation nor a column's qualifier: ``TABLE sem_baby``
+    for alias in tree.find_all(exp.TableAlias):
+        if isinstance(alias.this, exp.Identifier) and alias.this.quoted:
+            return False  # "I" and i are two relations
+    for sub in tree.find_all(exp.Subquery):
+        if sub.alias and not isinstance(sub.this, exp.Select | exp.SetOperation):
+            return False  # (a JOIN b) x: x.* is their columns
+    for table in tree.find_all(exp.Table):
+        if table.name.lower() in named:
+            if table.args.get("alias") and table.args["alias"].columns:
+                return False  # b(id, x): columns by position
+            if table.name.lower() == sem.entity.lower():
+                entities.add((table.alias or table.name).lower())
+    # b.to_jsonb is to_jsonb(b): the whole row.
+    return not any(
+        c.table.lower() in entities and not isinstance(c.this, exp.Star) and c.name.lower() not in known
+        for c in tree.find_all(exp.Column)
+    )
 
 
 def _whole_row(tree, select, alias: str, name: str) -> bool:
