@@ -797,16 +797,9 @@ def query(
     try:
         _refuse_unbuilt_tables(sql, space)
         result, decision = _run_indicators(run, decision, semantic, text)
-    except engine.QueryError as e:
-        record(
-            Action.LIST,
-            resource_type=RESOURCE_TYPE,
-            opportunity_id=opps[0].id,
-            outcome=Outcome.FAILURE,
-            metadata={**meta, "error": e.code, "elapsed_ms": int((time.monotonic() - started) * 1000)},
-            user=caller.user,
-        )
-        if e.code == "timeout":
+    except Exception as e:
+        _record_failure(caller, opps, {**meta, "elapsed_ms": int((time.monotonic() - started) * 1000)}, e)
+        if isinstance(e, engine.QueryError) and e.code == "timeout":
             hints = query_advice.advise(sql, opportunity_count=len(opps))
             if hints:
                 raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
@@ -886,6 +879,19 @@ def query(
                 *slow,
             ]
     return shape_for_agent(out) if (for_agent and shaped) else out
+
+
+def _record_failure(caller: Caller, opps, meta: dict, error: Exception) -> None:
+    """The audit event of a query that gave no result. Any error, not only a refusal: the statement
+    may have read visits before it broke. The error's code, never its text, which can hold a value."""
+    record(
+        Action.LIST,
+        resource_type=RESOURCE_TYPE,
+        opportunity_id=opps[0].id,
+        outcome=Outcome.FAILURE,
+        metadata={**meta, "error": error.code if isinstance(error, engine.QueryError) else "internal"},
+        user=caller.user,
+    )
 
 
 def _indicators_from(caller: Caller, space: OpenSpace, sql: str, as_of) -> stored_indicators.Decision | None:
@@ -1009,15 +1015,8 @@ def explain(
         plan, _decision = _run_indicators(
             estimate, _indicators_from(caller, space, text, None), getattr(selection, "semantic", None), text
         )
-    except engine.QueryError as e:
-        record(
-            Action.LIST,
-            resource_type=RESOURCE_TYPE,
-            opportunity_id=opps[0].id,
-            outcome=Outcome.FAILURE,
-            metadata={**meta, "error": e.code},
-            user=caller.user,
-        )
+    except Exception as e:
+        _record_failure(caller, opps, meta, e)
         raise
     record(Action.LIST, resource_type=RESOURCE_TYPE, opportunity_id=opps[0].id, metadata=meta, user=caller.user)
     out = explaining.explain(

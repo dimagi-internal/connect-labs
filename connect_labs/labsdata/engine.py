@@ -36,6 +36,7 @@ import datetime as dt
 import decimal
 import json
 import logging
+import math
 import secrets
 import time
 import uuid
@@ -117,7 +118,12 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
     "schema_not_allowed": ("sql", False, "use_allowed_relations"),
     "dangerous_function": ("sql", False, "fix_query"),
     "multiple_statements": ("sql", False, "fix_query"),
-    "not_select": ("sql", False, "fix_query"),
+    "empty_statement": ("sql", False, "fix_query"),
+    "forbidden_statement": ("sql", False, "fix_query"),
+    "function_not_allowed": ("sql", False, "fix_query"),
+    "cast_type_not_allowed": ("sql", False, "fix_query"),
+    "catalog_not_allowed": ("sql", False, "use_allowed_relations"),
+    "system_catalog_not_allowed": ("sql", False, "use_allowed_relations"),
     "timeout": ("capacity", False, "narrow_or_aggregate"),
     "read_only": ("sql", False, "fix_query"),
     "query_failed": ("internal", True, "retry_once_then_stop"),
@@ -125,6 +131,12 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
     "unknown_visits": ("scope", False, "check_visit_ids"),
     "not_drillable": ("sql", False, "fix_query"),
     "table_not_ready": ("scope", True, "wait_for_table_build"),
+    "table_expired": ("scope", True, "wait_for_table_build"),
+    "table_not_with_workflow": ("scope", False, "query_separately"),
+    # Adding suggested fields to a pipeline (``pipeline_fields``): the person's own click.
+    "not_offered": ("scope", False, "reload_page"),
+    "not_editable": ("scope", False, "ask_the_workflows_owner"),
+    "not_saved": ("internal", True, "retry_once_then_stop"),
 }
 
 
@@ -253,7 +265,11 @@ def _jsonable(value):
     if isinstance(value, dt.datetime | dt.date | dt.time):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
-        return float(value)
+        value = float(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"  # JSON has no such number
+    if isinstance(value, list):  # a Postgres array
+        return [_jsonable(v) for v in value]
     if isinstance(value, uuid.UUID | memoryview | bytes):
         return str(value)
     return value
@@ -751,7 +767,15 @@ def _read(cursor, final_sql: str, params: list) -> tuple[list[str], list[str], l
     # the reader login's connection; here they are decoded so form_json arrives as the
     # form, not a string.
     is_json = [getattr(d, "type_code", None) in _JSON_OIDS for d in description]
-    rows = [[_decode_json(v) if j else _jsonable(v) for v, j in zip(row, is_json)] for row in cursor.fetchall()]
+    try:
+        fetched = cursor.fetchall()
+    except (ValueError, OverflowError) as e:
+        # Postgres holds dates (year 20223) and intervals Python does not, so the driver refuses the row.
+        raise QueryError(
+            "invalid_sql",
+            f"A value in the result cannot be returned: {e}. Filter it out, or return it as text with to_char.",
+        ) from e
+    rows = [[_decode_json(v) if j else _jsonable(v) for v, j in zip(row, is_json)] for row in fetched]
     return columns, types, rows
 
 

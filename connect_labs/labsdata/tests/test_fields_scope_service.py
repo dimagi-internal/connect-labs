@@ -189,6 +189,26 @@ def test_query_writes_the_audit_trail(forms):
     assert event.metadata["semantic"] == "none" and "refused_relations" not in event.metadata
 
 
+def test_a_query_that_breaks_is_in_the_audit_trail_too(forms):
+    """Whatever stopped it, the statement may have read visits: no way out goes unrecorded."""
+    from connect_labs.audit_trail.models import AuditEvent
+
+    with (
+        mock.patch.object(scope, "resolve", return_value=[OPP]),
+        mock.patch.object(engine, "_read", side_effect=RuntimeError("Jane Invented")),
+    ):
+        space = spaces.generate(_caller(), [OPP.id])
+        for call in (service.query, service.explain):
+            before = AuditEvent.objects.filter(resource_type=service.RESOURCE_TYPE).count()
+            with pytest.raises(RuntimeError):
+                call(_caller(), space, "SELECT COUNT(*) FROM visits")
+            events = AuditEvent.objects.filter(resource_type=service.RESOURCE_TYPE)
+            assert events.count() == before + 1
+            event = events.latest("id")
+            assert event.outcome == "failure" and event.metadata["error"] == "internal"
+            assert "Jane" not in str(event.metadata)
+
+
 def test_a_refused_relation_is_recorded_as_its_family_never_its_name(forms):
     """`table_not_allowed` alone cannot say whether an agent reached for the semantic layer. The
     family says so; the name itself is the caller's text, even behind one of labs' prefixes."""
@@ -271,6 +291,17 @@ def test_page_and_api(client, django_user_model, forms):
     assert denied.status_code == 403
 
 
+@pytest.mark.parametrize("route, field", [("query", "max_rows"), ("explain", "max_rows"), ("drill", "column")])
+@pytest.mark.parametrize("value", ["abc", [1]])
+def test_a_number_that_is_not_one_is_refused(client, django_user_model, route, field, value):
+    client.force_login(django_user_model.objects.create_user(username="number-test", password="x"))
+    body = {"opportunity_ids": [OPP.id], "sql": "SELECT COUNT(*) FROM visits", field: value}
+    with mock.patch.object(scope, "resolve", return_value=[OPP]):
+        answer = client.post(f"/labs/data/api/{route}/", json.dumps(body), content_type="application/json")
+    assert answer.status_code == 400
+    assert answer.json()["error"] == "bad_number" and field in answer.json()["message"]
+
+
 class TestTheHeaderOnTheDataPage:
     """The labs context selector says honestly whether this page used it (labs/chrome.py)."""
 
@@ -291,17 +322,6 @@ class TestTheHeaderOnTheDataPage:
     def test_a_url_selection_does_not_use_the_context(self):
         from connect_labs.labs.chrome import NOT_USED
         from connect_labs.labsdata.views import header_chrome
-@pytest.mark.parametrize("route, field", [("query", "max_rows"), ("explain", "max_rows"), ("drill", "column")])
-@pytest.mark.parametrize("value", ["abc", [1]])
-def test_a_number_that_is_not_one_is_refused(client, django_user_model, route, field, value):
-    client.force_login(django_user_model.objects.create_user(username="number-test", password="x"))
-    body = {"opportunity_ids": [OPP.id], "sql": "SELECT COUNT(*) FROM visits", field: value}
-    with mock.patch.object(scope, "resolve", return_value=[OPP]):
-        answer = client.post(f"/labs/data/api/{route}/", json.dumps(body), content_type="application/json")
-    assert answer.status_code == 400
-    assert answer.json()["error"] == "bad_number" and field in answer.json()["message"]
-
-
 
         chrome = header_chrome(self._request("?opps=911", context={"opportunity_id": 2166}), space=False)
         assert chrome.labs_context == NOT_USED
