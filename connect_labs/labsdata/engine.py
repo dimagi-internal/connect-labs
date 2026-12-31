@@ -637,7 +637,9 @@ def run_query(
         build_cap=build_cap,
         stored=stored,
     )
-    columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants)
+    columns, types, rows = _execute_typed(
+        q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants, fresh_rows=stored is not None
+    )
     truncated = len(rows) > q.cap
     return QueryResult(
         columns=columns,
@@ -673,7 +675,12 @@ def explain_query(
     ``form_json``), which no plan can show."""
     q = compose_query(opps, sql, max_rows, relations, semantic=semantic, as_of=as_of, kept=kept, stored=stored)
     _columns, _types, rows = _execute_typed(
-        f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants, statement_timeout_ms, q.kept_grants
+        f"EXPLAIN (FORMAT JSON) {q.final_sql}",
+        q.params,
+        q.grants,
+        statement_timeout_ms,
+        q.kept_grants,
+        fresh_rows=stored is not None,
     )
     plan = rows[0][0] if rows and rows[0] else []
     return json.loads(plan) if isinstance(plan, str) else plan
@@ -749,16 +756,34 @@ def _execute_typed(
     grants: list[tuple[int, int]],
     statement_timeout_ms: int | None = None,
     kept_grants=(),
+    *,
+    fresh_rows: bool = False,
 ) -> tuple[list[str], list[str], list[list]]:
     """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor, under
     ``statement_timeout_ms`` (None: the default; ``_timeout_ms``), with ``kept_grants``: the
-    kept tables it may read."""
+    kept tables it may read. ``fresh_rows``: ``plan_for_fresh_rows`` first."""
+
+    def work(cursor):
+        if fresh_rows:
+            plan_for_fresh_rows(cursor)
+        return _read(cursor, final_sql, params)
+
     return run_sandboxed(
-        lambda cursor: _read(cursor, final_sql, params),
+        work,
         grants,
         _timeout_ms(statement_timeout_ms),
         kept_grants=kept_grants,
     )
+
+
+def plan_for_fresh_rows(cursor) -> None:
+    """For this transaction, join by hashing or sorting, not row by row. A pipeline's rows are
+    often read seconds after they were built, before Postgres has counted them; it then expects
+    one row, compares every visit with every case, and runs for minutes. ``jit`` goes with it: the
+    cost Postgres puts on a join it must not use would start a compile that takes longer than
+    the query."""
+    cursor.execute("SET LOCAL enable_nestloop = off")
+    cursor.execute("SET LOCAL jit = off")
 
 
 def run_sandboxed(

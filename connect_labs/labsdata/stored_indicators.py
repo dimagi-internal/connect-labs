@@ -364,7 +364,11 @@ def visits_body(src: Sources, layer1_types: dict[str, str], wanted: set[str] | N
     made = {t.rsplit(" AS ", 1)[1] for t in terms} | set(_VISIT_BASE)
     columns = [c for c in columns if (src.fields_of([c.name]) or {""}) <= made]
     key_sql = f"s.{key}" if key in _VISIT_BASE else _json("s", key, True)
-    join = f"\n  LEFT JOIN {_ENTITY} e ON e.opportunity_id = s.opportunity_id AND e.entity_id = ({key_sql})"
+    # One key, not two: given both, Postgres may match on the opportunity alone and then compare every
+    # visit with every entity of it, which takes minutes on a large opportunity.
+    join = (
+        f"\n  LEFT JOIN {_ENTITY} e ON e.opportunity_id || '|' || e.entity_id = s.opportunity_id || '|' || ({key_sql})"
+    )
     base = ", ".join(f"s.{c}" for c in _VISIT_BASE)
     return f"""SELECT x.*{visit_columns_sql(columns)}
 FROM (
@@ -400,7 +404,9 @@ def entity_body(src: Sources, values: list[tuple[str, Value, str]]) -> str:
             f"SELECT v.opportunity_id || '|' || v.entity_key AS {rid}, v.opportunity_id AS opportunity_id{cols}\n"
             f"FROM {grouped}"
         )
-    join = f"\n  LEFT JOIN {grouped} ON v.opportunity_id = e.opportunity_id AND v.entity_key = e.entity_id"
+    join = (
+        f"\n  LEFT JOIN {grouped} ON v.opportunity_id || '|' || v.entity_key = e.opportunity_id || '|' || e.entity_id"
+    )
     return (
         f"SELECT e.opportunity_id || '|' || e.entity_id AS {rid}, e.opportunity_id AS opportunity_id{cols}\n"
         f"FROM {_ENTITY} e{join if grouped else ''}\nWHERE e.entity_id IS NOT NULL"
@@ -534,6 +540,7 @@ def check(src: Sources, opps) -> dict:
         def types(sql: str) -> dict[str, str]:
             return {d[0]: _TYPE_NAMES[d[1]] for d in run(sql).description if d[1] in _TYPE_NAMES}
 
+        engine.plan_for_fresh_rows(cursor)
         layer1 = types(f"\nSELECT * FROM (\n{visit_sql}\n) AS layer1 LIMIT 0")
         by_name = types(f"\nSELECT * FROM (\n{official}\n) AS official LIMIT 0")
         leaf_types = {leaf: by_name[n] for leaf, n in names.items() if n in by_name}
