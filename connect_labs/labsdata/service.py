@@ -922,7 +922,7 @@ def _from_stored_rows(run, decision):
             raise
         # The visits decide whether the SQL is wrong: its error is the one to report.
         logger.info("labsdata: a query over stored indicators did not run (%s)", e.code)
-        return None, replace(decision, plan=None, reason="unsupported")
+        return None, replace(decision, plan=None, reason="did_not_run")
 
 
 def _run_indicators(run, decision, semantic, sql: str):
@@ -939,7 +939,12 @@ def _run_indicators(run, decision, semantic, sql: str):
             logger.info("labsdata: a query over only its own fields did not run (%s)", e.code)
         except Exception:  # noqa: BLE001 -- every field answers
             logger.warning("labsdata: could not cut a query's fields to what it needs", exc_info=True)
-    return (run() if result is None else result), decision
+    if result is None:
+        result = run()
+    if decision is not None and decision.reason == "did_not_run":
+        # The SQL was right, so what labs wrote over the stored rows was not.
+        logger.warning("labsdata: a query over stored indicators did not run, and over the visits it did")
+    return result, decision
 
 
 def add_pipeline_fields(caller: Caller, space: OpenSpace, pipeline_id: int, names: list[str]) -> dict:

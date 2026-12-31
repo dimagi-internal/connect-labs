@@ -306,7 +306,8 @@ def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(sel
         raise engine.QueryError("invalid_sql", "column does not exist")
 
     result, after = service._from_stored_rows(run, decision)
-    assert result is None and after.plan is None and after.reason == "unsupported"
+    assert result is None and after.plan is None and after.reason == "did_not_run"
+    assert "went wrong" in origin.of(selection, {"sem_baby"}, [], after)["indicators"]["why"]
 
     def slow(**kw):
         raise engine.QueryError("timeout", "too long")
@@ -404,6 +405,27 @@ def test_a_query_is_answered_the_quickest_way_that_works(selection):
         tried.clear()
         result, _ = service._run_indicators(run, stored_indicators.decide(selection, SQL), selection.semantic, SQL)
         assert result == "rows" and tried == ways
+
+
+def test_stored_rows_that_fail_where_the_visits_answer_are_labs_fault_and_logged_so(selection, caplog):
+    stored_indicators.run_check(selection)
+
+    def run(stored=None):
+        if isinstance(stored, stored_indicators.Plan) or wrong_sql:
+            raise engine.QueryError("invalid_sql", "no")
+        return "rows"
+
+    def warned():
+        caplog.clear()
+        return service._run_indicators(run, stored_indicators.decide(selection, SQL), selection.semantic, SQL)
+
+    wrong_sql = False
+    assert warned()[1].reason == "did_not_run"
+    assert [r.name for r in caplog.records if r.levelname == "WARNING"] == [service.__name__]
+    wrong_sql = True  # the person's own mistake: their error, and nothing for labs to fix
+    with pytest.raises(engine.QueryError):
+        warned()
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
 
 
 def test_two_visits_on_one_day_are_put_in_visit_id_order(selection):

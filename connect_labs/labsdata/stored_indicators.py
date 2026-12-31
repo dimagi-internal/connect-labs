@@ -1003,7 +1003,7 @@ class Decision:
 
     plan: Plan | None
     #: stored, or why not: unavailable, not_built, checking, failed, as_of, not_stored, differs,
-    #: unsupported.
+    #: unsupported, did_not_run.
     reason: str
     state: State | None = None
     src: Sources | None = None
