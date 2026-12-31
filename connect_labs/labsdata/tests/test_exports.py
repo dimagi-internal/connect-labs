@@ -793,3 +793,49 @@ def test_an_export_built_before_dates_moved_together_is_not_signed_off(
     export.save(update_fields=["checks"])
     res = _sign(ann, space, export.pk)
     assert res.status_code == 409 and res.json()["error"] == "built_before_dates_moved"
+
+
+@pytest.mark.parametrize("why, status", [("deleted", 404), ("refused", 404), ("connect_down", 503)])
+def test_a_workflow_that_cannot_be_read_is_an_answer_on_every_route(people, space, monkeypatch, why, status):
+    from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+    from connect_labs.labsdata import pipelines, spaces
+    from connect_labs.labsdata.models import DataSpace
+    from connect_labs.labsdata.workflow_context import WorkflowNotFound
+
+    errors = {
+        "deleted": WorkflowNotFound("No workflow 5 readable in that scope."),
+        "refused": LabsAPIError("no", status_code=403),
+        "connect_down": LabsAPIError("bad gateway", status_code=502),
+    }
+
+    def unreadable(*a, **k):
+        raise errors[why]
+
+    monkeypatch.setattr(pipelines, "workflow_selection", unreadable)
+    DataSpace.objects.filter(pk=space).update(workflow={"id": 5, "opportunity_id": O1.id})
+    ann = _client(people["ann"])
+    for url in (
+        _api(space),
+        _api(space, "exports/"),
+        _api(space, "exports/1/download/"),
+        f"/labs/data/space/{space}/",
+        f"/labs/data/space/{space}/exports/",
+    ):
+        assert ann.get(url).status_code == status, url
+    # A selection nobody saved, read through the same workflow.
+    body = {"workflow": {"id": 5, "opportunity_id": O1.id}, "sql": "SELECT 1"}
+    assert _post(ann, "/labs/data/api/query/", body).status_code == status
+    assert spaces._passes_data_rule(DataSpace.objects.get(pk=space), people["ann"]) is False
+
+
+def test_the_exports_page_says_when_the_spaces_workflow_moved(people, space, monkeypatch):
+    from connect_labs.labsdata import spaces
+
+    def moved(*a, **k):
+        raise spaces.SpaceChanged([O2.id], [])
+
+    monkeypatch.setattr(spaces, "open", moved)
+    ann = _client(people["ann"])
+    for url in (f"/labs/data/space/{space}/exports/", _api(space, "exports/1/download/")):
+        res = ann.get(url)
+        assert res.status_code == 409 and "Update the space's sources" in res.content.decode()

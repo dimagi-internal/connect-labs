@@ -234,7 +234,10 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
             raise scope.ScopeError(
                 "bad_scope", "choose a workflow, or programs and opportunities -- a workflow brings its own"
             )
+        from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+
         from .pipelines import workflow_selection
+        from .workflow_context import WorkflowNotFound
 
         try:
             chosen = workflow_selection(
@@ -247,6 +250,13 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
             )
         except (KeyError, TypeError, ValueError) as e:
             raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
+        except LabsAPIError as e:
+            if e.status_code in (403, 404):  # Connect's own "not yours" or "no such record"
+                raise WorkflowNotFound(f"No workflow {workflow['id']} readable in that scope.") from e
+            # Connect could not say, which is no answer about the person or the workflow.
+            raise scope.ScopeError(
+                "scopes_unavailable", "Connect could not be asked for this workflow just now. Try again shortly."
+            ) from e
         return Selection(
             opportunities=chosen.opportunities,
             workflow=chosen.workflow,
@@ -392,10 +402,13 @@ def _holds(space: DataSpace, held: scopes.Holdings) -> bool:
 
 
 def _data_rule(caller: Caller, space: DataSpace):
-    """Rules 1 and 2 for this caller: ``(frozen, selection, held)``, else ``SpaceNotFound``.
+    """Rules 1 and 2 for this caller: ``(frozen, selection, held)``, else ``SpaceNotFound`` --
+    also when its workflow was deleted or is one they cannot read.
 
-    Raises ``scope.ScopeError("scopes_unavailable")`` when what the caller holds cannot be
-    established (never read as "they hold nothing")."""
+    Raises ``scope.ScopeError("scopes_unavailable")`` when what the caller holds, or the
+    workflow, cannot be established (never read as "they hold nothing")."""
+    from .workflow_context import WorkflowNotFound
+
     if not space.opportunity_ids:
         raise SpaceNotFound()
     try:
@@ -411,6 +424,8 @@ def _data_rule(caller: Caller, space: DataSpace):
         selection = frozen
         if space.workflow:
             selection = _resolve(caller, workflow=dict(space.workflow))
+    except WorkflowNotFound as e:
+        raise SpaceNotFound() from e
     except scope.ScopeError as e:
         if e.code in _NOT_YOURS:
             raise SpaceNotFound() from e
