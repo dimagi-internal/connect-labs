@@ -193,7 +193,9 @@ def test_the_load_step_loads_what_is_missing_in_its_own_request(client, person):
             data=json.dumps({"opps": "1,2"}),
             content_type="application/json",
         )
-    assert resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and called == [page.loads.PAGE_WAIT_SECONDS]
+    assert (
+        resp.status_code == 200 and resp.json()["opportunities"] == [1, 2] and called == [page.loads.PAGE_WAIT_SECONDS]
+    )
     assert resp.json()["pending"] == 1
 
 
