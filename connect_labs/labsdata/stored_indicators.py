@@ -42,7 +42,7 @@ from . import engine, pipelines, semantic_relations
 logger = logging.getLogger(__name__)
 
 #: Part of every record's key: raise it when what is compared, or how, changes.
-CHECK_VERSION = 2
+CHECK_VERSION = 3
 CHECK_TIMEOUT_MS = 180_000
 #: A record outlives the longest a pipeline's rows are held (a working day).
 RECORD_SECONDS = 26 * 3600
@@ -323,7 +323,9 @@ def _from_entity_row(src: Sources, sql: str, kind: str, layer1_types: dict[str, 
     ordered_only = "ARRAY_AGG(" in plain and not plain.startswith("(ARRAY_AGG(VISIT_DATE")
     if "visit_date" in columns and not ordered_only:
         return []
-    fields = src.fields_of(columns - {"visit_date"})
+    if ordered_only:
+        columns -= {"visit_date", "visit_id"}
+    fields = src.fields_of(columns)
     if fields is None or len(fields) != 1:
         return []
     name = next(iter(fields))

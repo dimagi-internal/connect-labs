@@ -71,6 +71,17 @@ INDICATOR_COLUMNS: list[tuple[str, str, str]] = [
 _HAVERSINE = re.compile(r"(?<![\w.])haversine_meters\s*\(")
 
 
+#: "The latest visit's value", with nothing said about two visits on one day.
+_BY_DATE = re.compile(r"\bORDER\s+BY\s+visit_date(\s+ASC|\s+DESC)?(?=\s*\))", re.IGNORECASE)
+
+
+def _settle_ties(sql: str) -> str:
+    """``sql`` with two visits on one day put in visit-id order, as a pipeline's ``first`` and
+    ``last`` are (``query_builder``). Left open, Postgres takes whichever row it meets first, so
+    one figure could change with the other columns a query happens to read."""
+    return _BY_DATE.sub(lambda m: f"{m[0]}, visit_id{m[1] or ''}", sql)
+
+
 class NotOffered(Exception):
     """The workflow is graded by a registry, but its relations cannot be offered here: why."""
 
@@ -93,6 +104,12 @@ class SemanticRelations:
     #: The workflow's pipelines the registry reads (``_built_from``).
     built_from: list[dict] = field(default_factory=list)
     _catalog: list[dict] | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        aggregates = self.props_doc.get("aggregates")
+        if aggregates:
+            settled = [{**a, "sql": _settle_ties(a["sql"])} for a in aggregates]
+            self.props_doc = {**self.props_doc, "aggregates": settled}
 
     @property
     def names(self) -> tuple[str, str]:

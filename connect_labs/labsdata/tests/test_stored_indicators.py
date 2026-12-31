@@ -406,6 +406,20 @@ def test_a_query_is_answered_the_quickest_way_that_works(selection):
         assert result == "rows" and tried == ways
 
 
+def test_two_visits_on_one_day_are_put_in_visit_id_order(selection):
+    """The latest visit's answer, when the latest day has several: the highest visit id's, as a
+    pipeline's ``last`` is, whatever else the query reads."""
+    RawVisitCache.objects.update(visit_date=timezone.now().date())
+    latest: dict = {}
+    for v in RawVisitCache.objects.order_by("visit_id"):
+        hours = v.form_json["form"]["kmc_24-hour_recall"]
+        latest[f"{v.opportunity_id}|{v.entity_id}"] = float(hours["total_kmc_hours"])
+    sql = "SELECT baby_id, s2s_last_h FROM sem_baby"
+    only = stored_indicators.from_visits(selection.semantic, sql)
+    for stored in (only, None):
+        assert {r["baby_id"]: float(r["s2s_last_h"]) for r in _rows(selection, sql, stored=stored)} == latest
+
+
 def test_a_pipelines_own_row_filter_is_kept(selection):
     """The extraction ignores a filter on a field it lacks, so a filtered field is never cut."""
     config = selection.semantic.pipeline_config
