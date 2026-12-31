@@ -23,8 +23,10 @@ from . import engine, stored_indicators
 
 logger = logging.getLogger(__name__)
 
-_CANNOT_EDIT = "You can't change this pipeline from your account. Ask someone who manages the program or "
+_CANNOT_EDIT = (
+    "You can't change this pipeline from your account. Ask someone who manages the program or "
     "opportunity it belongs to."
+)
 
 
 def _open(token: str, user, home: dict):
