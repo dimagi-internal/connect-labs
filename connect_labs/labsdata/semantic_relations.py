@@ -399,7 +399,7 @@ def describe(sem: SemanticRelations) -> dict:
             "note": (
                 "The workflow's pipelines these figures are built from, by alias. A query reads the rows those "
                 "pipelines already stored where labs has checked that they give the same value for every "
-                f"{sem.entity_label} (about a second), and works the figures out from `visits` otherwise (about ten); "
+                f"{sem.entity_label} (about a second), and works the figures out from `visits` otherwise; "
                 "the numbers are the same either way, so a p_ relation with no current rows does not affect them. "
                 "`stored_rows` says which indicators are read which way, and the result's `origin` what a query "
                 "read. semantic_registry_explain gives one indicator's whole chain."

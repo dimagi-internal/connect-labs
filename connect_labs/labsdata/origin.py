@@ -25,6 +25,10 @@ _WHY = {
         "so the visits are used."
     ),
     "unsupported": "Part of this query is only ever worked out from the visits.",
+    "differs": (
+        "The workflow's pipelines record some values differently from the indicators' definitions ({apart}), "
+        "so this comes from the visits."
+    ),
     "not_stored": "The workflow's pipelines do not hold everything this query needs, so it comes from the visits.",
 }
 
@@ -69,12 +73,17 @@ def of(selection, named, reads: list[dict], decision: stored.Decision | None, ta
         out.append({"kind": "table", "name": name, "for": [name], "as_of": t.get("built_at"), "stale": t.get("stale")})
     origin: dict = {"read": out}
     if governed and decision is not None:
-        why = _WHY[decision.reason].format(one=semantic.entity_label)
+        why = _WHY[decision.reason].format(one=semantic.entity_label, apart=_apart(decision))
         origin["indicators"] = {"from": "pipelines" if from_rows else "visits", "reason": decision.reason, "why": why}
         fields = _would_help(decision)
         if fields:
             origin["indicators"]["suggestion"] = fields
     return origin
+
+
+def _apart(decision: stored.Decision) -> str:
+    """"reg_date for 12 of 340, birth_weight_g for 3 of 340", the first three."""
+    return ", ".join(f"{d['name']} for {d['entities']:,} of {d['of']:,}" for d in decision.apart[:3])
 
 
 def built_at(relations, opps) -> dict[str, str]:

@@ -638,7 +638,7 @@ def run_query(
         stored=stored,
     )
     columns, types, rows = _execute_typed(
-        q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants, fresh_rows=stored is not None
+        q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants, fresh_rows=getattr(stored, "fresh_rows", False)
     )
     truncated = len(rows) > q.cap
     return QueryResult(
@@ -680,7 +680,7 @@ def explain_query(
         q.grants,
         statement_timeout_ms,
         q.kept_grants,
-        fresh_rows=stored is not None,
+        fresh_rows=getattr(stored, "fresh_rows", False),
     )
     plan = rows[0][0] if rows and rows[0] else []
     return json.loads(plan) if isinstance(plan, str) else plan

@@ -2150,6 +2150,21 @@ describe('where the data comes from', () => {
       (b) => b.textContent === name,
     );
 
+  it('says, closed, where a pipeline records a value the indicators define otherwise', async () => {
+    const { document } = mount({
+      describes: describes({
+        stored: [],
+        differs: [{ name: 'reg_date', entities: 1006, of: 13435 }],
+      }),
+    });
+    await settle();
+    const line = [...card(document).querySelectorAll('details')].find((d) =>
+      d.textContent.includes('Where the pipelines and the indicators differ'),
+    );
+    expect(line.open).toBe(false);
+    expect(line.textContent).toContain('reg_date for 1,006 of 13,435');
+  });
+
   it('names the visits and each pipeline, when each was read, and which indicators use them', async () => {
     const { document } = mount({ describes: describes() });
     await settle();
