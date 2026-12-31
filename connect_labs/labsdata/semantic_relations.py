@@ -15,7 +15,9 @@ explains in a week, because nothing let a query name the semantic layer.
 ``compiler.compile_props_sql`` (what ``runtime.evaluate_with_cases`` materialises for a saved
 run) and Layer 3 ``compiler._rollup_select`` over it: the chain a run grades, so the number a
 query reads is the number the run reports (``tests/test_semantic_relations.py`` pins one both
-ways).
+ways). One thing can differ: where a definition takes the latest (or first) visit's value and an
+entity has several visits on that day, a query always takes them in visit-id order
+(``_settle_ties``), and a run takes whichever Postgres meets first.
 
 **The sandbox is the query's own.** These are CTEs of the one statement ``engine`` runs, so
 they read as ``labs_data_reader`` under the same row-level grants, read-only, time-boxed,
@@ -72,7 +74,9 @@ _HAVERSINE = re.compile(r"(?<![\w.])haversine_meters\s*\(")
 
 
 #: "The latest visit's value", with nothing said about two visits on one day.
-_BY_DATE = re.compile(r"\bORDER\s+BY\s+visit_date(\s+ASC|\s+DESC)?(?=\s*\))", re.IGNORECASE)
+_BY_DATE = re.compile(
+    r"\bORDER\s+BY\s+visit_date(\s+ASC|\s+DESC)?(\s+NULLS\s+(?:FIRST|LAST))?(?=\s*\))", re.IGNORECASE
+)
 
 
 def _settle_ties(sql: str) -> str:
