@@ -49,16 +49,17 @@ def strictest(settings) -> str:
 
 
 def _field_paths(config, name: str) -> list[str] | None:
-    """Every path a pipeline field's value can come from or be chosen by: its own, and its
-    ``conditional_paths``, which are read first when their condition holds."""
+    """Every path a pipeline field's value can come from or be chosen by: its own, its
+    ``conditional_paths``, which are read first when their condition holds, and those of its filter."""
     for f in getattr(config, "fields", None) or []:
         if f.name == name:
             paths = list(getattr(f, "paths", None) or []) or ([f.path] if getattr(f, "path", "") else [])
+            chosen_by = [getattr(f, "filter_path", "") or "", *(getattr(f, "filter_paths", None) or [])]
             for when in getattr(f, "conditional_paths", None) or []:
                 paths += when["paths"]
-                # Transport metadata (the form's own name) is no answer, and no entry holds it.
-                if not classify.is_envelope_path(when["when_path"]):
-                    paths.append(when["when_path"])
+                chosen_by.append(when["when_path"])
+            # Transport metadata (the form's own name) is no answer, and no entry holds it.
+            paths += [p for p in chosen_by if p and not classify.is_envelope_path(p)]
             return list(dict.fromkeys(paths))
     return None
 

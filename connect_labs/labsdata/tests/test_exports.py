@@ -637,6 +637,14 @@ def test_a_property_inherits_from_the_paths_a_condition_reads_too():
     out = lineage.compute(entries, props_doc, {"children": config})
     assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}
 
+    # A field counted only where another has some value says what that other one was.
+    def filtered(name, **by):
+        return FieldComputation(name=name, path="form.place", aggregation="first", filter_value="x", **by)
+
+    config = _Config(filtered("place", filter_path="form.ward"), filtered("other", filter_paths=["form.kind"]))
+    out = lineage.compute(entries, props_doc, {"children": config})
+    assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}
+
 
 def _built(client, sid, capture) -> SpaceExport:
     with capture(execute=True):
