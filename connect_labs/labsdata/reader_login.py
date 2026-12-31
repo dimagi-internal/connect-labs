@@ -19,7 +19,8 @@ One statement, two connections:
 The login is turned on lazily: if the reader cannot log in (a fresh role is
 NOLOGIN; a rotated secret is a new password), the app sets ``LOGIN`` and the
 configured password on the role, as a SCRAM verifier so the password itself is
-never sent, and tries once more.
+never sent, and tries once more. A database that has no connection to spare is
+``Busy`` instead: setting the login would not help, and the role is left alone.
 """
 
 from __future__ import annotations
@@ -50,6 +51,15 @@ GRANT_MARGIN_S = 30
 #: libpq parameters of the app's connection a reader connection reuses: where the
 #: database is and how to reach it, never who to be or what to set.
 _WHERE_KEYS = ("database", "dbname", "host", "port", "sslmode", "sslrootcert", "target_session_attrs")
+
+
+#: What Postgres or the driver says when there was no connection to be had. Told apart by the
+#: words: an error before the session starts carries no SQLSTATE.
+_NO_CONNECTION_TO_SPARE = ("too many connections", "too many clients", "remaining connection slots", "timeout expired")
+
+
+class Busy(psycopg2.OperationalError):
+    """No connection to spare: the same call can work in a moment."""
 
 
 def configured() -> bool:
@@ -84,16 +94,24 @@ def _where() -> dict:
     return out
 
 
+def _connect(**who):
+    try:
+        return psycopg2.connect(**_where(), **who)
+    except psycopg2.OperationalError as e:
+        if any(words in str(e) for words in _NO_CONNECTION_TO_SPARE):
+            raise Busy(str(e).strip()) from e
+        raise
+
+
 def _app_connection():
     params = connection.get_connection_params()
-    conn = psycopg2.connect(**_where(), user=params.get("user"), password=params.get("password"))
+    conn = _connect(user=params.get("user"), password=params.get("password"))
     conn.autocommit = True
     return conn
 
 
 def _reader_connection(token: str):
-    return psycopg2.connect(
-        **_where(),
+    return _connect(
         user=ROLE,
         password=settings.LABSDATA_READER_PASSWORD,
         options=f"-c labsdata.token={token}",
@@ -114,6 +132,8 @@ def ensure_login() -> None:
 def _connect_reader(token: str):
     try:
         return _reader_connection(token)
+    except Busy:
+        raise
     except psycopg2.OperationalError as first:
         logger.info("labsdata: the reader could not log in (%s); setting its login", str(first).strip())
     try:

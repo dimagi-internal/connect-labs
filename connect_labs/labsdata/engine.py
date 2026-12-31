@@ -127,6 +127,7 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
     "timeout": ("capacity", False, "narrow_or_aggregate"),
     "read_only": ("sql", False, "fix_query"),
     "query_failed": ("internal", True, "retry_once_then_stop"),
+    "busy": ("capacity", True, "retry_once_then_stop"),
     "no_opportunities": ("scope", False, "choose_opportunities"),
     "unknown_visits": ("scope", False, "check_visit_ids"),
     "not_drillable": ("sql", False, "fix_query"),
@@ -288,6 +289,9 @@ def _seconds(ms: int) -> str:
 
 
 def _classify(exc: DatabaseError | psycopg2.Error, statement_timeout_ms: int | None = None) -> QueryError:
+    if isinstance(exc, reader_login.Busy):
+        logger.warning("labsdata: no database connection to spare: %s", exc)
+        return QueryError("busy", "The database is busy right now. Try again in a minute.")
     cause = exc.__cause__ or exc
     code = getattr(cause, "pgcode", None) or ""
     if code == "57014":
