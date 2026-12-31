@@ -26,6 +26,7 @@ import hashlib
 import logging
 import re
 import time
+from dataclasses import replace
 
 from connect_labs.audit_trail.models import Action, Outcome
 from connect_labs.audit_trail.service import record
@@ -40,11 +41,13 @@ from . import (
     indicator_offer,
     limits,
     loads,
+    origin,
     pipelines,
     query_advice,
     scope,
     semantic_relations,
     spaces,
+    stored_indicators,
 )
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -438,7 +441,7 @@ def describe(
         "registries": registries,
         # What this space gives, chosen or not: the same object the page's agent is held to.
         **({"access": access.of(caller, space).as_dict()} if include_registries else {}),
-        **_semantic_entry(selection, registries, offers),
+        **_semantic_entry(selection, registries, offers, _ask_for_check(caller, space)),
         "answering_rules": guidance.AGENT_RULES if withheld else guidance.ANSWERING_RULES,
         "verifying_a_workflow": guidance.VERIFYING_A_WORKFLOW,
         "sql_notes": guidance.SQL_NOTES,
@@ -446,13 +449,18 @@ def describe(
     }
 
 
-def _semantic_entry(selection, registries: list[dict], offers: list[dict] = ()) -> dict:
+def _semantic_entry(selection, registries: list[dict], offers: list[dict] = (), on_unchecked=None) -> dict:
     """``semantic``: the governed measures as relations (``semantic_relations.describe``), or --
     when a registry covers these opportunities but the space has none -- how to get them.
     Structure and definitions only: no values."""
     sem = getattr(selection, "semantic", None)
     if sem is not None:
-        return {"semantic": semantic_relations.describe(sem)}
+        try:
+            rows = stored_indicators.overview(selection, on_unchecked=on_unchecked)
+        except Exception:  # noqa: BLE001 -- a pointer, never a failed describe
+            logger.warning("labsdata: could not say which indicators are stored", exc_info=True)
+            rows = None
+        return {"semantic": {**semantic_relations.describe(sem), **({"stored_rows": rows} if rows else {})}}
     not_offered = getattr(selection, "not_offered", None) or []
     why = next((n["reason"] for n in not_offered if n.get("semantic_registry")), None)
     if why:
@@ -489,6 +497,7 @@ def _pipeline_relations(selection, withheld: bool) -> dict:
         return {}
     columns = engine.pipeline_fields(selection.opportunities, selection.relations)
     status = {} if withheld else engine.pipeline_status(selection.opportunities, selection.relations)
+    built = {} if withheld else origin.built_at(selection.relations, selection.opportunities)
     out = {}
     for rel in selection.relations:
         entry = {
@@ -500,6 +509,7 @@ def _pipeline_relations(selection, withheld: bool) -> dict:
         if not withheld:
             counts = status.get(rel.name, {})
             entry["rows_by_opportunity"] = counts
+            entry["built_at"] = built.get(rel.name)
             entry["stale_opportunities"] = sorted(o for o, n in counts.items() if not n)
         out[rel.name] = entry
     if not withheld:
@@ -769,10 +779,11 @@ def query(
     # Before the query and again after it, so neither a load that ends nor a copy cleared while it runs is
     # reported as read by it.
     reads = fields.reads(opps)
+    decision = _indicators_from(caller, space, text, as_of)
     started = time.monotonic()
-    try:
-        _refuse_unbuilt_tables(sql, space)
-        result = engine.run_query(
+
+    def run(**stored):
+        return engine.run_query(
             opps,
             sql,
             max_rows=max_rows,
@@ -781,7 +792,14 @@ def query(
             # as_of grades only the semantic relations, so it travels with them.
             **({"semantic": semantic, "as_of": as_of} if semantic is not None else {}),
             kept=kept_tables,
+            **stored,
         )
+
+    try:
+        _refuse_unbuilt_tables(sql, space)
+        result, decision = _from_stored_rows(run, decision)
+        if result is None:
+            result = run()
     except engine.QueryError as e:
         record(
             Action.LIST,
@@ -799,6 +817,8 @@ def query(
     if _reads_visits(meta["relations"]):
         reads = fields.reads_during(reads, fields.reads(opps))
     meta["elapsed_ms"] = result.elapsed_ms
+    if decision is not None:
+        meta["indicators_from"] = decision.reason
     for o in opps:
         record(
             Action.LIST,
@@ -853,6 +873,7 @@ def query(
             if kept_note["note"]:
                 out["stale_tables"] = kept_note["stale"]
                 out["notes"] = [kept_note["note"], *out.get("notes", [])]
+    out["origin"] = origin.of(selection, meta["relations"], reads, decision, out.get("kept_tables"))
     missing_note = _visits_missing_note(reads, meta["relations"])
     if missing_note:
         out["notes"] = [missing_note, *out.get("notes", [])]
@@ -868,6 +889,48 @@ def query(
                 *slow,
             ]
     return shape_for_agent(out) if (for_agent and shaped) else out
+
+
+def _indicators_from(caller: Caller, space: OpenSpace, sql: str, as_of) -> stored_indicators.Decision | None:
+    """How ``sql``'s semantic relations will be read (``stored_indicators.decide``); None when it
+    names none. Asks for the check of data that has not been checked. Never fails the query."""
+    selection = space.selection
+    if not semantic_relations.named_in(sql, getattr(selection, "semantic", None)):
+        return None
+    try:
+        return stored_indicators.decide(selection, sql, as_of, on_unchecked=_ask_for_check(caller, space))
+    except Exception:  # noqa: BLE001 -- the visits answer
+        logger.warning("labsdata: could not decide how to read the indicators", exc_info=True)
+        return stored_indicators.Decision(None, "failed")
+
+
+def _ask_for_check(caller: Caller, space: OpenSpace):
+    user = caller.user or getattr(getattr(caller, "request", None), "user", None)
+    return lambda src, st: stored_indicators.request_check(src, st, user, space)
+
+
+def _from_stored_rows(run, decision):
+    """``(result, decision)`` read from the pipelines' stored rows, or ``(None, decision)`` to read
+    the visits: no plan, the statement did not run, or the rows were replaced while it did."""
+    if decision is None or decision.plan is None:
+        return None, decision
+    try:
+        result = run(stored=decision.plan)
+        if decision.plan.still_current():
+            return result, decision
+        return None, replace(decision, plan=None, reason="checking")
+    except engine.QueryError as e:
+        if e.code == "timeout":  # the visits take longer still
+            raise
+        # The visits decide whether the SQL is wrong: its error is the one to report.
+        logger.info("labsdata: a query over stored indicators did not run (%s)", e.code)
+        return None, replace(decision, plan=None, reason="unsupported")
+
+
+def add_pipeline_fields(caller: Caller, space: OpenSpace, pipeline_id: int, names: list[str]) -> dict:
+    from . import pipeline_fields
+
+    return pipeline_fields.add(caller, _held(space), _token(caller), pipeline_id, names)
 
 
 def _visits_in_scope(opps) -> int:
@@ -913,9 +976,10 @@ def explain(
         **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
         **({"space_id": space.id} if space.saved else {}),
     }
-    try:
+
+    def estimate(**stored):
         semantic = getattr(selection, "semantic", None)
-        plan = engine.explain_query(
+        return engine.explain_query(
             opps,
             sql,
             max_rows=max_rows,
@@ -924,7 +988,13 @@ def explain(
             # The sem_* relations plan like any other (data_query's own statement).
             **({"semantic": semantic} if semantic is not None else {}),
             kept=_kept(space),
+            **stored,
         )
+
+    try:
+        plan, _decision = _from_stored_rows(estimate, _indicators_from(caller, space, text, None))
+        if plan is None:
+            plan = estimate()
     except engine.QueryError as e:
         record(
             Action.LIST,

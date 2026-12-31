@@ -1,0 +1,461 @@
+"""Indicators read from a workflow's stored pipeline rows give the number the visits give.
+
+Real rows both ways: the KMC program report's own two pipeline schemas are run over raw visits by
+the pipeline backend, exactly as a run stores them, and every query is made as the reader role.
+The visits' answer is always the reference.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import random
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+from django.core.cache import cache
+from django.utils import timezone
+
+from connect_labs.labs.analysis.backends.sql.models import ComputedEntityCache, ComputedVisitCache, RawVisitCache
+from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+from connect_labs.labsdata import engine, origin, pipeline_fields, semantic_relations, service, stored_indicators
+from connect_labs.labsdata.pipelines import PipelineRelation
+from connect_labs.labsdata.scope import Opportunity
+from connect_labs.semantic.runtime import load_deployment_facts, load_registry
+from connect_labs.semantic.tests.test_end_to_end import _config
+from connect_labs.workflow.templates.kmc_programme_metrics import CASE_PROPERTIES_SCHEMA, WEIGHT_SERIES_SCHEMA
+
+pytestmark = pytest.mark.django_db
+
+OPPS = [Opportunity(id=999301, name="First", llo="A"), Opportunity(id=999302, name="Second", llo="B")]
+CHILDREN, WEIGHTS = 999311, 999312
+
+
+@pytest.fixture(autouse=True)
+def _clean_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def _visits(opp: int, seed: int, babies: int = 40) -> list[RawVisitCache]:
+    """Babies with the mess real ones have: deaths, referrals, missed answers, two workers,
+    weights that do not make sense, a second visit on one day."""
+    rng = random.Random(seed)
+    today = timezone.now().date()
+    rows = []
+    for b in range(babies):
+        first = today - dt.timedelta(days=rng.randint(5, 150))
+        weight = rng.uniform(1.1, 2.6)
+        birth = "" if rng.random() < 0.1 else f"{weight:.3f}"
+        for i in range(rng.randint(1, 7)):
+            day = min(today, first + dt.timedelta(days=0 if i == 1 and b % 9 == 0 else i * rng.randint(3, 9)))
+            weight += rng.uniform(-0.05, 0.25)
+            form = {
+                "@name": "Child Registration Form" if i == 0 else "KMC Visit",
+                "kmc_beneficiary_case_id": f"baby-{b}",
+                "anthropometric": {"child_weight_visit": f"{rng.choice([round(weight, 1), weight, 9.9]):.3f}"},
+                "child_alive": rng.choice(["yes"] * 9 + ["no", ""]),
+                "danger_signs_checklist": {
+                    "jaundice_grp": {"jaundice": rng.choice(["yes", "no", "no"])},
+                    "child_referred": rng.choice(["yes", "no", ""]),
+                },
+                "kmc_24-hour_recall": {
+                    "kmc_hours": str(rng.randint(0, 20)),
+                    "total_kmc_hours": str(rng.randint(0, 24)),
+                },
+            }
+            if i == 0:
+                form["reg_date"] = first.isoformat()
+                form["child_details"] = {
+                    "birth_weight_group": {"child_weight_birth": birth},
+                    "birth_weight_reg": {"child_weight_reg": f"{weight * rng.choice([1, 0.95]):.3f}"},
+                    "child_age_at_reg_discharge_date": str(rng.randint(0, 6)),
+                }
+                form["mothers_details"] = {"gestational_age_at_birth_lmp": str(rng.randint(26, 41))}
+            rows.append(
+                RawVisitCache(
+                    opportunity_id=opp,
+                    pipeline_id=USER_VISITS_RAW_SLOT,
+                    visit_count=1,
+                    expires_at=timezone.now() + dt.timedelta(hours=6),
+                    visit_id=f"{opp}-{b}-{i}",
+                    username=rng.choice(["asha", "asha", "ravi"]),
+                    entity_id=f"baby-{b}",
+                    entity_name=f"Baby {b}",
+                    visit_date=day,
+                    status="approved",
+                    form_json={"form": form},
+                )
+            )
+    for r in rows:
+        r.visit_count = len(rows)
+    return rows
+
+
+def _run_pipelines(children, weights):
+    """Both pipelines run and stored for every opportunity, by the backend a workflow run uses."""
+    from connect_labs.labs.analysis.backends.sql.backend import SQLBackend
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+
+    backend = SQLBackend()
+    for o in OPPS:
+        n = RawVisitCache.objects.filter(opportunity_id=o.id).count()
+        backend._process_entity_level(children, o.id, n, SQLCacheManager(o.id, children, pipeline_id=CHILDREN))
+        backend._process_visit_level(weights, o.id, n, SQLCacheManager(o.id, weights, pipeline_id=WEIGHTS))
+
+
+def _selection(children_schema=CASE_PROPERTIES_SCHEMA, weights_schema=WEIGHT_SERIES_SCHEMA):
+    from connect_labs.labs.analysis.utils import get_config_hash
+
+    children, weights = _config(children_schema, CHILDREN), _config(weights_schema, WEIGHTS)
+    props, inds = load_registry("kmc")
+    sem = semantic_relations.SemanticRelations(
+        registry={"source": "disk", "name": "kmc"},
+        props_doc=props,
+        indicators_doc=inds,
+        llo_map={o.id: o.llo for o in OPPS},
+        settings=load_deployment_facts("kmc")["settings"],
+        pipeline_config=children,
+        extra_fields={"weight_g": weights},
+        entity="sem_baby",
+        entity_label="baby",
+        row_id="baby_id",
+        built_from=[{"alias": "children", "pipeline_id": CHILDREN, "name": "Children"}],
+    )
+    relations = [
+        PipelineRelation(
+            name=f"p_{alias}",
+            alias=alias,
+            pipeline_id=pid,
+            pipeline_name=alias.title(),
+            stage=stage,
+            config_hash=get_config_hash(config),
+            field_names=tuple(f.name for f in config.fields),
+            home=("program_id", 5),
+        )
+        for alias, pid, stage, config in (
+            ("children", CHILDREN, "entity", children),
+            ("visits", WEIGHTS, "visit_level", weights),
+        )
+    ]
+    selection = SimpleNamespace(opportunities=OPPS, relations=relations, semantic=sem, workflow=None)
+    return selection, children, weights
+
+
+@pytest.fixture
+def selection(db):
+    for i, o in enumerate(OPPS):
+        RawVisitCache.objects.bulk_create(_visits(o.id, seed=i))
+    chosen, children, weights = _selection()
+    _run_pipelines(children, weights)
+    return chosen
+
+
+def _rows(selection, sql, stored=None, as_of=None):
+    result = engine.run_query(
+        OPPS,
+        sql,
+        max_rows=5000,
+        relations=selection.relations,
+        semantic=selection.semantic,
+        stored=stored,
+        as_of=as_of,
+    )
+    return [dict(zip(result.columns, r)) for r in result.rows]
+
+
+def _same(selection, sql):
+    decision = stored_indicators.decide(selection, sql)
+    assert decision.plan is not None, (sql, decision.reason, decision.missing)
+    live, stored = _rows(selection, sql), _rows(selection, sql, stored=decision.plan)
+    assert live and stored == live, sql
+    return live
+
+
+def test_every_covered_indicator_is_the_visits_number(selection):
+    """At every grain, value, numerator, denominator and suppression alike."""
+    report = stored_indicators.run_check(selection)
+    assert report["kept"] and "unmatched" not in report, report
+    overview = stored_indicators.overview(selection)
+    assert overview["state"] == "ready"
+    covered = set(overview["stored"])
+    titles = {m["id"]: m["indicator"] for m in selection.semantic.catalog()}
+    # What a program asks for most, by measure: these must come from the stored rows.
+    for measure in ("started_cases", "lost_by_day_28", "mortality", "danger_sign_incidence", "mean_kmc_hours"):
+        assert titles[measure] in covered, (measure, report)
+    # The weight series too, from the visit-level pipeline.
+    assert titles["pct_impossible_weight_changes"] in covered and titles["pct_thin"] in covered
+    checked = 0
+    for indicator in sorted(covered):
+        checked += len(
+            _same(selection, f"SELECT * FROM sem_indicators WHERE indicator = '{indicator}' ORDER BY 1,2,3,4,5")
+        )
+    assert checked > len(covered) * 5
+    listed = ", ".join(f"'{i}'" for i in sorted(covered))
+    _same(selection, f"SELECT * FROM sem_indicators WHERE indicator IN ({listed}) ORDER BY 1,2,3,4,5,7")
+    assert len(covered) + len(overview["live"]) == len(selection.semantic.catalog())
+
+
+def test_the_entity_rows_are_the_same(selection):
+    stored_indicators.run_check(selection)
+    _same(
+        selection,
+        "SELECT baby_id, opportunity_id, username, llo, died, started, birth_weight_g FROM sem_baby ORDER BY 1",
+    )
+    _same(
+        selection,
+        "SELECT b.llo, COUNT(*) AS n, COUNT(v.visit_id) AS visits FROM sem_baby b "
+        "JOIN p_visits v ON b.baby_id = v.opportunity_id || '|' || v.baby_case_id "
+        "WHERE b.eligible_28d GROUP BY 1 ORDER BY 1",
+    )
+
+
+def test_the_suggested_fields_do_what_they_promise(selection):
+    """Copying the named fields across makes exactly the named indicators read stored rows, with
+    the same numbers. A suggestion that did not would cost its pipeline's owner for nothing."""
+    stored_indicators.run_check(selection)
+    before = stored_indicators.overview(selection)
+    more = before["suggestion"]
+    assert more["pipeline"]["id"] == WEIGHTS and more["add_fields"] and more["indicators"]
+    copied = [f for f in CASE_PROPERTIES_SCHEMA["fields"] if f["name"] in more["add_fields"]]
+    fuller = {**WEIGHT_SERIES_SCHEMA, "fields": WEIGHT_SERIES_SCHEMA["fields"] + copied}
+    changed, children, weights = _selection(weights_schema=fuller)
+    _run_pipelines(children, weights)
+    stored_indicators.run_check(changed)
+    after = stored_indicators.overview(changed)
+    assert set(after["stored"]) == set(before["stored"]) | set(more["indicators"])
+    for indicator in more["indicators"]:
+        _same(changed, f"SELECT * FROM sem_indicators WHERE indicator = '{indicator}' ORDER BY 1,2,3,4,5")
+
+
+def test_a_stored_value_that_differs_is_never_used(selection):
+    """One baby's stored hours changed: that indicator goes back to the visits, the rest stay."""
+    row = ComputedEntityCache.objects.filter(pipeline_id=CHILDREN).first()
+    row.aggregated_fields = {**row.aggregated_fields, "kmc_hours_mean": 99}
+    row.save()
+    report = stored_indicators.run_check(selection)
+    assert "kmc_hours_mean" in report["differs"]
+    by_measure = {m["id"]: m["indicator"] for m in selection.semantic.catalog()}
+    hours = f"SELECT value FROM sem_indicators WHERE indicator = '{by_measure['mean_kmc_hours']}'"
+    assert stored_indicators.decide(selection, hours).reason == "not_stored"
+    assert stored_indicators.decide(selection, "SELECT started FROM sem_baby").plan is not None
+
+
+def test_a_baby_missing_from_the_stored_rows_stops_all_of_them(selection):
+    ComputedEntityCache.objects.filter(pipeline_id=CHILDREN).first().delete()
+    assert stored_indicators.run_check(selection)["unmatched"] == 1
+    assert stored_indicators.decide(selection, "SELECT started FROM sem_baby").reason == "not_stored"
+
+
+SQL = "SELECT started FROM sem_baby"
+
+
+def test_unchecked_data_reads_the_visits_and_asks_for_the_check(selection):
+    asked = []
+    decision = stored_indicators.decide(selection, SQL, on_unchecked=lambda src, st: asked.append(st.key))
+    assert decision.reason == "checking" and len(asked) == 1
+
+
+def test_a_check_counts_only_for_the_copy_it_compared(selection):
+    stored_indicators.run_check(selection)
+    assert stored_indicators.decide(selection, SQL).plan is not None
+    # The visits were read from Connect again: same count, a newer copy.
+    RawVisitCache.objects.filter(opportunity_id=OPPS[0].id).update(created_at=timezone.now() + dt.timedelta(minutes=1))
+    assert stored_indicators.decide(selection, SQL).reason == "checking"
+
+
+def test_rows_replaced_while_it_runs_are_not_recorded(selection):
+    real = stored_indicators.check
+
+    def moved(src, opps):
+        out = real(src, opps)
+        ComputedVisitCache.objects.update(created_at=timezone.now() + dt.timedelta(minutes=1))
+        return out
+
+    with mock.patch.object(stored_indicators, "check", side_effect=moved):
+        stored_indicators.run_check(selection)
+    assert stored_indicators.decide(selection, SQL).reason == "checking"
+
+
+def test_expired_rows_and_earlier_dates_read_the_visits(selection):
+    stored_indicators.run_check(selection)
+    assert stored_indicators.decide(selection, SQL, as_of="2020-01-01").reason == "as_of"
+    ComputedEntityCache.objects.filter(opportunity_id=OPPS[1].id).update(expires_at=timezone.now())
+    assert stored_indicators.decide(selection, SQL).reason == "not_built"
+
+
+def test_a_check_that_fails_leaves_the_visits_answering(selection):
+    with mock.patch.object(stored_indicators, "check", side_effect=engine.QueryError("timeout", "slow")):
+        assert stored_indicators.run_check(selection)["failed"] == "QueryError"
+    assert stored_indicators.decide(selection, SQL).reason == "failed"
+
+
+def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(selection):
+    stored_indicators.run_check(selection)
+    decision = stored_indicators.decide(selection, SQL)
+
+    def run(**kw):
+        raise engine.QueryError("invalid_sql", "column does not exist")
+
+    result, after = service._from_stored_rows(run, decision)
+    assert result is None and after.plan is None and after.reason == "unsupported"
+
+    def slow(**kw):
+        raise engine.QueryError("timeout", "too long")
+
+    with pytest.raises(engine.QueryError):  # the visits would take longer still
+        service._from_stored_rows(slow, decision)
+
+
+def test_a_result_says_where_it_came_from(selection):
+    stored_indicators.run_check(selection)
+    reads = [
+        {"opportunity_id": o.id, "read_at": f"2026-01-0{i + 1}T00:00:00", "state": "loaded"}
+        for i, o in enumerate(OPPS)
+    ]
+    decision = stored_indicators.decide(selection, SQL)
+    told = origin.of(selection, ["sem_baby"], reads, decision)
+    assert told["indicators"]["from"] == "pipelines"
+    assert "visits" not in {r["kind"] for r in told["read"]}
+    assert [r["name"] for r in told["read"]] and all(r["as_of"] for r in told["read"])
+
+    decision = stored_indicators.decide(selection, "SELECT * FROM sem_indicators")
+    told = origin.of(selection, ["sem_indicators", "p_visits"], reads, decision)
+    assert told["indicators"]["from"] == "visits" and told["indicators"]["reason"] == "not_stored"
+    assert told["read"][0] == {
+        "kind": "visits",
+        "name": "Connect visits",
+        "for": ["sem_indicators"],
+        "as_of": "2026-01-01T00:00:00",
+    }
+    assert told["read"][1]["name"] == "Visits" and told["read"][1]["for"] == ["p_visits"]
+
+
+def test_a_pipeline_somebody_else_shares_is_not_suggested(selection):
+    stored_indicators.run_check(selection)
+    selection.relations = [replace(r, home=None) for r in selection.relations]
+    assert stored_indicators.overview(selection)["suggestion"] is None
+
+
+class _Pipelines:
+    """The workflow's two pipeline records, as Connect serves them in their own program."""
+
+    refuse = False
+
+    def __init__(self, **scope):
+        assert scope.pop("access_token") == "token" and scope.pop("user") is not None
+        assert scope == {"program_id": 5}
+
+    def get_definition(self, pipeline_id):
+        schema = {CHILDREN: CASE_PROPERTIES_SCHEMA, WEIGHTS: WEIGHT_SERIES_SCHEMA}[pipeline_id]
+        return SimpleNamespace(id=pipeline_id, name=str(pipeline_id), schema=schema)
+
+    def update_definition(self, pipeline_id, schema):
+        if self.refuse:
+            raise LabsAPIError("no", status_code=403)
+        self.saved.append((pipeline_id, schema))
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def pipelines(monkeypatch):
+    fake = type("Fake", (_Pipelines,), {"saved": [], "refuse": False})
+    monkeypatch.setattr("connect_labs.workflow.data_access.PipelineDataAccess", fake)
+    return fake
+
+
+def _add(selection, user, names, pipeline_id=WEIGHTS):
+    return pipeline_fields.add(
+        SimpleNamespace(user=user), SimpleNamespace(selection=selection), "token", pipeline_id, names
+    )
+
+
+def test_the_person_adds_the_suggested_field_word_for_word(selection, pipelines, django_user_model):
+    user = django_user_model.objects.create(username="owner")
+    stored_indicators.run_check(selection)
+    names = stored_indicators.overview(selection)["suggestion"]["add_fields"]
+    before = [f["name"] for f in WEIGHT_SERIES_SCHEMA["fields"]]
+    assert _add(selection, user, names)["added"] == names
+    [(pipeline_id, schema)] = pipelines.saved
+    assert pipeline_id == WEIGHTS and [f["name"] for f in schema["fields"]] == before + names
+    assert schema["fields"][-1] == next(f for f in CASE_PROPERTIES_SCHEMA["fields"] if f["name"] == names[-1])
+    assert [f["name"] for f in WEIGHT_SERIES_SCHEMA["fields"]] == before
+
+
+def test_nothing_else_can_be_added_and_connect_decides_who_may(selection, pipelines, django_user_model):
+    user = django_user_model.objects.create(username="reader")
+    for names, pid in ((["made_up"], WEIGHTS), ([], WEIGHTS), (["death_visits"], CHILDREN)):
+        with pytest.raises(engine.QueryError) as refused:
+            _add(selection, user, names, pid)
+        assert refused.value.code == "not_offered"
+    pipelines.refuse = True
+    with pytest.raises(engine.QueryError) as refused:
+        _add(selection, user, ["death_visits"])
+    assert refused.value.code == "not_editable"
+    assert not pipelines.saved
+
+
+# --- what a query needs, read from its SQL ---------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def sem():
+    props, inds = load_registry("kmc")
+    return semantic_relations.SemanticRelations(
+        {}, props, inds, {}, {}, None, None, entity="sem_baby", entity_label="baby", row_id="baby_id"
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM sem_indicators",
+        "SELECT value FROM sem_indicators WHERE grain = 'llo'",
+        "SELECT value FROM sem_indicators WHERE indicator = 'X' OR grain = 'llo'",
+        "SELECT value FROM sem_indicators WHERE NOT indicator = 'X'",
+        "SELECT value FROM sem_indicators WHERE indicator <> 'X'",
+        "SELECT value FROM sem_indicators i LEFT JOIN visits v ON i.indicator = 'X'",
+        "SELECT i.value FROM sem_indicators i JOIN sem_indicators j ON TRUE WHERE i.measure = 'mortality'",
+        "SELECT value FROM sem_indicators WHERE indicator IN (SELECT indicator FROM sem_indicators)",
+        "WITH sem_indicators AS (SELECT 1 AS value) SELECT value FROM sem_indicators WHERE indicator = 'X'",
+    ],
+)
+def test_a_query_that_does_not_name_its_indicators_needs_them_all(sql, sem):
+    assert stored_indicators.needs(sql, sem).measures is None
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT value FROM sem_indicators WHERE measure = 'mortality' AND grain = 'llo'",
+        "SELECT i.value FROM visits v, sem_indicators i WHERE (i.measure IN ('mortality'))",
+        "WITH x AS (SELECT * FROM sem_indicators WHERE measure LIKE 'mortal%') SELECT * FROM x",
+    ],
+)
+def test_a_query_that_names_its_indicators_needs_those(sql, sem):
+    assert stored_indicators.needs(sql, sem).measures == {"mortality"}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM sem_baby",
+        "SELECT b.* FROM sem_baby b JOIN visits v ON TRUE",
+        "SELECT to_jsonb(b) FROM sem_baby b",
+        "SELECT sem_baby FROM sem_baby",
+        "SELECT died FROM sem_baby NATURAL JOIN visits",
+        "SELECT (SELECT b.*) FROM sem_baby b",
+    ],
+)
+def test_a_query_that_may_read_a_whole_row_needs_every_column(sql, sem):
+    assert stored_indicators.needs(sql, sem).columns is None
+
+
+def test_a_query_that_names_its_columns_needs_those(sem):
+    need = stored_indicators.needs("WITH b AS (SELECT died, llo FROM sem_baby) SELECT *, COUNT(*) OVER () FROM b", sem)
+    assert "died" in need.columns and "started" not in need.columns and need.measures == frozenset()

@@ -409,6 +409,19 @@ class DescribeView(_JsonView):
         return out
 
 
+class PipelineFieldsView(_JsonView):
+    """Add the suggested fields to the workflow's pipeline: the person's own click on the page,
+    in their session (CSRF). Nothing the agent holds reaches it (``pipeline_fields``)."""
+
+    def handle(self, request, body):
+        fields = body.get("fields")
+        if not str(body.get("pipeline_id") or "").isdigit() or not isinstance(fields, list):
+            raise _Invalid("bad_request", "Name a pipeline and the fields to add.")
+        return service.add_pipeline_fields(
+            _caller(request), _space(request, body), int(body["pipeline_id"]), [str(f) for f in fields]
+        )
+
+
 class PageHoldsView(_JsonView):
     """The person changed the plain Data page's selection: hold the page's agent to it.
 

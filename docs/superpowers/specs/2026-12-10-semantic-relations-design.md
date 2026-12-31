@@ -89,10 +89,6 @@ every property the chain names.
 
 ## Not in this change
 
-- **Cost.** Each query that names a `sem_*` relation recomputes Layer 1 to Layer 3 for the
-  space (on the production KMC cohort the extraction is tens of seconds). Session A's kept
-  tables are the fix: keep `sem_<entity>` once per refresh. Until then, filter on `opportunity_id`
-  in the space you make, and the guidance says the relations are a full pass.
 - **Bands.** `band` (red/yellow/insufficient/not credible/not in app) is graded in Python from
   `bands`, `min_denominator`, credibility and app availability, so it stays with
   `workflow_run_indicators`. `sem_indicators` gives the value, its numerator, denominator and
@@ -101,3 +97,23 @@ every property the chain names.
   (`related_registries`) has no pipeline to build Layer 1 from: the registry names pipelines
   by alias, and only a workflow maps an alias to a pipeline. `data_describe` says to choose a
   workflow graded by that registry.
+
+## Reading the workflow's stored rows (2026-12-31)
+
+Recomputing Layer 1 on every query cost about ten seconds on a KMC-sized space, for values the
+workflow's pipelines had mostly stored already. `labsdata/stored_indicators.py` reads those rows
+when it can prove they are the same.
+
+- **Checked, not assumed.** A pipeline field and a registry aggregate can share a name and differ. A
+  background task works out every per-entity value both ways and keeps only those equal for every entity
+  (`IS NOT DISTINCT FROM`, with no entity on one side only). The record belongs to one registry, one set of
+  pipeline definitions and one copy of the visits and rows; any of them moving discards it.
+- **All or nothing per query.** Every value a query needs is verified, or the whole query reads the visits.
+  A statement that fails over stored rows runs again over the visits. An `as_of` before the latest visit
+  reads the visits, since stored rows include later ones.
+- **Said on every result.** `origin` names what was read, as of when, and why (`labsdata/origin.py`).
+- **Suggested, never done.** When at most five fields, copied from the entity pipeline to the visit-level one,
+  would cover more indicators, the page offers it. Only the person's confirmed click adds them
+  (`labsdata/pipeline_fields.py`); no agent tool or page action reaches it.
+- **Always from the visits:** `worker_day` measures, a plausibility walk, and any value that reads `:as_of`
+  inside an aggregate.

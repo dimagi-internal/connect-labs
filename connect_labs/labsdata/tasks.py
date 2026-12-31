@@ -41,6 +41,23 @@ def load_missing(key: str, job: str, user_id: int, ref: dict, missing: list[int]
     return run(key, job, user_id, ref, missing, stale)
 
 
+@celery_app.task(acks_late=True, soft_time_limit=8 * 60, time_limit=9 * 60)
+def check_stored_indicators(user_id: int, ref: dict) -> dict:
+    """Compare the indicators' inputs in a workflow's stored pipeline rows with the visits' own."""
+    from django.contrib.auth import get_user_model
+
+    from connect_labs.labs.access import scopes
+    from connect_labs.labs.integrations.ocs.ocs_tokens import mcp_caller
+
+    from . import spaces
+    from .stored_indicators import run_check
+
+    user = get_user_model().objects.get(pk=user_id, is_active=True)
+    with mcp_caller(user):
+        opened = spaces.from_request(scopes.Caller(user=user, access_token=scopes._token_for(user)), **ref)
+        return run_check(opened.selection)
+
+
 @celery_app.task
 def space_upkeep() -> int:
     """Beat: delete the rows of saved tables past their sources' expiry, then queue one upkeep

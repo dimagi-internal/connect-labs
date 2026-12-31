@@ -125,6 +125,8 @@ urlpatterns = [
         name="export_download",
     ),
     path("api/describe/", views.DescribeView.as_view(), name="describe"),
+    # The person adds the fields a suggestion names to the workflow's pipeline.
+    path("api/pipeline-fields/", views.PipelineFieldsView.as_view(), name="pipeline_fields"),
     # The plain page's selection, as the person changes it: what its agent may read.
     path("api/page-holds/", views.PageHoldsView.as_view(), name="page_holds"),
     path("api/query/", views.QueryView.as_view(), name="query"),

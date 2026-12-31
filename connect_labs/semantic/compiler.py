@@ -32,6 +32,7 @@ The emitted statement is:
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from connect_labs.labsdata.sql_functions import narrow
@@ -1751,6 +1752,18 @@ def _split_worker_filter(
     return rest, str(visit_filter["username"])
 
 
+@dataclass(frozen=True)
+class StoredRows:
+    """Layer 1's `visits` and the entity rows (`visit_agg`) read from rows a pipeline already
+    stored, instead of extracted from the forms again (labsdata/stored_indicators.py, which
+    offers only values it has compared with the extraction's own, entity by entity)."""
+
+    #: The body of `visits`: needed only by a weight series. None when nothing reads it.
+    visits: str | None
+    #: The body of `visit_agg`: the row key, opportunity_id, username and every aggregate.
+    visit_agg: str
+
+
 def _build_ctes(
     props_doc: dict[str, Any],
     registry: dict[str, Any],
@@ -1758,6 +1771,7 @@ def _build_ctes(
     as_of: str,
     llo_map: dict[Any, str] | None = None,
     visit_filter: dict[str, Any] | None = None,
+    stored: StoredRows | None = None,
 ) -> tuple[str, dict[str, str]]:
     """The Layer 1 -> Layer 2 CTE chain, plus every measure's compiled expression.
 
@@ -1805,7 +1819,7 @@ def _build_ctes(
         name = f"props_{i}"
         prop_ctes.append(f"{name} AS (\n    SELECT {prev}.*,\n           {cols}\n    FROM {prev}\n)")
         prev = name
-    prop_cte_sql = ",\n".join(prop_ctes)
+    prop_cte_sql = "".join(f"{c},\n" for c in prop_ctes)
     final_props = prev
     # Outcome-month columns (entity.month_anchors). They read PROPERTIES, so they sit
     # after the last property level, on the final `props`. Absent, `props` is the
@@ -1836,7 +1850,16 @@ def _build_ctes(
     plaus_cols = "".join(f", pw.{n}" for n in sorted(plausibility.derived_names(ws))) if plaus else ""
     plaus_join = f"\n    LEFT JOIN pw_agg pw USING ({rid})" if plaus else ""
 
-    ctes = f"""{with_kw} visits_all AS (
+    if stored is not None:
+        if grained or plaus or visit_filter or entity_worker is not None:
+            raise RegistryError("stored rows cannot serve a worker_day measure, a plausibility walk or a filter")
+        visits_cte = f"visits AS (\n{stored.visits}\n)," if stored.visits else ""
+        ctes = f"""WITH {visits_cte}{series_ctes}
+visit_agg AS (
+{stored.visit_agg}
+),"""
+    else:
+        ctes = f"""{with_kw} visits_all AS (
 {visit_sql}
 ),
 visits AS (
@@ -1857,7 +1880,8 @@ visit_agg AS (
     FROM visits
     WHERE {key} IS NOT NULL
     GROUP BY opportunity_id, {key}
-),{plaus_ctes}
+),{plaus_ctes}"""
+    ctes += f"""
 base_m AS (
     SELECT v.*{series_select}{plaus_cols},
            -- The entity's key under a scope-safe name: `{rid}` is on both sides
@@ -1870,8 +1894,7 @@ base_m AS (
            )::date AS cohort_month{llo_col}{grain_cols}
     FROM visit_agg v{series_join}{plaus_join}{grain_join}{worker_where}
 ),
-{prop_cte_sql},
-{props_cte}"""
+{prop_cte_sql}{props_cte}"""
     return ctes.strip(), compiled
 
 
@@ -2084,13 +2107,16 @@ def _rollup_select(
     col_select = "".join(f"props.{c},\n    " for c in all_cols)
     alias = "" if source == "props" else " AS props"
 
+    # A registry cut to no measures (a query of the entity rows only) selects the scopes alone.
+    measures = f"{supp}{_measure_cols(registry, compiled)}".rstrip().rstrip(",")
+    measure_select = f",\n    {measures}" if measures else ""
+
     return f"""SELECT
     CASE
         {label_cases}
         ELSE 'other'
     END AS scope,
-    {col_select}COUNT(*) AS n_cases,
-    {supp}{_measure_cols(registry, compiled)}
+    {col_select}COUNT(*) AS n_cases{measure_select}
 FROM {source}{alias}
 GROUP BY GROUPING SETS ({sets})
 """.strip()
@@ -2135,6 +2161,7 @@ def compile_props_sql(
     as_of: str = "CURRENT_DATE",
     llo_map: dict[Any, str] | None = None,
     visit_filter: dict[str, Any] | None = None,
+    stored: StoredRows | None = None,
 ) -> tuple[str, dict[str, str]]:
     """The whole Layer 1 -> Layer 2 chain as ONE statement returning `props`.
 
@@ -2144,7 +2171,9 @@ def compile_props_sql(
     puts it in a temporary table) and read both off the result: one extraction, and
     one definition of a case behind both the scores and the list.
     """
-    ctes, compiled = _build_ctes(props_doc, registry, visit_sql, as_of, llo_map=llo_map, visit_filter=visit_filter)
+    ctes, compiled = _build_ctes(
+        props_doc, registry, visit_sql, as_of, llo_map=llo_map, visit_filter=visit_filter, stored=stored
+    )
     # An explicit list, not `*`: `props` carries the row key TWICE when there is a
     # weight series (base_m selects v.* and w.*, and both carry it), which a query
     # tolerates but a table refuses ("column specified more than once"). Every

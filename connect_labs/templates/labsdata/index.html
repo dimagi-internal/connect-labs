@@ -64,6 +64,12 @@
     .ex-muted { color: #a8a29e; }
     .ex-status { font-size: 12px; color: #57534e; padding: 8px 12px; border-top: 1px solid #f5f5f4; }
     .ex-status b { color: #1c1917; }
+    .ex-origin-list { display: flex; flex-direction: column; gap: 8px; }
+    .ex-origin-list code, #ex-origin p code, .ex-origin-line code { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; background: #f5f5f4; border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+    #ex-origin .meta { color: #57534e; font-size: 12px; }
+    #ex-origin summary, .ex-origin-line summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+    .ex-origin-line { border-top: 0; padding-top: 0; }
+    .ex-suggestion { margin-top: 10px; border-top: 1px solid #f5f5f4; padding-top: 6px; }
     .ex-link { color: #16006d; text-decoration: underline; text-underline-offset: 2px; font: inherit; }
     /* One visit laid out for reading (visit_view.js): facts, then the form's own sections. */
     .ex-visit { padding: 4px 16px 16px; }
@@ -270,6 +276,14 @@
         <div class="ex-status" id="ex-cache">Choose programs, opportunities or a workflow.</div>
       </div>
 
+      {# What a query here reads: the visits, and the workflow's pipelines (data.js renderOrigin). #}
+      <div class="ex-card" id="ex-origin-card" hidden>
+        <div class="px-3 pt-3 pb-3">
+          <h2 class="ex-label mb-2">Where the data comes from</h2>
+          <div id="ex-origin" class="text-sm text-stone-700"></div>
+        </div>
+      </div>
+
       <div class="ex-card">
         <div class="px-3 pt-3 pb-1"><span class="ex-label">Tables</span> <span class="ex-muted text-xs">click a name to insert it</span></div>
         <div id="ex-tables" class="ex-tables"><p class="px-3 pb-3 text-sm ex-muted">—</p></div>
@@ -331,6 +345,7 @@
   <script>
     window.LABSDATA = {
       describeUrl: "{% url 'labsdata:describe' %}",
+      pipelineFieldsUrl: "{% url 'labsdata:pipeline_fields' %}",
       workflowsUrl: "{% url 'labsdata:workflows' %}",
       indicatorWorkflowsUrl: "{% url 'labsdata:indicator_workflows' %}",
       registriesUrl: "{% url 'labsdata:registries' %}",

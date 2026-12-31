@@ -910,6 +910,300 @@
       );
   }
 
+  // "09:42", or with the day when it was not today.
+  function clock(iso) {
+    const at = new Date(iso);
+    if (!iso || Number.isNaN(at.getTime())) return '';
+    const time = at.toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return at.toDateString() === new Date().toDateString()
+      ? time
+      : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+  }
+  const plural = (n, one, many = `${one}s`) =>
+    `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+  // Where the data comes from: what was loaded from Connect, each pipeline the workflow
+  // stores and when it was built, and which of the two the indicators are read from.
+  // `note` says how a change the person just made here went.
+  function renderOrigin(data, note = '') {
+    const card = $('ex-origin-card');
+    const pipes = Object.entries(data.relations || {}).filter(
+      ([, rel]) => rel.pipeline && rel.rows_by_opportunity,
+    );
+    card.hidden = !pipes.length;
+    if (!pipes.length) return;
+    const opps = data.opportunities || [];
+    const loaded = opps.filter((o) => o.cached_at);
+    const line = (name, state, code) =>
+      el(
+        'li',
+        {},
+        el('b', {}, name),
+        code ? [' ', el('code', {}, code)] : '',
+        el('div', { class: 'meta' }, state),
+      );
+    const oldest = loaded.map((o) => o.cached_at).sort()[0];
+    const visits = opps.reduce((n, o) => n + (o.cached_visits || 0), 0);
+    let unbuilt = 0;
+    const lines = pipes.map(([name, rel]) => {
+      const all = Object.keys(rel.rows_by_opportunity).length;
+      const without = (rel.stale_opportunities || []).filter(
+        (id) => !opps.some((o) => o.opportunity_id === id && !o.cached_visits),
+      ).length;
+      unbuilt += without;
+      const built = rel.built_at ? `Built ${clock(rel.built_at)}` : '';
+      return line(
+        rel.pipeline.name || name,
+        !without
+          ? built || 'Nothing to build yet'
+          : without === all
+            ? 'Not built'
+            : `${built}. Not built for ${without} of ${all} opportunities`,
+        name,
+      );
+    });
+    const rows = (data.semantic || {}).stored_rows;
+    const titles = Object.fromEntries(
+      ((data.semantic || {}).indicators || []).map((m) => [
+        m.indicator,
+        m.title || m.indicator,
+      ]),
+    );
+    const named = (ids) => ids.map((id) => titles[id] || id).join(', ');
+    $('ex-origin').replaceChildren(
+      el(
+        'ul',
+        { class: 'ex-origin-list' },
+        line(
+          'Connect visits',
+          oldest
+            ? `${plural(visits, 'visit')}, loaded ${clock(oldest)}`
+            : 'Not loaded',
+          'visits',
+        ),
+        lines,
+      ),
+      unbuilt
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-btn ghost mt-2',
+              onclick: async (e) => {
+                const button = e.currentTarget;
+                button.disabled = true;
+                button.textContent = 'Building…';
+                await describe(true);
+                // Still here: it failed, and the sources card says why.
+                button.disabled = false;
+                button.textContent = 'Build now';
+              },
+            },
+            'Build now',
+          )
+        : '',
+      rows ? indicatorSource(rows, named) : '',
+      note ? el('div', { class: 'ex-notice', role: 'status' }, note) : '',
+      rows && rows.suggestion ? suggestion(rows.suggestion, named) : '',
+    );
+  }
+
+  // Which indicators are read from the pipelines' stored rows, in one sentence.
+  function indicatorSource(rows, named) {
+    const n = (rows.stored || []).length;
+    const rest = (rows.live || []).length;
+    const text = {
+      not_built:
+        'Indicators are worked out from the visits until the pipelines are built.',
+      checking:
+        'Checking the pipelines against the visits. Until then, indicators are worked out from the visits.',
+      failed: 'Indicators are worked out from the visits.',
+      ready: !n
+        ? 'Indicators are worked out from the visits.'
+        : !rest
+          ? `All ${n} indicators are read from these pipelines.`
+          : `${n} of ${n + rest} indicators are read from these pipelines. The other ${rest} are worked out from the visits, which takes longer.`,
+    }[rows.state];
+    return el(
+      'div',
+      { class: 'mt-2' },
+      text || '',
+      n && rest
+        ? el(
+            'details',
+            {},
+            el('summary', { class: 'ex-link' }, 'See which'),
+            el('div', { class: 'mt-1' }, el('b', {}, 'From the pipelines: ')),
+            named(rows.stored),
+            el('div', { class: 'mt-1' }, el('b', {}, 'From the visits: ')),
+            named(rows.live),
+          )
+        : '',
+    );
+  }
+
+  // One change to the workflow's pipeline that would make more indicators fast. Closed until
+  // the person opens it, and gone for good, on this browser, once they hide it.
+  const HIDDEN = 'labsdata:hidden-suggestions';
+  function hiddenSuggestions() {
+    try {
+      return JSON.parse(window.localStorage.getItem(HIDDEN)) || [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function suggestion(more, named) {
+    const key = `${more.pipeline.id}:${more.add_fields.join(',')}`;
+    if (hiddenSuggestions().includes(key)) return '';
+    const n = more.indicators.length;
+    const fields = plural(more.add_fields.length, 'field');
+    const error = el('div', {
+      class: 'ex-error mt-2',
+      role: 'alert',
+      hidden: '',
+    });
+    const box = el(
+      'details',
+      { class: 'ex-suggestion' },
+      el(
+        'summary',
+        { class: 'ex-link' },
+        `Make ${plural(n, 'more indicator', 'more indicators')} fast`,
+      ),
+      el(
+        'p',
+        { class: 'mt-1' },
+        `Add ${fields} to `,
+        el('b', {}, more.pipeline.name),
+        ': ',
+        more.add_fields.flatMap((f, i) => [i ? ', ' : '', el('code', {}, f)]),
+        more.copy_from ? `, copied from ${more.copy_from.name}` : '',
+        '.',
+      ),
+      el('p', { class: 'meta mt-1' }, `Speeds up: ${named(more.indicators)}.`),
+      el(
+        'div',
+        { class: 'mt-2 flex flex-wrap items-center gap-2' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'ex-btn ghost',
+            onclick: (e) => addFields(more, box, e.currentTarget, error),
+          },
+          `Add ${fields}`,
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'ex-link',
+            onclick: () => {
+              try {
+                window.localStorage.setItem(
+                  HIDDEN,
+                  JSON.stringify([...hiddenSuggestions(), key].slice(-50)),
+                );
+              } catch (e) {
+                // Private browsing: hidden until the page is opened again.
+              }
+              box.remove();
+              const card = $('ex-origin-card');
+              card.tabIndex = -1;
+              card.focus();
+            },
+          },
+          'Hide',
+        ),
+      ),
+      error,
+    );
+    return box;
+  }
+
+  async function addFields(more, box, button, error) {
+    const names = more.add_fields.join(', ');
+    if (
+      !window.confirm(
+        `Add ${names} to ${more.pipeline.name}?\n\nEveryone who uses this pipeline gets the new ` +
+          `${more.add_fields.length === 1 ? 'field' : 'fields'}, and it is built again for every opportunity.`,
+      )
+    )
+      return;
+    button.disabled = true;
+    error.hidden = true;
+    try {
+      await post(cfg.pipelineFieldsUrl, {
+        ...selectionBody(),
+        pipeline_id: more.pipeline.id,
+        fields: more.add_fields,
+      });
+    } catch (e) {
+      error.textContent = e.message || 'The pipeline was not changed.';
+      error.hidden = false;
+      button.disabled = false;
+      return;
+    }
+    const added = `Added ${names} to ${more.pipeline.name}.`;
+    // The build can take minutes: say so where they clicked, at once.
+    box.replaceWith(
+      el(
+        'div',
+        { class: 'ex-notice', role: 'status' },
+        `${added} Building it now…`,
+      ),
+    );
+    await describe(
+      true,
+      `${added} The indicators are fast once it is built and checked.`,
+    );
+  }
+
+  // A result's source, in one line; why, and what would make it faster, are one click away.
+  function resultOrigin(data) {
+    const from = data.origin;
+    if (!from || !(from.read || []).length) return '';
+    const when = (r) =>
+      r.as_of
+        ? `, ${r.kind === 'visits' ? 'loaded' : 'built'} ${clock(r.as_of)}`
+        : '';
+    const facts = from.indicators;
+    const more = facts && facts.suggestion;
+    return el(
+      'div',
+      { class: 'ex-status ex-origin-line' },
+      'From ',
+      from.read.flatMap((r, i) => [
+        i ? '; ' : '',
+        el('b', {}, r.name),
+        when(r),
+      ]),
+      facts
+        ? el(
+            'details',
+            {},
+            el('summary', { class: 'ex-link' }, 'Details'),
+            el('p', { class: 'mt-1' }, facts.why),
+            more
+              ? el(
+                  'p',
+                  { class: 'mt-1' },
+                  'Adding ',
+                  more.add_fields.flatMap((f, i) => [
+                    i ? ', ' : '',
+                    el('code', {}, f),
+                  ]),
+                  ` to ${more.pipeline.name} would make this query fast.`,
+                )
+              : '',
+          )
+        : '',
+    );
+  }
+
   function insertAtCursor(text) {
     const ta = $('ex-sql');
     const start = ta.selectionStart;
@@ -1007,8 +1301,7 @@
             ? el(
                 'div',
                 { class: 'ex-warn' },
-                `No current results for ${stale} of ${Object.keys(rel.rows_by_opportunity).length} opportunities: ` +
-                  'the workflow has not been run since its pipeline changed. Open the workflow to compute them.',
+                `Not built for ${stale} of ${Object.keys(rel.rows_by_opportunity).length} opportunities, so a query leaves them out.`,
               )
             : '',
         ),
@@ -1060,7 +1353,7 @@
     return visits || pipelines ? { visits, pipelines } : null;
   }
 
-  async function describe(loadMissing) {
+  async function describe(loadMissing, note = '') {
     syncUrlAndPanel();
     if (!loadMissing) offerIndicators();
     if (!hasSelection()) {
@@ -1069,6 +1362,7 @@
       $('ex-tables').replaceChildren(
         el('p', { class: 'px-3 pb-3 text-sm ex-muted' }, '—'),
       );
+      $('ex-origin-card').hidden = true;
       return;
     }
     const seq = ++describeSeq;
@@ -1133,7 +1427,29 @@
     renderChips();
     syncUrlAndPanel();
     renderCache(described.opportunities, described.loaded);
+    renderOrigin(described, note);
     renderTables(described);
+    followCheck(seq);
+  }
+
+  // Labs is comparing the pipelines with the visits, which takes seconds: look again until it
+  // has, a few times, without redrawing anything else.
+  async function followCheck(seq) {
+    const checking = (d) =>
+      ((d.semantic || {}).stored_rows || {}).state === 'checking';
+    for (let calls = 1; checking(described) && calls <= 8; calls++) {
+      await loadPause(calls + 2);
+      if (seq !== describeSeq) return;
+      let got;
+      try {
+        got = await post(cfg.describeUrl, selectionBody());
+      } catch (e) {
+        return;
+      }
+      if (seq !== describeSeq) return;
+      described = got;
+      if (!checking(got)) renderOrigin(got);
+    }
   }
 
   // Opening a space loads what its sources have not loaded yet, as the person, once: a
@@ -1315,6 +1631,7 @@
             ? ' · click a number to see the rows behind it'
             : '',
         ),
+        resultOrigin(data),
       ),
     );
   }

@@ -117,7 +117,7 @@ function mount({
     <div id="ex-indicator-offer" hidden></div>
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
     <button id="ex-sources-cancel" hidden>Cancel</button>
-    <div id="ex-cache"></div><div id="ex-tables"></div><span id="ex-tables-hint"></span>
+    <div id="ex-cache"></div><div id="ex-origin-card" hidden><div id="ex-origin"></div></div><div id="ex-tables"></div><span id="ex-tables-hint"></span>
     <div id="ex-space-items"></div><div id="ex-artifacts"></div><div id="ex-kept-tables"></div><div id="ex-saved-card"${space ? ' hidden' : ''}><div id="ex-saved"></div></div>
     <div id="ex-conversations-card"><div id="ex-conversations"></div>
       <input id="ex-conversation-label"><button id="ex-conversation-save" disabled>Save this conversation</button>
@@ -147,6 +147,7 @@ function mount({
   let releaseLoad = null;
   window.LABSDATA = {
     describeUrl: '/d',
+    pipelineFieldsUrl: '/pf',
     queryUrl: '/q',
     visitsUrl: '/v',
     questionLabelsUrl: '/ql',
@@ -2097,5 +2098,197 @@ describe('the offer of a report that defines the indicators', () => {
       await settle();
       expect(box(quiet.document).hidden).toBe(true);
     }
+  });
+});
+
+describe('where the data comes from', () => {
+  const pipeline = (id, name, extra = {}) => ({
+    grain: 'one row per baby',
+    columns: [],
+    pipeline: { id, name, alias: name },
+    rows_by_opportunity: { 7: 12 },
+    stale_opportunities: [],
+    built_at: '2026-03-02T09:42:00Z',
+    ...extra,
+  });
+  const visits = { grain: 'one row per visit', columns: [] };
+  const suggestion = {
+    pipeline: { id: 12, name: 'Weights' },
+    add_fields: ['death_visits'],
+    copy_from: { id: 11, name: 'Children' },
+    indicators: ['growth_a', 'growth_b'],
+  };
+  const describes = (stored = {}, weights = {}) => ({
+    opportunities: [
+      {
+        opportunity_id: 7,
+        opportunity_name: 'Opp',
+        cached_visits: 1200,
+        cached_at: '2026-03-02T09:12:00Z',
+      },
+    ],
+    relations: {
+      visits,
+      p_children: pipeline(11, 'Children'),
+      p_weights: pipeline(12, 'Weights', weights),
+    },
+    semantic: {
+      relations: {},
+      indicators: [{ indicator: 'growth_a', title: 'Slow growth' }],
+      stored_rows: {
+        state: 'ready',
+        stored: ['deaths'],
+        live: ['growth_a', 'growth_b'],
+        suggestion,
+        ...stored,
+      },
+    },
+  });
+  const card = (document) => document.getElementById('ex-origin-card');
+  const button = (document, name) =>
+    [...card(document).querySelectorAll('button')].find(
+      (b) => b.textContent === name,
+    );
+
+  it('names the visits and each pipeline, when each was read, and which indicators use them', async () => {
+    const { document } = mount({ describes: describes() });
+    await settle();
+    const text = card(document).textContent;
+    expect(card(document).hidden).toBe(false);
+    expect(text).toContain('Connect visits');
+    expect(text).toMatch(/1,200 visits, loaded 2 Mar, \d\d:12/);
+    expect(text).toMatch(/Children p_children\s*Built 2 Mar, \d\d:42/);
+    expect(text).toContain(
+      '1 of 3 indicators are read from these pipelines. The other 2 are worked out from the visits',
+    );
+    expect(button(document, 'Build now')).toBeUndefined();
+  });
+
+  it('is not there without a workflow', async () => {
+    const { document } = mount({ describes: { relations: { visits } } });
+    await settle();
+    expect(card(document).hidden).toBe(true);
+  });
+
+  it('offers to build only what is not built, and builds it', async () => {
+    const { document, posts } = mount({
+      describes: describes(
+        { state: 'not_built', stored: undefined, suggestion: null },
+        { stale_opportunities: [7], built_at: null },
+      ),
+    });
+    await settle();
+    expect(card(document).textContent).toContain('Not built');
+    expect(card(document).textContent).toContain(
+      'worked out from the visits until the pipelines are built',
+    );
+    button(document, 'Build now').click();
+    await settle();
+    expect(
+      posts.filter((p) => p.url === '/d' && p.body.load_missing).length,
+    ).toBe(1);
+  });
+
+  it('looks again while labs is still checking the pipelines', async () => {
+    const told = describes({ state: 'checking' });
+    const { document, posts, pauses } = mount({ describes: told });
+    await settle();
+    expect(card(document).textContent).toContain('Checking the pipelines');
+    expect(pauses.length).toBe(1);
+    told.semantic.stored_rows.state = 'ready';
+    pauses[0].end();
+    await settle();
+    expect(card(document).textContent).toContain('1 of 3 indicators');
+    expect(pauses.length).toBe(1);
+    expect(posts.filter((p) => p.url === '/d').length).toBe(2);
+  });
+
+  it('keeps the suggestion closed, and hides it for good when asked', async () => {
+    const { document, window } = mount({ describes: describes() });
+    await settle();
+    const more = card(document).querySelector('.ex-suggestion');
+    expect(more.hasAttribute('open')).toBe(false);
+    expect(more.querySelector('summary').textContent).toBe(
+      'Make 2 more indicators fast',
+    );
+    expect(more.textContent).toContain(
+      'Add 1 field to Weights: death_visits, copied from Children.',
+    );
+    expect(more.textContent).toContain('Speeds up: Slow growth, growth_b.');
+    button(document, 'Hide').click();
+    expect(card(document).querySelector('.ex-suggestion')).toBeNull();
+    expect(
+      window.localStorage.getItem('labsdata:hidden-suggestions'),
+    ).toContain('12:death_visits');
+  });
+
+  it('changes the pipeline only when the person says yes, then builds it', async () => {
+    const { document, posts, window } = mount({ describes: describes() });
+    await settle();
+    const asked = [];
+    window.confirm = (text) => asked.push(text) && false;
+    button(document, 'Add 1 field').click();
+    await settle();
+    expect(asked[0]).toContain('Add death_visits to Weights?');
+    expect(posts.some((p) => p.url === '/pf')).toBe(false);
+    window.confirm = () => true;
+    button(document, 'Add 1 field').click();
+    await settle();
+    const sent = posts.find((p) => p.url === '/pf').body;
+    expect(sent.pipeline_id).toBe(12);
+    expect(sent.fields).toEqual(['death_visits']);
+    expect(posts[posts.length - 1].body.load_missing).toBe(true);
+    expect(card(document).textContent).toContain(
+      'Added death_visits to Weights.',
+    );
+  });
+
+  it('a result says in one line what it was read from, with why one click away', async () => {
+    const { document } = mount({
+      result: {
+        ...RESULT,
+        origin: {
+          read: [
+            {
+              kind: 'pipeline',
+              name: 'Children',
+              as_of: '2026-03-02T09:42:00Z',
+            },
+            {
+              kind: 'visits',
+              name: 'Connect visits',
+              as_of: '2026-03-02T09:12:00Z',
+            },
+          ],
+          indicators: {
+            from: 'visits',
+            reason: 'not_stored',
+            why: 'The pipelines do not hold it.',
+            suggestion,
+          },
+        },
+      },
+    });
+    await settle();
+    document.getElementById('ex-run').click();
+    await settle();
+    const line = document.querySelector('#ex-result .ex-origin-line');
+    expect(line.textContent).toMatch(
+      /^From Children, built 2 Mar, \d\d:42; Connect visits, loaded 2 Mar, \d\d:12/,
+    );
+    const details = line.querySelector('details');
+    expect(details.hasAttribute('open')).toBe(false);
+    expect(details.textContent).toContain('The pipelines do not hold it.');
+    expect(details.textContent).toContain(
+      'Adding death_visits to Weights would make this query fast.',
+    );
+  });
+
+  it('a result with nothing known about its source says nothing', async () => {
+    const { document } = mount();
+    await settle();
+    document.getElementById('ex-run').click();
+    await settle();
+    expect(document.querySelector('.ex-origin-line')).toBeNull();
   });
 });
