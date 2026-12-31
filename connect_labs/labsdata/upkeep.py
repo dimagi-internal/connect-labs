@@ -102,14 +102,19 @@ def _run(space_id: int) -> dict:
         left = max(5.0, BUDGET_SECONDS - (time.monotonic() - started))
         refilled = pipelines.refill(caller, selection, todo, budget_seconds=left) if todo else None
         pending = list((refilled or {}).get("pending") or [])
-        if pending:
-            cache.set(pending_key, pending, timeout=int(spaces.HOLD.total_seconds()))
+        # Visits that moved (now, or before and still carried) and pipelines not rebuilt since: the
+        # stored rows are of the old visits.
+        behind = [o for o in dict.fromkeys(carried + moved) if o not in set((refilled or {}).get("rebuilt") or [])]
+        # The next run starts with what this one did not reach, then what failed: a rebuild that
+        # keeps failing is tried again without holding up the others.
+        carry = list(dict.fromkeys(pending + behind))
+        if carry:
+            cache.set(pending_key, carry, timeout=int(spaces.HOLD.total_seconds()))
         else:
             cache.delete(pending_key)
-        # Hold what is current. Not an opportunity whose visits moved and whose pipelines were not
-        # rebuilt: it expires as before, and the query says INCOMPLETE, never a stale answer.
-        rebuilt = set((refilled or {}).get("rebuilt") or [])
-        held_ids = [o for o in opp_ids if o not in pending and (o not in moved or o in rebuilt)]
+        # Hold what is current. Rows that are behind keep the expiry they have, never a later one;
+        # once they expire the query says INCOMPLETE.
+        held_ids = [o for o in opp_ids if o not in carry]
         report["pipelines"] = {
             "rebuilt": (refilled or {}).get("rebuilt", []),
             "failed": [f.get("opportunity_id") for f in (refilled or {}).get("failed", [])],
