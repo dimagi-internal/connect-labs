@@ -95,8 +95,8 @@ class DictionaryError(Exception):
         self.code, self.message = code, message
 
 
-def refuse_too_loose(entry: DictionaryEntry | dict, setting: str) -> None:
-    """Raise ``DictionaryError`` when ``entry`` may not carry ``setting``, however it came to:
+def refuse_too_loose(entry: DictionaryEntry | dict, setting: str, params: dict | None) -> None:
+    """Raise ``DictionaryError`` when ``entry`` may not carry this setting, however it came to:
     set by hand, accepted, or kept from before a rule existed."""
     e = entry if isinstance(entry, dict) else vars(entry)
     if e["key"].startswith(CASE_PREFIX) and not case_allowed(setting, e["inherits"]):
@@ -111,6 +111,12 @@ def refuse_too_loose(entry: DictionaryEntry | dict, setting: str) -> None:
         raise DictionaryError(
             "identifies",
             f"{e['label']} names or pictures someone: it can be dropped, coded or scrubbed, never kept as is.",
+        )
+    if e["kind"] == classify.GPS and transforms.exact_location(setting, params):
+        raise DictionaryError(
+            "too_exact",
+            f"{e['label']} is a location: it can be dropped, coded, coarsened, or rounded to 0.01 of a degree "
+            "(about 1 km) or more, never finer.",
         )
 
 
@@ -522,7 +528,7 @@ def update_entry(opened: spaces.OpenSpace, key: str, change: dict, *, user) -> d
             params = transforms.validate_params(setting, change.get("params"))
         except ValueError as e:
             raise DictionaryError("bad_setting", str(e)) from e
-        refuse_too_loose(entry, setting)
+        refuse_too_loose(entry, setting, params)
         entry.setting, entry.params = setting, params
         entry.reviewed_by, entry.reviewed_at = user, timezone.now()
     if "meaning" in change:
@@ -547,7 +553,7 @@ def accept_suggestions(opened: spaces.OpenSpace, keys: list[str], *, user) -> in
     dictionary = for_space(opened)
     n = 0
     for entry in dictionary.entries.filter(key__in=list(keys or [])):
-        refuse_too_loose(entry, entry.suggested_setting)
+        refuse_too_loose(entry, entry.suggested_setting, entry.suggested_params)
         before = _state(entry)
         entry.setting, entry.params = entry.suggested_setting, dict(entry.suggested_params or {})
         entry.reviewed_by, entry.reviewed_at = user, timezone.now()

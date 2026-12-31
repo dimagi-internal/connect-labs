@@ -99,7 +99,8 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
     if start and end and start > end:
         raise ExportError("bad_dates", "The start date is after the end date.")
     entries = dictionary_mod.snapshot(dictionary)
-    if not any(dictionary_mod.effective(e) != transforms.DROP_SETTING for e in entries):
+    allowed = [e for e in entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
+    if not allowed:
         raise ExportError(
             "nothing_allowed",
             "No field of this dictionary has been reviewed and allowed yet, so an export would be empty.",
@@ -108,6 +109,8 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
         raise ExportError(
             "not_scanned", "Scan the space's fields first, so the dictionary knows what its forms carry."
         )
+    for e in allowed:  # one allowed before a rule existed is refused here, by name
+        dictionary_mod.refuse_too_loose(e, e["setting"], e["params"])
     opps = opened.selection.opportunities
     unloaded = [s["opportunity_id"] for s in fields.cache_status(opps) if not s["cached_visits"] or not s["complete"]]
     if unloaded:
@@ -117,7 +120,7 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
             status=409,
         )
     case_query = {}
-    if any(cases.is_case_entry(e) and dictionary_mod.effective(e) != transforms.DROP_SETTING for e in entries):
+    if any(cases.is_case_entry(e) for e in allowed):
         try:
             case_query = cases.compile_sql(caller, opened, as_of=end)
         except dictionary_mod.DictionaryError:

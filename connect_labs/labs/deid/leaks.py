@@ -84,6 +84,24 @@ def strings(node: Any):
 # ---------------------------------------------------------------------------
 
 _PHONE = re.compile(r"(?<!\d)\+?\d{7,}(?!\d)")
+#: A phone written in groups. A space, dot, hyphen or bracket also separates dates and
+#: measurements, so only the shapes phones take count: international (+ or 00), a leading 0
+#: with 9 to 11 digits, 3-3-4 with or without a country code, a country code then 3-3-3, 5-5.
+_SEP = r"[ .()\-]{1,3}"
+SPACED_PHONE = re.compile(
+    rf"(?<![\w.\-])\(?(?:"
+    rf"(?:\+|00)[1-9]\d{{0,2}}(?:{_SEP}\d{{2,}}){{2,5}}"
+    rf"|(?=0[1-9](?:[ .()\-]{{0,3}}\d){{7,9}}(?![ .()\-]{{0,3}}\d))0\d+(?:{_SEP}\d{{2,}})+"
+    rf"|(?:\d{{1,3}}{_SEP})?\d{{3}}{_SEP}\d{{3}}{_SEP}\d{{4}}"
+    rf"|\d{{2,3}}{_SEP}\d{{3}}{_SEP}\d{{3}}{_SEP}\d{{3}}"
+    rf"|\d{{5}}[ \-]\d{{5}}"
+    rf")(?![\w\-])"
+)
+#: A date, with or without a time: taken out before looking for a spaced phone.
+_DATE = re.compile(
+    r"(?<!\d)(?:\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-]\d{4})(?!\d)"
+    r"(?:[T ]\d{1,2}:[\d:.]+)?"
+)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _GEOPOINT = re.compile(r"-?\d{1,2}\.\d{3,}[ ,]+-?\d{1,3}\.\d{3,}")
 _UUID_IN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -131,7 +149,7 @@ class LeakScanner:
         if not text:
             return set()
         hits = set()
-        if _PHONE.search(text):
+        if _PHONE.search(text) or SPACED_PHONE.search(_DATE.sub(" / ", text)):
             hits.add("phone")
         if _EMAIL.search(text):
             hits.add("email")

@@ -582,3 +582,28 @@ def test_a_merge_of_two_equal_settings_keeps_the_stricter_params(people, space):
     res = _post(ann, _api(space, "dictionary/accept/"), {"keys": ["form.mother_name"]})
     assert res.status_code == 400 and res.json()["error"] == "identifies"
     assert "form.mother_name" in res.json()["message"]
+
+
+def _with_gps(**entry):
+    for row in RawVisitCache.objects.filter(opportunity_id=O1.id):
+        row.form_json["form"]["latitude"] = f"9.0{row.visit_id[-3:]}31"
+        row.save(update_fields=["form_json"])
+
+
+def test_a_location_is_never_exported_finer_than_a_kilometre(people, space):
+    from connect_labs.labsdata.models import DictionaryEntry
+
+    ann = _client(people["ann"])
+    _with_gps()
+    _ready_dictionary(ann, space)
+    url = _api(space, "dictionary/entry/")
+    for change in ({"setting": "keep"}, {"setting": "round", "params": {"step": 0.001}}, {"setting": "scrub"}):
+        res = _post(ann, url, {"key": "form.latitude", **change})
+        assert res.status_code == 400 and res.json()["error"] == "too_exact", change
+    ok = _post(ann, url, {"key": "form.latitude", "setting": "round", "params": {"step": 0.01}})
+    assert ok.status_code == 200
+    # Allowed before this rule existed: refused when an export is asked for, by name.
+    DictionaryEntry.objects.filter(key="form.latitude").update(setting="keep", params={})
+    res = _ask(ann, space)
+    assert res.status_code == 400 and res.json()["error"] == "too_exact"
+    assert "form.latitude" in res.json()["message"] and not SpaceExport.objects.exists()

@@ -187,3 +187,44 @@ def test_a_possessive_or_hyphenated_name_is_still_found_and_scrubbed():
     assert "known_name" in scan.scan("Amina-Wanjiru came")
     assert "Amina" not in transforms.scrub("Visited Amina's house", frozenset(scan.words))
     assert "Wanjiru" not in transforms.scrub("Amina-Wanjiru came", frozenset(scan.words))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "call 0801 234 5678",
+        "0801-234-5678",
+        "0801.234.5678",
+        "(0801) 234-5678",
+        "+234 801 234 5678",
+        "234 801 234 5678",
+        "555-123-4567",
+        "12345 67890",
+    ],
+)
+def test_a_phone_is_found_and_scrubbed_however_it_is_spaced(text):
+    assert "phone" in leaks.LeakScanner().scan(text)
+    assert leaks.LeakScanner().scan(transforms.scrub(text)) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026-09-01",
+        "2026-09-01 10:20:30",
+        "01-09-2026 10:20",
+        "01/09/2026",
+        "2400 2450",
+        "36.5 120 80 72",
+        "120/80",
+        "0 1 0 1 1 0 0 1 0 1",
+        "2.53.1",
+        "ANC-0012-2026",
+        "weeks 12, 24, 36",
+        "9.08 7.49",
+        "1234.5678",
+        "12345.67890",
+    ],
+)
+def test_dates_measurements_and_versions_are_not_phones(text):
+    assert "phone" not in leaks.LeakScanner().scan(text)

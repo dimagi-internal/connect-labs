@@ -20,6 +20,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 
 from .classify import parse_iso_date
+from .leaks import SPACED_PHONE
 
 KEEP = "keep"
 DROP_SETTING = "drop"
@@ -130,7 +131,7 @@ def scrub(text, terms: frozenset[str] = frozenset()) -> str:
     word (``terms``: lower-case) replaced. Best effort: a note can still name someone
     in a way no list knows."""
     out = _EMAIL.sub("[email]", str(text))
-    out = _LONG_NUMBER.sub("[number]", out)
+    out = _LONG_NUMBER.sub("[number]", SPACED_PHONE.sub("[number]", out))
     if terms:
         # Letters only, so "Amina's" and "Amina-Wanjiru" are matched part by part.
         out = re.sub(r"[^\W\d_]+", lambda m: "[name]" if m.group(0).lower() in terms else m.group(0), out)
@@ -189,6 +190,21 @@ def _int(value, name: str) -> int:
         return int(value)
     except (TypeError, ValueError) as e:
         raise ValueError(f"{name} must be a whole number") from e
+
+
+#: The finest a location may leave: two decimals, about 1 km.
+LOCATION_DECIMALS = 2
+
+
+def exact_location(setting: str, params: dict | None) -> bool:
+    """Whether ``setting`` would let a location out finer than ``LOCATION_DECIMALS``. A form
+    can hold latitude and longitude as two numbers, so a rounded number is judged too."""
+    params = params or {}
+    if setting == ROUND:
+        return Decimal(str(params.get("step", 1))) < Decimal(1).scaleb(-LOCATION_DECIMALS)
+    if setting == COARSEN:
+        return int(params.get("decimals", LOCATION_DECIMALS)) > LOCATION_DECIMALS
+    return setting not in (DROP_SETTING, PSEUDONYMISE)
 
 
 def validate_params(setting: str, params: dict | None) -> dict:
