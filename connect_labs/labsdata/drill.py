@@ -69,6 +69,20 @@ def _aggregate(expression: exp.Expression) -> exp.Expression | None:
     return node if isinstance(node, exp.AggFunc) else None
 
 
+def _may_hide_a_column(shown: exp.Expression, name: exp.Column, by: list[exp.Expression]) -> bool:
+    """Whether ``GROUP BY name`` could mean a column of the table, not the result column ``shown``.
+    Postgres takes the table's column when there is one, and then runs only if ``shown`` is worked
+    out from what is grouped by; so any other ``shown`` proves there is none."""
+    if isinstance(shown, exp.Column) and shown.name == name.name:
+        return False
+    if shown.find(exp.AggFunc):
+        return True
+    columns = {g.name for g in by if isinstance(g, exp.Column)}
+    if any(_same(node, g) for node in shown.walk() for g in by if not isinstance(g, exp.Column)):
+        return True
+    return all(c.name in columns for c in shown.find_all(exp.Column))
+
+
 def shape(sql: str) -> Shape:
     """Parse ``sql`` and decide which of its result columns can be drilled into."""
     statement = _parse(sql)
@@ -89,8 +103,11 @@ def shape(sql: str) -> Shape:
         raise NotDrillable("SELECT * rows are already the rows")
 
     group = statement.args.get("group")
+    if group is not None and any(group.args.get(k) for k in ("rollup", "cube", "grouping_sets")):
+        raise NotDrillable("a result with subtotals (ROLLUP, CUBE, GROUPING SETS) cannot be drilled into")
+    by = group.expressions if group is not None else []
     group_exprs: list[exp.Expression] = []
-    for g in group.expressions if group is not None else []:
+    for g in by:
         if isinstance(g, exp.Literal) and not g.is_string:
             position = int(g.this) - 1
             if not 0 <= position < len(projections):
@@ -98,6 +115,8 @@ def shape(sql: str) -> Shape:
             group_exprs.append(projections[position].unalias())
         elif isinstance(g, exp.Column) and not g.table:
             named = [p for p in projections if isinstance(p, exp.Alias) and p.alias == g.name]
+            if named and _may_hide_a_column(named[0].unalias(), g, by):
+                raise NotDrillable(f"{g.name!r} may name two things here: a column and a result column")
             group_exprs.append(named[0].unalias() if named else g)
         else:
             group_exprs.append(g)
