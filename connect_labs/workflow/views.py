@@ -73,6 +73,20 @@ from connect_labs.workflow.visit_cache import visit_warm_slot
 logger = logging.getLogger(__name__)
 
 
+def _read_failed(exc: Exception, what: str, log_message: str, *log_args) -> JsonResponse:
+    """The JSON answer to a read that raised. Call it from the ``except`` block.
+
+    Connect answers 404 for a scope or record that is not there OR is not this person's
+    to read, and the records client raises that rather than returning None. It is an
+    answer, not a labs fault: pass it on as a 404. Anything else is logged and is a 500.
+    """
+    if isinstance(exc, LabsAPIError) and exc.status_code == 404:
+        logger.info(f"{log_message}: Connect answered 404", *log_args)
+        return JsonResponse({"error": f"{what} not found, or you do not have access to it"}, status=404)
+    logger.exception(log_message, *log_args)
+    return JsonResponse({"error": "An internal error occurred"}, status=500)
+
+
 def _coerce_int(value):
     """Return int(value) or None. Tolerates the stringified ``undefined`` /
     ``null`` a program-scoped runner sends for an absent opportunity_id — the
@@ -3326,9 +3340,8 @@ def preview_snapshot_api(request, run_id):
             # A partial answer is not kept: the fill behind it is about to make it whole.
             _remember_preview(result_key, body)
         return JsonResponse(body)
-    except Exception:
-        logger.exception("Failed to preview snapshot for run %s", run_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Run", "Failed to preview snapshot for run %s", run_id)
     finally:
         release.close()
         if data_access:
@@ -4006,9 +4019,8 @@ def run_history_api(request, definition_id):
         if use_cache:
             history_cache.store(definition_id, scope_key, keys, out)
         return JsonResponse({"runs": out})
-    except Exception:
-        logger.exception("Failed to build run history for definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Workflow", "Failed to build run history for definition %s", definition_id)
 
 
 #: Said when "Save" finds a worker-built report still updating: nothing is built in the request.
@@ -4246,9 +4258,8 @@ def get_run_api(request, run_id):
         else:
             return JsonResponse({"error": "Run not found"}, status=404)
 
-    except Exception:
-        logger.exception("Failed to get run")
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Run", "Failed to get run")
 
 
 @login_required
@@ -4275,9 +4286,8 @@ def get_snapshot_api(request, run_id):
                 "status": run.status,
             }
         )
-    except Exception:
-        logger.exception("Failed to get snapshot for run %s", run_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Run", "Failed to get snapshot for run %s", run_id)
 
 
 def _resolve_run_scope(labs_context, post_opp=None, get_opp=None, post_program=None, get_program=None):
@@ -4694,9 +4704,8 @@ def render_code_versions_api(request, definition_id):
                 "versions": [describe(r) for r in data_access.list_render_code_versions(definition_id)],
             }
         )
-    except Exception:
-        logger.exception("Failed to list render code versions for definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Workflow", "Failed to list render code versions for definition %s", definition_id)
     finally:
         if data_access:
             data_access.close()
@@ -6090,9 +6099,8 @@ def get_pipeline_definition_api(request, definition_id):
             }
         )
 
-    except Exception:
-        logger.exception("Failed to get pipeline definition %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Pipeline", "Failed to get pipeline definition %s", definition_id)
 
 
 @login_required
@@ -6316,9 +6324,8 @@ def get_pipeline_sql_preview_api(request, definition_id):
             }
         )
 
-    except Exception:
-        logger.exception("Failed to generate SQL preview for pipeline %s", definition_id)
-        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    except Exception as exc:
+        return _read_failed(exc, "Pipeline", "Failed to generate SQL preview for pipeline %s", definition_id)
 
 
 # =============================================================================
