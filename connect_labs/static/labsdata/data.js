@@ -1841,22 +1841,9 @@
         el(
           'tr',
           {},
-          r.map((v, i) =>
-            el(
-              'td',
-              onDrill && drillable[i] && i !== visitCol
-                ? {
-                    class: 'ex-drill',
-                    title:
-                      'See the rows behind this, and the SQL that selects them',
-                    onclick: () => onDrill(r, i, data.columns[i]),
-                  }
-                : {
-                    title:
-                      typeof v === 'object' && v !== null
-                        ? JSON.stringify(v)
-                        : String(v ?? ''),
-                  },
+          r.map((v, i) => {
+            const drill = onDrill && drillable[i] && i !== visitCol;
+            const shown =
               v === null
                 ? el('span', { class: 'ex-muted' }, 'null')
                 : i === visitCol
@@ -1876,9 +1863,34 @@
                     )
                   : typeof v === 'object'
                     ? JSON.stringify(v)
-                    : formatValue(v, formats[i], currency),
-            ),
-          ),
+                    : formatValue(v, formats[i], currency);
+            // A button fills the cell, so the rows behind it open from the keyboard too.
+            return drill
+              ? el(
+                  'td',
+                  { class: 'ex-drill' },
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      title:
+                        'See the rows behind this, and the SQL that selects them',
+                      onclick: () => onDrill(r, i, data.columns[i]),
+                    },
+                    shown,
+                  ),
+                )
+              : el(
+                  'td',
+                  {
+                    title:
+                      typeof v === 'object' && v !== null
+                        ? JSON.stringify(v)
+                        : String(v ?? ''),
+                  },
+                  shown,
+                );
+          }),
         ),
       ),
     );
@@ -1992,15 +2004,14 @@
   function renderTabs() {
     const strip = $('ex-tabs');
     if (!strip) return;
+    const focused = strip.contains(document.activeElement);
     strip.replaceChildren(
       ...tabs.map((t) =>
         el(
           'div',
           {
-            class: 'ex-tab',
-            role: 'tab',
+            class: `ex-tab${t.id === activeTab ? ' on' : ''}`,
             'data-tab': t.id,
-            'aria-selected': String(t.id === activeTab),
           },
           t.kind === 'editor' ? '' : el('span', { class: 'kind' }, t.kind),
           el(
@@ -2009,6 +2020,7 @@
               type: 'button',
               class: 'ex-tab-open',
               title: t.title,
+              ...(t.id === activeTab ? { 'aria-current': 'true' } : {}),
               onclick: () => showTab(t.id),
             },
             el('span', {}, t.title),
@@ -2029,6 +2041,9 @@
         ),
       ),
     );
+    // Drawing the strip again must not drop the keyboard's place in it.
+    const now = strip.querySelector('[aria-current]');
+    if (focused && now) now.focus();
   }
 
   function showTab(id) {
@@ -3810,15 +3825,37 @@
     if ($('ex-save-space-name')) $('ex-save-space-name').value = '';
     $('ex-save-sql').textContent = sql;
     $('ex-save-error').hidden = true;
+    showSaveDialog();
+    return target;
+  }
+
+  // Focus stays in the dialog while it is open, and goes back where it was after.
+  let beforeSave = null;
+  function showSaveDialog() {
+    if ($('ex-save-dialog').hidden) beforeSave = document.activeElement;
     $('ex-save-dialog').hidden = false;
     $('ex-save-name').focus();
-    return target;
   }
 
   function closeSaveDialog() {
     $('ex-save-dialog').hidden = true;
     pendingSave = null;
     saveDialogFor('query');
+    if (beforeSave && beforeSave.isConnected) beforeSave.focus();
+    beforeSave = null;
+  }
+
+  function saveDialogKeys(e) {
+    if (e.key === 'Escape') cancelSave();
+    if (e.key !== 'Tab') return;
+    const stops = [
+      ...$('ex-save-dialog').querySelectorAll('input, select, button'),
+    ].filter((n) => !n.disabled && !n.closest('[hidden]'));
+    const [first, last] = [stops[0], stops[stops.length - 1]];
+    if (!first || document.activeElement !== (e.shiftKey ? first : last))
+      return;
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
   }
 
   // The dialog's words: a query's (most of the time) or an artifact's.
@@ -3858,8 +3895,7 @@
     $('ex-save-name').value = name;
     $('ex-save-sql').textContent = sql;
     $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    showSaveDialog();
     return space;
   }
 
@@ -3888,8 +3924,7 @@
       queries.map((q) => `-- ${q.name}\n${q.sql}`).join('\n\n') +
       `\n\n// code\n${code}`;
     $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    showSaveDialog();
     return space;
   }
 
@@ -3935,6 +3970,10 @@
       await sendSave(name);
     } finally {
       setSaving(false);
+      // The button pressed was off while it saved, which drops the focus on it.
+      const dialog = $('ex-save-dialog');
+      if (!dialog.hidden && !dialog.contains(document.activeElement))
+        $('ex-save-confirm').focus();
     }
   }
 
@@ -4043,8 +4082,8 @@
   on('ex-save-as-table', 'change', toggleSaveAsTable);
   on('ex-save-name', 'keydown', (e) => {
     if (e.key === 'Enter') confirmSave();
-    if (e.key === 'Escape') cancelSave();
   });
+  on('ex-save-dialog', 'keydown', saveDialogKeys);
   on('ex-space-switch', 'change', (e) => goToSpace(e.target.value));
   on('ex-space-new', 'click', newSpace);
   on('ex-space-archive', 'click', archiveSpace);

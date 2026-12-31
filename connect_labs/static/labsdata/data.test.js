@@ -1069,7 +1069,7 @@ describe('page actions (the agent switching the canvas)', () => {
     expect(document.getElementById('ex-sql').value).toBe('SELECT 1');
     const tabs = document.querySelectorAll('#ex-tabs .ex-tab');
     expect(tabs).toHaveLength(2);
-    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(tabs[1].classList.contains('on')).toBe(true);
     expect(document.getElementById('ex-pane-editor').hidden).toBe(true);
     const pane = document.querySelector(`#ex-panes [data-tab="${ack.tab}"]`);
     expect(pane.querySelectorAll('th')[1].textContent).toBe('Visits');
@@ -1708,8 +1708,7 @@ describe('artifacts', () => {
     ).toBe(false);
     expect(posts.filter((p) => p.url.endsWith('/artifacts/'))).toHaveLength(0);
     expect(
-      document.querySelector('[data-tab].ex-tab[aria-selected="true"]')
-        .textContent,
+      document.querySelector('[data-tab].ex-tab.on').textContent,
     ).toContain('Visits per month');
   });
 
@@ -1995,7 +1994,7 @@ describe('artifacts over data that is not synthetic', () => {
       code: CODE,
       queries: QUERIES,
     });
-    document.querySelector('.ex-tab[aria-selected="true"] button.x').click();
+    document.querySelector('.ex-tab.on button.x').click();
     expect(destroyed).toBe(1);
   });
 });
@@ -2527,7 +2526,7 @@ describe('answers that come back late', () => {
     await settle();
     document.querySelector('#ex-chips button').click();
     await settle();
-    document.querySelector('#ex-result .ex-drill').click();
+    document.querySelector('#ex-result .ex-drill button').click();
     await settle();
     expect(drilled[0].opportunity_ids).toEqual([7]);
     expect(sent(posts, '/q')).toMatchObject({
@@ -2642,5 +2641,88 @@ describe('what labs refuses', () => {
     named(rail, 'Try again').click();
     await settle();
     expect(rail.textContent).toContain('40 visits');
+  });
+});
+
+describe('without a mouse', () => {
+  const press = (window, node, key, shiftKey = false) =>
+    node.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+  it('a cell opens its rows from a real button', async () => {
+    const { window, document, posts } = mount({
+      result: {
+        ...RESULT,
+        drill: { columns: [false, true], kinds: ['group', 'agg'] },
+      },
+    });
+    await settle();
+    window.LABSDATA.drillUrl = '/dr';
+    answering(window, '/dr', () =>
+      json({ sql: 'ROWS', rows_behind: 1, matches: true }),
+    );
+    document.getElementById('ex-run').click();
+    await settle();
+    const button = document.querySelector('#ex-result td.ex-drill > button');
+    expect(button.type).toBe('button');
+    expect(button.textContent).toBe('1');
+    button.click();
+    await settle();
+    expect(sent(posts, '/q').sql).toBe('ROWS');
+  });
+
+  it('the canvas tabs say which is open and keep the focus', async () => {
+    const { window, document } = mount({ space: SPACE });
+    await settle();
+    await window.LABSDATA_ACTIONS.showQuery({ sql: 'SELECT 2' });
+    const editor = document.querySelector('.ex-tab[data-tab="editor"] button');
+    editor.focus();
+    editor.click();
+    const open = document.querySelectorAll('#ex-tabs [aria-current="true"]');
+    expect(open).toHaveLength(1);
+    expect(open[0].closest('.ex-tab').dataset.tab).toBe('editor');
+    expect(document.activeElement).toBe(open[0]);
+  });
+
+  it('the save box holds the focus, closes on Escape and gives it back', async () => {
+    const { document, window } = mount();
+    await settle();
+    const save = document.getElementById('ex-save');
+    save.focus();
+    save.click();
+    const name = document.getElementById('ex-save-name');
+    const confirm = document.getElementById('ex-save-confirm');
+    expect(document.activeElement).toBe(name);
+    press(window, name, 'Tab', true);
+    expect(document.activeElement).toBe(confirm);
+    press(window, confirm, 'Tab');
+    expect(document.activeElement).toBe(name);
+    press(window, confirm, 'Escape');
+    expect(document.getElementById('ex-save-dialog').hidden).toBe(true);
+    expect(document.activeElement).toBe(save);
+  });
+
+  it('every field on the page has a name', () => {
+    const page = readFileSync(
+      new URL('../../templates/labsdata/index.html', import.meta.url),
+      'utf8',
+    );
+    const { document } = new Window();
+    document.body.innerHTML = page.slice(page.indexOf('{% block content %}'));
+    const unnamed = [...document.querySelectorAll('input, select, textarea')]
+      .filter(
+        (n) =>
+          !n.hasAttribute('aria-label') &&
+          !n.closest('label') &&
+          !document.querySelector(`label[for="${n.id}"]`),
+      )
+      .map((n) => n.id);
+    expect(unnamed).toEqual([]);
   });
 });

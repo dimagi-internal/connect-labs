@@ -231,7 +231,7 @@ def run(sc: SpaceScenario, mcp, out_dir: Path, args) -> dict:
                 ROUTE_PAGE,
             )
             active = page.evaluate(
-                "() => { const t = document.querySelector('.ex-tab[aria-selected=\"true\"]');"
+                "() => { const t = document.querySelector('.ex-tab.on');"
                 " return t ? t.textContent.trim() : null }"
             )
             steps.add(
@@ -483,7 +483,7 @@ ROUTE_ARTIFACT = (
 )
 
 _ARTIFACT_STATE_JS = """() => {
-    const tab = document.querySelector('.ex-tab[aria-selected="true"]');
+    const tab = document.querySelector('.ex-tab.on');
     const pane = [...document.querySelectorAll('#ex-panes > .ex-pane')].find((p) => !p.hidden);
     const frame = pane && pane.querySelector('iframe');
     const title = document.getElementById('ex-save-title');
