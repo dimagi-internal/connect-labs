@@ -149,7 +149,19 @@
 
   // How a result is shown: the labels a result card (or a saved query) brought with it
   // (`labsdata/display.py`). The raw column name stays on hover.
+  // It belongs to the SQL it came with: another query's columns can share a name and mean
+  // something else, so an edited or replaced query is shown without it.
   let display = null;
+  let displaySql = '';
+  // As the editor holds it: a textarea turns \r\n into \n.
+  const asEdited = (sql) => sql.replace(/\r\n?/g, '\n').trim();
+  function setDisplay(shown, sql) {
+    display = shown || null;
+    displaySql = asEdited(sql);
+  }
+  function displayFor(sql) {
+    return asEdited(sql) === displaySql ? display : null;
+  }
 
   async function post(url, body) {
     const res = await fetch(url, {
@@ -1510,15 +1522,16 @@
     const box = $('ex-result');
     box.replaceChildren();
     const drillable = (data.drill && data.drill.columns) || [];
+    const shown = displayFor(lastSql);
     const table = resultTable(data, {
       drillable,
       onDrill: drillInto,
-      labels: display,
+      labels: shown,
     });
     appendResultCard(box, data, table, {
       trail: renderTrail(),
       drillable,
-      shown: display,
+      shown,
       rerun: () => run({ keepTrail: true }),
     });
     $('ex-csv').disabled = !data.rows.length;
@@ -2059,7 +2072,7 @@
                 } else if (selection) takeSelection(selection, e);
                 $('ex-sql').value = sql;
                 $('ex-max').value = rows;
-                display = shown;
+                setDisplay(shown, sql);
                 showTab('editor');
                 run();
               },
@@ -2572,7 +2585,7 @@
       );
     $('ex-sql').value = q.sql;
     $('ex-max').value = q.max_rows;
-    display = q.display || null;
+    setDisplay(q.display, q.sql);
     takeSelection(sel, gesture);
     showTab('editor');
     await run();
@@ -3904,7 +3917,7 @@
     }
     openSaveDialog({
       sql: $('ex-sql').value,
-      display,
+      display: displayFor($('ex-sql').value),
       max_rows: Number($('ex-max').value) || 500,
     });
   }
@@ -3991,7 +4004,7 @@
       return {};
     }
   })();
-  display = intent.display || null;
+  setDisplay(intent.display, $('ex-sql').value);
   const describedReady = hasSelection() ? describe(false) : Promise.resolve();
   describedReady.then(loadMissingOnOpen);
   loadSaved();
@@ -4011,7 +4024,7 @@
         describedReady.then(() =>
           openSaveDialog({
             sql: $('ex-sql').value,
-            display,
+            display: displayFor($('ex-sql').value),
             max_rows: Number($('ex-max').value) || 500,
           }),
         ),

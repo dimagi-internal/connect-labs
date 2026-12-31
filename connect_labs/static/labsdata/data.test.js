@@ -2394,3 +2394,43 @@ describe('a query with sources of its own', () => {
     expect(document.getElementById('ex-chips').textContent).toContain('#9');
   });
 });
+
+describe("a query's labels", () => {
+  const RATE = {
+    id: 3,
+    name: 'Rate',
+    sql: 'SELECT 3',
+    selection: { opportunity_ids: [7], program_ids: [], workflow: null },
+    max_rows: 50,
+    display: {
+      columns: { n: { label: 'Approval rate', format: 'percent_0' } },
+    },
+    version: 1,
+  };
+
+  it('stay with the SQL they came with: another query is neither shown nor saved with them', async () => {
+    const { window, document, posts } = mount({
+      saved: [RATE],
+      result: { ...RESULT, rows: [['a', 12]] },
+    });
+    const shown = () => document.querySelector('#ex-result table').textContent;
+    await settle();
+    document.querySelector('#ex-saved button.open').click();
+    await settle();
+    expect(shown()).toBe('nameApproval ratea1,200%');
+
+    await window.LABSDATA_ACTIONS.data_set_query({
+      sql: 'SELECT 4',
+      run: true,
+    });
+    expect(shown()).toBe('namena12');
+    document.getElementById('ex-save').click();
+    document.getElementById('ex-save-name').value = 'Count';
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    expect(sent(posts, '/s/')).toMatchObject({
+      sql: 'SELECT 4',
+      display: null,
+    });
+  });
+});
