@@ -91,11 +91,11 @@ def test_a_query_runs_as_the_reader_login_over_its_grants(login, cache):
 
 
 def test_the_session_user_is_the_reader_itself(login):
-    def read(cursor, sql, params):
-        cursor.execute(sql, params)
+    def work(cursor):
+        cursor.execute("SELECT session_user, current_user")
         return cursor.fetchall()
 
-    rows = reader_login.run("SELECT session_user, current_user", [], [], read, 1000, "labs_explorer_no_tables")
+    rows = reader_login.run(work, [], 1000, "labs_explorer_no_tables")
     assert rows == [("labs_data_reader", "labs_data_reader")]
 
 

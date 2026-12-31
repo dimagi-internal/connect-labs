@@ -144,20 +144,33 @@ def _connect_reader(token: str):
     return _reader_connection(token)
 
 
+def write_grants(cursor, token: str, grants: list[tuple[int, int]], kept_grants, ttl_seconds: float) -> None:
+    """Let the session holding ``token`` read exactly these ``(opportunity_id, pipeline_id)`` cache
+    rows and these kept tables, for ``ttl_seconds``. The one place a grant is written."""
+    for table, columns, rows in (
+        ("labsdata_scope_grant", "opportunity_id, pipeline_id", grants),
+        ("labsdata_kept_grant", "table_id", [(table_id,) for table_id in kept_grants]),
+    ):
+        if not rows:
+            continue
+        row = "(" + "%s, " * len(rows[0]) + "%s, now() + make_interval(secs => %s))"
+        cursor.execute(
+            f"INSERT INTO public.{table} ({columns}, token, expires_at) VALUES {', '.join([row] * len(rows))}",
+            [v for ids in rows for v in (*ids, token, ttl_seconds)],
+        )
+
+
 def run(
-    final_sql: str,
-    params: list,
+    work,
     grants: list[tuple[int, int]],
-    read,
     statement_timeout_ms: int,
     search_path: str,
     *,
     readonly: bool = True,
     kept_grants=(),
 ):
-    """Run ``final_sql`` as the reader login over exactly ``grants`` (and the kept tables
-    ``kept_grants``); ``read(cursor)`` executes it and returns what the caller wants from the
-    cursor.
+    """``work(cursor)``, as the reader login over exactly ``grants`` (and the kept tables
+    ``kept_grants``), and its return value.
 
     ``readonly=False`` is for work that makes a TEMPORARY table (Postgres refuses any
     CREATE in a read-only transaction): the reader's grants are still all it can read, and
@@ -168,21 +181,7 @@ def run(
         with app.cursor(cursor_factory=TimedCursor) as cur:
             cur.execute("DELETE FROM public.labsdata_scope_grant WHERE expires_at < now()")
             cur.execute("DELETE FROM public.labsdata_kept_grant WHERE expires_at < now()")
-            if grants:
-                values = ", ".join(["(%s, %s, %s, now() + make_interval(secs => %s))"] * len(grants))
-                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
-                cur.execute(
-                    "INSERT INTO public.labsdata_scope_grant (opportunity_id, pipeline_id, token, expires_at) "
-                    f"VALUES {values}",
-                    [v for opp, pipeline in grants for v in (opp, pipeline, token, ttl)],
-                )
-            if kept_grants:
-                values = ", ".join(["(%s, %s, now() + make_interval(secs => %s))"] * len(kept_grants))
-                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
-                cur.execute(
-                    f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
-                    [v for table_id in kept_grants for v in (table_id, token, ttl)],
-                )
+            write_grants(cur, token, grants, kept_grants, statement_timeout_ms / 1000 + GRANT_MARGIN_S)
         try:
             with closing(_connect_reader(token)) as reader:
                 reader.set_session(readonly=readonly)
@@ -190,7 +189,7 @@ def run(
                     cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
                     cur.execute(f"SET LOCAL search_path = {search_path}")
                     try:
-                        return read(cur, final_sql, params)
+                        return work(cur)
                     finally:
                         reader.rollback()
         finally:

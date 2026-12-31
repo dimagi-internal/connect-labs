@@ -733,19 +733,8 @@ def _lock(
     """Grant exactly these cache rows (and kept tables), then become the reader role: from
     here on the database, not only the validator, decides what the statement can read."""
     token = secrets.token_hex(32)
-    if grants:
-        values = ", ".join(["(%s, %s, %s, now() + interval '1 hour')"] * len(grants))
-        cursor.execute(
-            "INSERT INTO public.labsdata_scope_grant (opportunity_id, pipeline_id, token, expires_at) "
-            f"VALUES {values}",
-            [v for opp, pipeline in grants for v in (opp, pipeline, token)],
-        )
-    if kept_grants:
-        values = ", ".join(["(%s, %s, now() + interval '1 hour')"] * len(kept_grants))
-        cursor.execute(
-            f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
-            [v for table_id in kept_grants for v in (table_id, token)],
-        )
+    # Gone with this transaction (rolled back, or deleted before its commit): the hour only outlasts the work.
+    reader_login.write_grants(cursor, token, grants, kept_grants, 3600)
     cursor.execute("SELECT set_config('labsdata.token', %s, true)", [token])
     cursor.execute(f"SET LOCAL ROLE {READER_ROLE}")
     if readonly:
@@ -854,10 +843,8 @@ def run_sandboxed(
     if reader_login.configured() and not local:
         try:
             return reader_login.run(
-                "",
-                [],
+                work,
                 grants,
-                lambda cursor, _sql, _params: work(cursor),
                 timeout_ms,
                 search_path,
                 readonly=readonly,
