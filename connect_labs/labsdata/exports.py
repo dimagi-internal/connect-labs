@@ -35,6 +35,8 @@ import statistics
 import tempfile
 import zipfile
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from functools import cached_property
 
 from django.core.files import File
 from django.core.files.storage import default_storage
@@ -353,155 +355,212 @@ def _record(export: SpaceExport, fields: list[str]) -> None:
     _delete_file(export)
 
 
-def _build(export: SpaceExport) -> None:
-    opps = [
-        Opportunity(id=int(o["id"]), name=o.get("name") or "", llo=o.get("llo") or "") for o in export.opportunities
-    ]
-    entries = export.entries
-    dictionary = export.space.dictionary
-    key = bytes(dictionary.secret)
-    allowed = [e for e in entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
-    exported = [e for e in allowed if not cases.is_case_entry(e)]
-    case_fields = [e for e in allowed if cases.is_case_entry(e)]
+@dataclass
+class _Job:
+    """One build: the frozen export, and what each step of it needs or finds."""
 
-    # Pass 1: every field the visits carry is one the dictionary knows (refuse untagged),
-    # and what identifies the people in them, held in memory to scan the output for.
-    scanner = leaks.LeakScanner()
-    seen_sources: set[tuple[str, str]] = set()
-    source_rows = 0
-    word_entries = [e for e in entries if not e["column"] and _learns_words(e)]
-    value_entries = [e for e in entries if not e["column"] and _learns_values(e)]
-    for page in _pages(opps, export.date_from, export.date_to):
+    export: SpaceExport
+    opps: list[Opportunity]
+    #: The visit columns and form fields that go out, and the case fields that do.
+    exported: list[dict]
+    case_fields: list[dict]
+    key: bytes
+    checks: _Checks
+    #: What identifies the people in the visits, held in memory to scan the output for.
+    scanner: leaks.LeakScanner = field(default_factory=leaks.LeakScanner)
+    #: Every ``(path, deliver unit)`` the visits carry.
+    seen_sources: set[tuple[str, str]] = field(default_factory=set)
+
+    @cached_property
+    def terms(self) -> frozenset[str]:
+        """The identifying words to scrub from text: read only once every visit is learned."""
+        return frozenset(self.scanner.words)
+
+
+def _build(export: SpaceExport) -> None:
+    """Learn the visits, refuse what the dictionary does not know, write each file checking
+    every cell as it goes, then keep the file only if nothing failed."""
+    dictionary = export.space.dictionary
+    allowed = [e for e in export.entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
+    exported = [e for e in allowed if not cases.is_case_entry(e)]
+    job = _Job(
+        export=export,
+        opps=[
+            Opportunity(id=int(o["id"]), name=o.get("name") or "", llo=o.get("llo") or "")
+            for o in export.opportunities
+        ],
+        exported=exported,
+        case_fields=[e for e in allowed if cases.is_case_entry(e)],
+        key=bytes(dictionary.secret),
+        checks=_Checks(exported),
+    )
+    lost = _learn_sources(job)
+    missing = dictionary_mod.untagged(dictionary, job.seen_sources)
+    if missing:
+        _block_untagged(export, missing)
+        return
+    with (
+        tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as data,
+        tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as case_data,
+    ):
+        export.rows = _write_visits(job, data)
+        export.case_rows = _write_cases(job, case_data)
+        _finish(job, data, case_data, lost)
+
+
+def _learn_sources(job: _Job) -> dict:
+    """Pass 1: every field the visits carry, and what identifies the people in them. Returns
+    the opportunities with fewer visits than when the export was asked for."""
+    export = job.export
+    read = 0
+    for page in _pages(job.opps, export.date_from, export.date_to):
         for row in page:
-            source_rows += 1
+            read += 1
             du = row.get("deliver_unit") or ""
             for path, value in fieldscan.answers(row.get("form_json")):
                 if value not in (None, ""):
-                    seen_sources.add((fieldscan.dotted(path), du))
-            for column in _NAME_COLUMNS:
-                scanner.learn(row.get(column))
-            for column in _ID_COLUMNS:
-                scanner.learn_value(row.get(column))
-            for e in word_entries:
-                for v in _source_values(e, row):
-                    scanner.learn(v)
-            for e in value_entries:
-                for v in _source_values(e, row):
-                    scanner.learn_value(v)
-    counted = _count(opps, export.date_from, export.date_to)
+                    job.seen_sources.add((fieldscan.dotted(path), du))
+        _learn_people(job, page)
+    counted = _count(job.opps, export.date_from, export.date_to)
+    export.source_rows = sum(counted.values())
+    if export.source_rows != read:
+        raise RuntimeError(f"read {read} visits page by page but {export.source_rows} are in the window")
     # Asked before this was recorded: no count to hold it to.
     asked = {int(o["id"]): o.get("visits", 0) for o in export.opportunities}
-    lost = {str(oid): {"asked": asked[oid], "now": n} for oid, n in counted.items() if n < asked[oid]}
-    export.source_rows = sum(counted.values())
-    if export.source_rows != source_rows:
-        raise RuntimeError(f"read {source_rows} visits page by page but {export.source_rows} are in the window")
-    missing = dictionary_mod.untagged(dictionary, seen_sources)
-    if missing:
-        export.status = SpaceExport.BLOCKED
-        export.checks = {
-            "checks": [
-                {
-                    "name": "untagged",
-                    "status": FAIL,
-                    "summary": f"{len(missing)} field(s) in these visits are not in the dictionary. Scan the space "
-                    "and review them, then ask again.",
-                    "detail": {"fields": missing[:200]},
-                }
-            ]
-        }
-        export.built_at = timezone.now()
-        _record(export, ["status", "checks", "source_rows", "built_at"])
-        return
+    return {str(oid): {"asked": asked[oid], "now": n} for oid, n in counted.items() if n < asked[oid]}
 
-    # Pass 2: write the data, checking each cell as it goes.
-    terms = frozenset(scanner.words)
-    checks = _Checks(exported)
-    header = [e["label"] for e in exported]
+
+def _learn_people(job: _Job, page: list[dict]) -> None:
+    entries = [e for e in job.export.entries if not e["column"]]
+    word_entries = [e for e in entries if _learns_words(e)]
+    value_entries = [e for e in entries if _learns_values(e)]
+    for row in page:
+        for column in _NAME_COLUMNS:
+            job.scanner.learn(row.get(column))
+        for column in _ID_COLUMNS:
+            job.scanner.learn_value(row.get(column))
+        for e in word_entries:
+            for v in _source_values(e, row):
+                job.scanner.learn(v)
+        for e in value_entries:
+            for v in _source_values(e, row):
+                job.scanner.learn_value(v)
+
+
+def _block_untagged(export: SpaceExport, missing: list[dict]) -> None:
+    export.status = SpaceExport.BLOCKED
+    export.checks = {
+        "checks": [
+            {
+                "name": "untagged",
+                "status": FAIL,
+                "summary": f"{len(missing)} field(s) in these visits are not in the dictionary. Scan the space "
+                "and review them, then ask again.",
+                "detail": {"fields": missing[:200]},
+            }
+        ]
+    }
+    export.built_at = timezone.now()
+    _record(export, ["status", "checks", "source_rows", "built_at"])
+
+
+def _cell(job: _Job, entry: dict, values: list, case) -> str:
+    """One cell: every value it has through its entry's setting, scanned and counted."""
+    cells = []
+    for value in values:
+        if value in (None, ""):
+            continue
+        if isinstance(value, dict | list):
+            value = json.dumps(value, sort_keys=True, default=str)
+        done = transforms.apply(entry["setting"], entry["params"], value, key=job.key, case=case, terms=job.terms)
+        if done is transforms.DROP:
+            job.checks.unreadable[entry["label"]] += 1
+            continue
+        cells.append(str(done))
+    _check_cell(job.checks, job.scanner, entry, cells)
+    return " | ".join(cells)
+
+
+def _write_visits(job: _Job, out) -> int:
+    """Pass 2: one row per visit, its fields through their settings."""
+    exported, export = job.exported, job.export
     quasi = [i for i, e in enumerate(exported) if e["quasi"]]
-    case_out = next((i for i, e in enumerate(exported) if e["column"] == "entity_id"), None)
-    id_out = next((i for i, e in enumerate(exported) if e["column"] in ("visit_id", "user_visit_id")), None)
+    writer = csv.writer(out)
+    writer.writerow([e["label"] for e in exported])
     rows = 0
-    with tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as data:
-        writer = csv.writer(data)
-        writer.writerow(header)
-        for page in _pages(opps, export.date_from, export.date_to):
-            for row in page:
-                case = row.get("entity_id")
-                out = []
-                for e in exported:
-                    raw = [row.get(e["column"])] if e["column"] else _source_values(e, row)
-                    cells = []
-                    for value in raw:
-                        if value in (None, ""):
-                            continue
-                        if isinstance(value, dict | list):
-                            value = json.dumps(value, sort_keys=True)
-                        done = transforms.apply(e["setting"], e["params"], value, key=key, case=case, terms=terms)
-                        if done is transforms.DROP:
-                            checks.unreadable[e["label"]] += 1
-                            continue
-                        cells.append(str(done))
-                    cell = " | ".join(cells)
-                    out.append(cell)
-                    _check_cell(checks, scanner, e, cells)
-                _check_row(checks, out, case, rows, quasi, case_out, id_out)
-                writer.writerow([_guard(c) for c in out])
-                rows += 1
-        export.rows = rows
-        with tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as case_data:
-            case_count = _write_cases(export, case_fields, case_data, checks, scanner, key, terms)
-            export.case_rows = case_count
-            results = _results(checks, source_rows, rows, exported + case_fields, case_out, id_out, lost)
-            if case_fields:
-                results.append(
-                    {
-                        "name": "cases",
-                        "status": PASS if case_count else WARN,
-                        "summary": f"{case_count} case rows with {len(case_fields)} case field(s).",
-                        "detail": {"case_rows": case_count, "fields": [e["label"] for e in case_fields]},
-                    }
-                )
-            export.checks = {"checks": results}
-            failed = any(c["status"] == FAIL for c in export.checks["checks"])
-            export.status = SpaceExport.BLOCKED if failed else SpaceExport.READY
-            export.built_at = timezone.now()
-            if not failed:
-                data.seek(0)
-                case_data.seek(0)
-                export.file_name = _store(export, data, exported, case_data if case_fields else None, case_fields)
-    _record(export, ["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
+    for page in _pages(job.opps, export.date_from, export.date_to):
+        for row in page:
+            case = row.get("entity_id")
+            line = [
+                _cell(job, e, [row.get(e["column"])] if e["column"] else _source_values(e, row), case)
+                for e in exported
+            ]
+            _check_row(job.checks, line, case, rows, quasi, _case_out(exported), _id_out(exported))
+            writer.writerow([_guard(c) for c in line])
+            rows += 1
+    return rows
 
 
-def _write_cases(export, case_fields: list[dict], out, checks, scanner, key: bytes, terms) -> int:
+def _case_out(exported: list[dict]) -> int | None:
+    return next((i for i, e in enumerate(exported) if e["column"] == "entity_id"), None)
+
+
+def _id_out(exported: list[dict]) -> int | None:
+    return next((i for i, e in enumerate(exported) if e["column"] in ("visit_id", "user_visit_id")), None)
+
+
+def _write_cases(job: _Job, out) -> int:
     """One row per case of the registry's ``props``, its fields through their settings
     and the same leak scan; keyed by the same case code as the visit rows."""
-    if not case_fields or not export.case_query.get("sql"):
+    query = job.export.case_query
+    if not job.case_fields or not query.get("sql"):
         return 0
-    row_id = export.case_query["row_id"]
     writer = csv.writer(out)
-    writer.writerow(["case", *[e["label"] for e in case_fields]])
+    writer.writerow(["case", *[e["label"] for e in job.case_fields]])
     n = 0
-    for row in cases.rows(export.case_query["sql"]):
-        case = cases.case_key(row, row_id)
-        line = [transforms.pseudonym(case, key, "case") if case else ""]
-        for e in case_fields:
+    for row in cases.rows(query["sql"]):
+        case = cases.case_key(row, query["row_id"])
+        line = [transforms.pseudonym(case, job.key, "case") if case else ""]
+        for e in job.case_fields:
             value = row.get(e["key"][len(cases.PREFIX) :])
-            cell = ""
-            if value not in (None, ""):
-                if isinstance(value, dict | list):
-                    value = json.dumps(value, sort_keys=True, default=str)
-                elif isinstance(value, dt.date | dt.datetime):
-                    value = value.isoformat()[:10]
-                done = transforms.apply(e["setting"], e["params"], value, key=key, case=case, terms=terms)
-                if done is transforms.DROP:
-                    checks.unreadable[e["label"]] += 1
-                else:
-                    cell = str(done)
-            _check_cell(checks, scanner, e, [cell] if cell else [])
-            line.append(cell)
+            if isinstance(value, dt.date):  # a datetime too
+                value = value.isoformat()[:10]
+            line.append(_cell(job, e, [value], case))
         writer.writerow([_guard(c) for c in line])
         n += 1
     return n
+
+
+def _finish(job: _Job, data, case_data, lost: dict) -> None:
+    """The checks' results, and the file when none of them failed."""
+    export, exported, case_fields = job.export, job.exported, job.case_fields
+    results = _results(
+        job.checks,
+        export.source_rows,
+        export.rows,
+        exported + case_fields,
+        _case_out(exported),
+        _id_out(exported),
+        lost,
+    )
+    if case_fields:
+        results.append(
+            {
+                "name": "cases",
+                "status": PASS if export.case_rows else WARN,
+                "summary": f"{export.case_rows} case rows with {len(case_fields)} case field(s).",
+                "detail": {"case_rows": export.case_rows, "fields": [e["label"] for e in case_fields]},
+            }
+        )
+    export.checks = {"checks": results}
+    failed = any(c["status"] == FAIL for c in results)
+    export.status = SpaceExport.BLOCKED if failed else SpaceExport.READY
+    export.built_at = timezone.now()
+    if not failed:
+        data.seek(0)
+        case_data.seek(0)
+        export.file_name = _store(export, data, exported, case_data if case_fields else None, case_fields)
+    _record(export, ["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
 
 
 def _check_cell(checks: _Checks, scanner: leaks.LeakScanner, entry: dict, cells: list[str]) -> None:
