@@ -725,3 +725,19 @@ def test_warnings_must_be_acknowledged_and_a_rejected_export_is_gone(
     assert ben.get(_api(space, f"exports/{export.pk}/download/")).status_code == 403
     assert _sign(ann, space, export.pk).json()["error"] == "not_ready"
     assert _post(ann, reject, {"note": "again"}).json()["error"] == "not_open"
+
+
+def test_visits_that_left_the_cache_since_the_export_was_asked_for_block_it(people):
+    _load()
+    _load(opp=O2.id)
+    ann = _client(people["ann"])
+    body = {"name": "Two", "opportunity_ids": [O1.id, O2.id]}
+    sid = _post(ann, "/labs/data/api/spaces/", body).json()["space"]["id"]
+    _ready_dictionary(ann, sid)
+    pk = _ask(ann, sid).json()["export"]["id"]
+    RawVisitCache.objects.filter(opportunity_id=O2.id).delete()
+    exports.build(pk)
+    export = _export(sid, pk)
+    count = next(c for c in export.checks["checks"] if c["name"] == "row_count")
+    assert export.status == SpaceExport.BLOCKED and count["status"] == "fail" and not export.file_name
+    assert count["detail"]["missing"] == {str(O2.id): {"asked": 24, "now": 0}}

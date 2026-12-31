@@ -129,12 +129,17 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
             raise
         except Exception as e:  # noqa: BLE001 -- said as itself: the case fields cannot be computed
             raise ExportError("cases_unavailable", f"The case fields could not be computed: {str(e)[:300]}") from e
+    try:
+        visits = _count(opps, start, end)
+    except engine.QueryError as e:
+        raise ExportError("not_counted", f"The space's visits could not be counted: {e.message}", status=503) from e
     export = SpaceExport.objects.create(
         space=opened.space,
         requested_by=user,
         date_from=start,
         date_to=end,
-        opportunities=[{"id": o.id, "name": o.name, "llo": o.llo} for o in opps],
+        # With the visits each had: the build fails if any have left the cache by then.
+        opportunities=[{"id": o.id, "name": o.name, "llo": o.llo, "visits": visits[o.id]} for o in opps],
         entries=entries,
         case_query=case_query,
     )
@@ -238,14 +243,18 @@ def _pages(opps: list[Opportunity], date_from, date_to):
             return
 
 
-def _count(opps: list[Opportunity], date_from, date_to) -> int:
-    """The visits in the window, counted in one statement: what the pages must add up to."""
+def _count(opps: list[Opportunity], date_from, date_to) -> dict[int, int]:
+    """The visits in the window per opportunity, counted in one statement: what the pages must
+    add up to, and what an export asked for earlier must still find."""
     cte_sql, params = engine.visits_cte(opps)
     where, extra = _window(date_from, date_to)
     _cols, rows = engine._execute(
-        f"WITH {cte_sql}\nSELECT COUNT(*) FROM visits WHERE {where}", params + extra, engine.visit_grants(opps)
+        f"WITH {cte_sql}\nSELECT opportunity_id, COUNT(*) FROM visits WHERE {where} GROUP BY 1",
+        params + extra,
+        engine.visit_grants(opps),
     )
-    return int(rows[0][0])
+    counts = {int(oid): int(n) for oid, n in rows}
+    return {o.id: counts.get(o.id, 0) for o in opps}
 
 
 def _window(date_from, date_to) -> tuple[str, list]:
@@ -379,7 +388,11 @@ def _build(export: SpaceExport) -> None:
             for e in value_entries:
                 for v in _source_values(e, row):
                     scanner.learn_value(v)
-    export.source_rows = _count(opps, export.date_from, export.date_to)
+    counted = _count(opps, export.date_from, export.date_to)
+    # Asked before this was recorded: no count to hold it to.
+    asked = {int(o["id"]): o.get("visits", 0) for o in export.opportunities}
+    lost = {str(oid): {"asked": asked[oid], "now": n} for oid, n in counted.items() if n < asked[oid]}
+    export.source_rows = sum(counted.values())
     if export.source_rows != source_rows:
         raise RuntimeError(f"read {source_rows} visits page by page but {export.source_rows} are in the window")
     missing = dictionary_mod.untagged(dictionary, seen_sources)
@@ -438,7 +451,7 @@ def _build(export: SpaceExport) -> None:
         with tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as case_data:
             case_count = _write_cases(export, case_fields, case_data, checks, scanner, key, terms)
             export.case_rows = case_count
-            results = _results(checks, source_rows, rows, exported + case_fields, case_out, id_out)
+            results = _results(checks, source_rows, rows, exported + case_fields, case_out, id_out, lost)
             if case_fields:
                 results.append(
                     {
@@ -537,14 +550,21 @@ def _coarse(cell: str) -> str:
 _ALWAYS_FAIL = {"phone", "email", "gps", "case_id", "known_value"}
 
 
-def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, id_out) -> list[dict]:
+def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, id_out, lost) -> list[dict]:
     out = []
+    gone = sum(v["asked"] - v["now"] for v in lost.values())
     out.append(
         {
             "name": "row_count",
-            "status": PASS if rows == source_rows else FAIL,
-            "summary": f"{rows} rows written for {source_rows} visits in the window.",
-            "detail": {"rows": rows, "source_rows": source_rows},
+            "status": PASS if rows == source_rows and not lost else FAIL,
+            "summary": f"{rows} rows written for {source_rows} visits in the window."
+            + (
+                f" {gone} visit(s) of opportunities {', '.join(lost)} are no longer loaded since this was asked "
+                "for: open the space to load them, then ask again."
+                if lost
+                else ""
+            ),
+            "detail": {"rows": rows, "source_rows": source_rows, "missing": lost},
         }
     )
     kinds = {e["label"]: e["kind"] for e in exported}

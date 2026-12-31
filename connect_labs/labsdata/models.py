@@ -577,7 +577,8 @@ class SpaceExport(models.Model):
     date_from = models.DateField(null=True, blank=True)
     date_to = models.DateField(null=True, blank=True)
     #: The opportunities the requester held when they asked (the space's sources then), as
-    #: ``{id, name, llo}``: exactly what the build reads, checked as them when they asked.
+    #: ``{id, name, llo, visits}``: exactly what the build reads, checked as them when they
+    #: asked, and how many visits of each were in the window then.
     opportunities = models.JSONField(default=list)
     #: The dictionary's entries as they stood when asked for: what this export applies.
     entries = models.JSONField(default=list)
