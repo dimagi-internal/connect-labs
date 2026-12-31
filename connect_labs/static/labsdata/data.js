@@ -1500,8 +1500,18 @@
         $('ex-cache').replaceChildren(
           el(
             'div',
-            { class: 'ex-error' },
+            { class: 'ex-error', role: 'alert' },
             e.message || 'Could not read this selection.',
+            ' ',
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'ex-link',
+                onclick: () => describe(loadMissing),
+              },
+              'Try again',
+            ),
           ),
         );
       return;
@@ -1550,7 +1560,7 @@
   // Opening a space loads what its sources have not loaded yet, as the person, once: a
   // teammate following a link should see real numbers, not zeros. It never holds the page
   // up -- the rail says it is loading, and a result run meanwhile says it is not a real
-  // zero. A load that fails leaves the rail's "Load from Connect" to try again.
+  // zero. A load that fails says so in the rail, with "Try again".
   let loadedOnOpen = false;
   async function loadMissingOnOpen() {
     if (!inSpace() || loadedOnOpen || !described) return;
@@ -2659,11 +2669,27 @@
   }
   async function deleteSaved(q) {
     if (!window.confirm(`Delete the saved query “${q.name}”?`)) return;
+    await changeList('ex-saved', loadSaved, `${cfg.savedUrl}${q.id}/delete/`);
+  }
+
+  // Change something a rail list shows, then read the list again. A refusal is said above
+  // the list until the next change: nothing else on the page would show it.
+  async function changeList(listId, reload, url) {
+    const list = $(listId);
+    const said = list.previousElementSibling;
+    if (said && said.classList.contains('ex-error')) said.remove();
     try {
-      await post(`${cfg.savedUrl}${q.id}/delete/`, {});
-    } finally {
-      loadSaved();
+      await post(url, {});
+    } catch (e) {
+      list.before(
+        el(
+          'div',
+          { class: 'ex-error mx-3 mb-2', role: 'alert' },
+          e.message || 'That did not work. Try again.',
+        ),
+      );
     }
+    reload();
   }
 
   function spaceApi(id, suffix) {
@@ -3026,11 +3052,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `artifacts/${a.id}/delete/`), {});
-    } finally {
-      loadSpaceArtifacts();
-    }
+    await changeList(
+      'ex-artifacts',
+      loadSpaceArtifacts,
+      spaceApi(space.id, `artifacts/${a.id}/delete/`),
+    );
   }
 
   // ---- saved dataspace tables: a query's rows the space keeps, read as t_<name> ------------
@@ -3140,11 +3166,11 @@
   }
 
   async function rebuildKeptTable(t) {
-    try {
-      await post(spaceApi(space.id, `tables/${t.id}/rebuild/`), {});
-    } finally {
-      loadKeptTables();
-    }
+    await changeList(
+      'ex-kept-tables',
+      loadKeptTables,
+      spaceApi(space.id, `tables/${t.id}/rebuild/`),
+    );
   }
 
   async function deleteKeptTable(t) {
@@ -3154,11 +3180,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `tables/${t.id}/delete/`), {});
-    } finally {
-      loadKeptTables();
-    }
+    await changeList(
+      'ex-kept-tables',
+      loadKeptTables,
+      spaceApi(space.id, `tables/${t.id}/delete/`),
+    );
   }
 
   // ---- saved conversations: pointers to canopy chat sessions -------------------
@@ -3370,11 +3396,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `items/${q.id}/delete/`), {});
-    } finally {
-      loadSpaceItems();
-    }
+    await changeList(
+      'ex-space-items',
+      loadSpaceItems,
+      spaceApi(space.id, `items/${q.id}/delete/`),
+    );
   }
 
   // ---- spaces: the switcher, a new space, Update sources, archive -------------

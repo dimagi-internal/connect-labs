@@ -2590,3 +2590,57 @@ describe('a save under way', () => {
     expect(document.getElementById('ex-save-confirm').disabled).toBe(false);
   });
 });
+
+describe('what labs refuses', () => {
+  const item = { id: 5, name: 'Kept', sql: 'S', version: 1, versions: [] };
+  const table = { id: 6, name: 't_a', status: 'ready', can_change: true };
+
+  it.each([
+    ['ex-space-items', '.del', '/sp/42/items/5/delete/'],
+    ['ex-artifacts', '.del', '/sp/42/artifacts/5/delete/'],
+    ['ex-saved', '.del', '/s/5/delete/'],
+    ['ex-kept-tables', '.del', '/sp/42/tables/6/delete/'],
+    ['ex-kept-tables', '.ex-btn', '/sp/42/tables/6/rebuild/'],
+  ])('is said by its list (%s %s)', async (id, button, url) => {
+    const { window, document } = mount({
+      space: SPACE,
+      items: [item],
+      artifacts: [item],
+      saved: [item],
+      tables: [table],
+    });
+    await settle();
+    window.confirm = () => true;
+    let refused = true;
+    answering(window, url, () =>
+      refused ? json({ message: 'Not yours to change.' }, 403) : json({}),
+    );
+    const errors = () =>
+      [...document.querySelectorAll('.ex-error[role="alert"]')].map(
+        (e) => e.textContent,
+      );
+    document.querySelector(`#${id} ${button}`).click();
+    await settle();
+    expect(errors()).toEqual(['Not yours to change.']);
+    expect(document.getElementById(id).textContent).not.toBe('');
+    refused = false;
+    document.querySelector(`#${id} ${button}`).click();
+    await settle();
+    expect(errors()).toEqual([]);
+  });
+
+  it('a load that fails can be tried again', async () => {
+    const { window, document } = mount({ cached: 0, cachedAfterLoad: 40 });
+    await settle();
+    const rail = document.getElementById('ex-cache');
+    const answer = window.fetch;
+    answering(window, '/d', () => json({ message: 'Took too long.' }, 504));
+    rail.querySelector('button').click();
+    await settle();
+    expect(rail.textContent).toBe('Took too long. Try again');
+    window.fetch = answer;
+    named(rail, 'Try again').click();
+    await settle();
+    expect(rail.textContent).toContain('40 visits');
+  });
+});
