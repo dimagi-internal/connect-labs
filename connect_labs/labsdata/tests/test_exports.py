@@ -557,3 +557,28 @@ def test_a_failed_scan_says_so_and_can_be_asked_again(people, space, monkeypatch
     d = _post(ann, _api(space, "dictionary/scan/")).json()["dictionary"]
     assert (d["scan_status"], d["scan_error"]) == ("failed", "RuntimeError")
     monkeypatch.undo()
+
+
+def test_a_merge_never_leaves_a_looser_suggestion_to_accept(people, space):
+    ann = _client(people["ann"])
+    _scan(ann, space)
+    _post(ann, _api(space, "dictionary/merge/"), {"into": "form.place", "other": "form.visit_note"})
+    d = _post(ann, _api(space, "dictionary/accept/"), {"keys": ["form.place"]}).json()["dictionary"]
+    place = _entry(d, "form.place")
+    assert (place["kind"], place["suggested_setting"], place["effective"]) == ("free_text", "drop", "drop")
+
+
+def test_a_merge_of_two_equal_settings_keeps_the_stricter_params(people, space):
+    from connect_labs.labsdata.models import DictionaryEntry
+
+    ann = _client(people["ann"])
+    _scan(ann, space)
+    for key, step in (("form.weight_g", 100), ("form.place", 25)):
+        _post(ann, _api(space, "dictionary/entry/"), {"key": key, "setting": "round", "params": {"step": step}})
+    merged = _post(ann, _api(space, "dictionary/merge/"), {"into": "form.weight_g", "other": "form.place"}).json()
+    assert merged["entry"]["params"] == {"step": 100}
+    # Accepting is held to the same rule as setting it by hand.
+    DictionaryEntry.objects.filter(key="form.mother_name").update(suggested_setting="keep")
+    res = _post(ann, _api(space, "dictionary/accept/"), {"keys": ["form.mother_name"]})
+    assert res.status_code == 400 and res.json()["error"] == "identifies"
+    assert "form.mother_name" in res.json()["message"]

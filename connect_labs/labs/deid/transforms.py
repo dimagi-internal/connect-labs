@@ -168,6 +168,22 @@ def stricter(a: str, b: str) -> str:
     return a if rank.get(a, 0) <= rank.get(b, 0) else b
 
 
+#: For the settings that take a size: params -> how coarse they make a value (more is stricter).
+_COARSENESS = {
+    ROUND: lambda p: float(p.get("step", 1)),
+    SHIFT: lambda p: int(p.get("max_days", 30)),
+    COARSEN: lambda p: -int(p.get("decimals", 2)),
+}
+
+
+def stricter_of(a: tuple[str, dict], b: tuple[str, dict]) -> tuple[str, dict]:
+    """The stricter of two ``(setting, params)``; ``a`` when neither is."""
+    if a[0] != b[0]:
+        return a if stricter(a[0], b[0]) == a[0] else b
+    size = _COARSENESS.get(a[0])
+    return b if size and size(b[1] or {}) > size(a[1] or {}) else a
+
+
 def _int(value, name: str) -> int:
     try:
         return int(value)
