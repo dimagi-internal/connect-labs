@@ -4,13 +4,12 @@ The validator puts ``pg_catalog.`` in front of each call, so a name that is only
 does not have (REGEXP_EXTRACT) passes every check on the text and fails in front of the person who asked."""
 
 import pytest
-from django.db import connection
 
+from connect_labs.labsdata.engine import NO_DATA, run_query
 from connect_labs.labsdata.sql_validator import ALLOWED_ANALYTICS_FUNCTIONS, PARSER_ONLY_FUNCTIONS
-from connect_labs.labsdata.validator import validator
 
 #: One row with a column of each kind the calls below take.
-VISITS = """WITH visits AS (
+ONE_ROW = """WITH one_row AS (
     SELECT 0.5::float8 AS x, 3 AS n, 'abc'::text AS t, '2026-01-31'::timestamp AS d, ARRAY[1, 2] AS nums,
            '[1, 2]'::jsonb AS arr, '{"a": 1}'::jsonb AS obj
 ) """
@@ -69,9 +68,4 @@ def test_every_function_a_query_may_name_is_tried_here():
 @pytest.mark.parametrize("fn", sorted(CALL_OF))
 def test_an_allowed_function_runs_on_postgres(fn):
     group = " GROUP BY GROUPING SETS ((t), ())" if fn == "grouping" else ""
-    check = validator()
-    sql = check.inject_limit(check.validate(f"SELECT {CALL_OF[fn]} FROM visits{group}")).sql(dialect="postgres")
-    with connection.cursor() as cursor:
-        cursor.execute("SET LOCAL search_path = ''")  # as the engine runs it
-        cursor.execute(VISITS + sql)
-        assert cursor.fetchall()
+    assert run_query([NO_DATA], f"{ONE_ROW}SELECT {CALL_OF[fn]} FROM one_row{group}").rows

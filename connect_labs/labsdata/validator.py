@@ -63,7 +63,3 @@ class ExplorerValidator(SQLValidator):
 def _from_a_workflow(name: str) -> bool:
     """Indicators (``sem_*``) and pipelines (``p_*``) are there only when their workflow is the source."""
     return name.startswith(("sem_", "p_"))
-
-
-def validator(max_rows: int = DEFAULT_MAX_ROWS) -> ExplorerValidator:
-    return ExplorerValidator(schema="explorer", allowed_schemas=[], max_limit=max(1, min(max_rows, HARD_MAX_ROWS)))

@@ -1,19 +1,20 @@
-"""The explorer's SQL rules: Scout's checks plus the relation allow-list."""
+"""The explorer's SQL rules: Scout's checks plus the relation allow-list, as ``compose_query`` applies them."""
 
 import pytest
 
-from connect_labs.labsdata.sql_validator import SQLValidationError
-from connect_labs.labsdata.validator import HARD_MAX_ROWS, validator
+from connect_labs.labsdata.engine import NO_DATA, QueryError, compose_query
+from connect_labs.labsdata.validator import HARD_MAX_ROWS
+
+pytestmark = pytest.mark.django_db
 
 
 def _ok(sql, max_rows=500):
-    check = validator(max_rows)
-    return check.inject_limit(check.validate(sql)).sql(dialect="postgres")
+    return compose_query([NO_DATA], sql, max_rows).user_sql
 
 
 def _refused(sql):
-    with pytest.raises(SQLValidationError) as e:
-        validator().validate(sql)
+    with pytest.raises(QueryError) as e:
+        compose_query([NO_DATA], sql)
     return e.value
 
 
@@ -48,7 +49,7 @@ def test_allowed(sql):
     ],
 )
 def test_refuses_any_other_relation(sql, error_type):
-    assert _refused(sql).error_type == error_type
+    assert _refused(sql).code == error_type
 
 
 @pytest.mark.parametrize(
@@ -78,10 +79,11 @@ def test_a_cte_named_like_a_real_table_cannot_reach_it():
 
 
 def test_limit_injected_and_capped():
-    assert "LIMIT 25" in _ok("SELECT * FROM visits", max_rows=25)
-    assert "LIMIT 25" in _ok("SELECT * FROM visits LIMIT 1000", max_rows=25)
+    # One row past the cap, so a result that is cut off is known to be.
+    assert "LIMIT 26" in _ok("SELECT * FROM visits", max_rows=25)
+    assert "LIMIT 26" in _ok("SELECT * FROM visits LIMIT 1000", max_rows=25)
     assert "LIMIT 10" in _ok("SELECT * FROM visits LIMIT 10", max_rows=25)
-    assert f"LIMIT {HARD_MAX_ROWS}" in _ok("SELECT * FROM visits", max_rows=10**9)
+    assert f"LIMIT {HARD_MAX_ROWS + 1}" in _ok("SELECT * FROM visits", max_rows=10**9)
 
 
 def test_a_catalog_refusal_points_at_labs_own_schema_tool():
@@ -112,13 +114,13 @@ def test_haversine_validates():
 
 @pytest.mark.parametrize("sql", ["SELECT cot(1) FROM visits", "SELECT sind(30) FROM visits"])
 def test_a_function_outside_the_allowlist_is_still_refused(sql):
-    assert _refused(sql).error_type == "function_not_allowed"
+    assert _refused(sql).code == "function_not_allowed"
 
 
 @pytest.mark.parametrize("name", ["sem_indicators", "p_children"])
 def test_a_workflows_table_says_where_it_comes_from(name):
     refused = _refused(f"SELECT * FROM {name}")
-    assert refused.error_type == "table_not_allowed"
+    assert refused.code == "table_not_allowed"
     assert "choose one as the source" in str(refused)
     assert "workflow" not in str(_refused("SELECT * FROM users_user"))
 
