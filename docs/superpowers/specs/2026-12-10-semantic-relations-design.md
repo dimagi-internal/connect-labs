@@ -114,6 +114,9 @@ when it can prove they are the same.
   time (`test_the_visits_answer_the_same_from_only_the_fields_a_query_needs` compares every indicator and column).
   Fields the pipeline filters on are always kept. A registry with window columns in play, lookups, or a worker-day
   measure reads every field.
+- **Two visits on one day** are put in visit-id order (`_settle_ties`), as a pipeline's `first` and `last` are. A
+  registry's `ORDER BY visit_date DESC` alone lets Postgres pick either, and a figure would then change by a case
+  with the other columns a query reads. The program report's own SQL is not changed by this.
 - **All or nothing per query.** Every value a query needs is verified, or the whole query reads the visits.
   A statement that fails over stored rows runs again over the visits. An `as_of` before the latest visit
   reads the visits, since stored rows include later ones.
