@@ -752,6 +752,8 @@ describe("the page's agent reads what is on screen", () => {
       'reportSelection(',
       'changed(',
       'openSaved(',
+      'takeSelection(',
+      'takeWorkflow(',
       'state.opps =',
       'state.programs =',
       'state.workflow =',
@@ -2305,5 +2307,90 @@ describe('where the data comes from', () => {
     document.getElementById('ex-run').click();
     await settle();
     expect(document.querySelector('.ex-origin-line')).toBeNull();
+  });
+});
+
+// Answer one URL differently from here on: `answer` gets the posted body.
+const json = (body, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
+function answering(window, url, answer) {
+  const before = window.fetch;
+  window.fetch = async (asked, init) =>
+    asked === url && init && init.body
+      ? answer(JSON.parse(init.body))
+      : before(asked, init);
+}
+const named = (root, text) =>
+  [...root.querySelectorAll('button')].find((b) => b.textContent === text);
+const toEditor = (pane) =>
+  [...pane.querySelectorAll('button')].find((b) =>
+    /open in editor$/i.test(b.textContent),
+  );
+const sent = (posts, url) => posts.filter((p) => p.url === url).pop().body;
+
+describe('a query with sources of its own', () => {
+  const ELSEWHERE = {
+    id: 3,
+    name: 'Elsewhere',
+    sql: 'SELECT 3',
+    selection: { opportunity_ids: [9], program_ids: [], workflow: null },
+    max_rows: 50,
+    display: null,
+    version: 1,
+  };
+  const OVER_9 = {
+    ...RESULT,
+    columns: ['visit_id'],
+    rows: [['v1']],
+    opportunities: [{ id: 9, name: 'Other' }],
+  };
+
+  it('on a space page keeps them: saved with them, its visits read from them, never moved to the space', async () => {
+    const { document, posts } = mount({
+      space: SPACE,
+      saved: [ELSEWHERE],
+      result: OVER_9,
+    });
+    await settle();
+    document.querySelector('#ex-saved button.open').click();
+    await settle();
+    const pane = document.querySelector('.ex-pane[data-tab="t1"]');
+    expect(toEditor(pane).hidden).toBe(true);
+    expect(pane.textContent).toContain('can’t open in the editor here');
+    expect(pane.textContent).not.toContain('Team space: ');
+
+    named(pane, 'Save…').click();
+    // Saved in a space it would read that space's sources, so none is offered.
+    const targets = [...document.querySelectorAll('#ex-save-target option')];
+    expect(targets.map((o) => o.value)).toEqual(['']);
+    document.getElementById('ex-save-name').value = 'Mine';
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    expect(sent(posts, '/s/')).toMatchObject({ opportunity_ids: [9] });
+    expect(sent(posts, '/s/')).not.toHaveProperty('selection');
+
+    named(pane, 'v1').click();
+    await settle();
+    expect(sent(posts, '/v')).toEqual({
+      opportunity_ids: [9],
+      visit_ids: ['v1'],
+    });
+  });
+
+  it('off a space, opening it in the editor takes its sources', async () => {
+    const { window, document, posts } = mount({ saved: [ELSEWHERE] });
+    await settle();
+    await window.LABSDATA_ACTIONS.openItem({ kind: 'query', id: 3 });
+    const pane = document.querySelector('.ex-pane[data-tab="t1"]');
+    toEditor(pane).click();
+    await settle();
+    expect(sent(posts, '/q')).toMatchObject({
+      opportunity_ids: [9],
+      sql: 'SELECT 3',
+    });
+    expect(document.getElementById('ex-chips').textContent).toContain('#9');
   });
 });

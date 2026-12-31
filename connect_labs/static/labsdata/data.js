@@ -819,6 +819,14 @@
     replacedByOffer = before;
   }
 
+  // The person takes a query's own sources as the page's selection (`gesture`: their click).
+  function takeSelection(sel, gesture) {
+    state.workflow = sel.workflow || null;
+    state.opps = state.workflow ? [] : [...(sel.opportunity_ids || [])];
+    state.programs = state.workflow ? [] : [...(sel.program_ids || [])];
+    changed(gesture);
+  }
+
   // The person changed the selection (`gesture`: their click). On a space's page while
   // its sources are edited nothing is reported: the space's agent is held to the space.
   function changed(gesture) {
@@ -1578,7 +1586,13 @@
     box,
     data,
     table,
-    { trail: trailEl, drillable, shown = null, rerun = null },
+    {
+      trail: trailEl,
+      drillable,
+      shown = null,
+      rerun = null,
+      ownSources = false,
+    },
   ) {
     const n = data.opportunities.length;
     const opps = data.workflow
@@ -1607,7 +1621,14 @@
               (d) => d.opportunity_id === o.id && d.cached_visits > 0,
             ),
           );
-        if (loading)
+        // The page loads its own sources, not another query's.
+        if (ownSources)
+          action.replaceChildren(
+            space
+              ? 'Open this query on the Data page to load them.'
+              : 'Open it in the editor to load them.',
+          );
+        else if (loading)
           action.replaceChildren('They are loading from Connect now…');
         else if (loaded && rerun)
           action.replaceChildren(
@@ -1660,7 +1681,7 @@
           { class: 'ex-status' },
           el('b', {}, `${data.row_count.toLocaleString()} rows`),
           data.truncated ? ' (truncated — raise max rows or aggregate)' : '',
-          ` · ${data.elapsed_ms} ms · over ${space ? space.name + ': ' : ''}${opps}`,
+          ` · ${data.elapsed_ms} ms · over ${space && !ownSources ? space.name + ': ' : ''}${opps}`,
           (drillable || []).some(Boolean)
             ? ' · click a number to see the rows behind it'
             : '',
@@ -1717,7 +1738,7 @@
   // only); a visit_id opens the visit in a tab. `labels` is the result's display.
   function resultTable(
     data,
-    { drillable = [], onDrill = null, labels = null },
+    { drillable = [], onDrill = null, labels = null, ownSources = false },
   ) {
     const label = (c) => {
       const spec = labels && labels.columns && labels.columns[c];
@@ -1782,6 +1803,7 @@
                           openVisit(
                             String(v),
                             (data.opportunities || []).map((o) => o.id),
+                            ownSources,
                           ),
                       },
                       String(v),
@@ -2027,13 +2049,14 @@
               type: 'button',
               class: 'ex-btn ghost',
               // The editor reads the page's selection, which lacks a `through` workflow's
-              // tables: opening it there takes the workflow. A space's sources are fixed.
-              ...(through && inSpace() ? { hidden: '' } : {}),
+              // tables, or is not the query's own `selection`: opening it there takes
+              // those sources. A space's sources are fixed.
+              ...(space && (through || selection) ? { hidden: '' } : {}),
               onclick: (e) => {
                 if (through) {
                   const { id, ...scope } = through;
                   takeWorkflow({ id, name: '', scope }, e);
-                }
+                } else if (selection) takeSelection(selection, e);
                 $('ex-sql').value = sql;
                 $('ex-max').value = rows;
                 display = shown;
@@ -2041,8 +2064,19 @@
                 run();
               },
             },
-            through ? 'Use its workflow and open in editor' : 'Open in editor',
+            through
+              ? 'Use its workflow and open in editor'
+              : selection
+                ? 'Use its sources and open in editor'
+                : 'Open in editor',
           ),
+          space && selection
+            ? el(
+                'span',
+                { class: 'text-xs ex-muted' },
+                'Reads its own sources, not this space’s, so it can’t open in the editor here.',
+              )
+            : '',
           el(
             'button',
             {
@@ -2055,6 +2089,7 @@
                   sql,
                   display: shown,
                   max_rows: rows,
+                  selection,
                 }),
             },
             'Save…',
@@ -2070,24 +2105,27 @@
       out,
     );
     revealCanvas();
-    const ran = await runInto(out, body, shown);
+    const ran = await runInto(out, body, shown, !!selection);
     // Layout above the canvas can still move while the query runs; look again.
     if (ran.ok) revealCanvas();
     return { ...ran, tab: tab.id };
   }
 
-  // A tab's query, run (again) into its result box.
-  async function runInto(out, body, shown) {
+  // A tab's query, run (again) into its result box. `ownSources`: it reads its own, not
+  // the page's.
+  async function runInto(out, body, shown, ownSources) {
     try {
       const data = await post(cfg.queryUrl, body);
       out.replaceChildren();
-      appendResultCard(out, data, resultTable(data, { labels: shown }), {
+      const table = resultTable(data, { labels: shown, ownSources });
+      appendResultCard(out, data, table, {
         shown,
+        ownSources,
         rerun: () => {
           out.replaceChildren(
             el('p', { class: 'text-sm ex-muted' }, 'Running…'),
           );
-          runInto(out, body, shown);
+          runInto(out, body, shown, ownSources);
         },
       });
       return { ok: true };
@@ -2198,21 +2236,22 @@
 
   // Row level: the whole visit -- every column and the full submitted form -- in a tab,
   // so a number can be checked against the visits behind it.
-  async function openVisit(visitId, opportunityIds) {
+  async function openVisit(visitId, opportunityIds, ownSources = false) {
     const tab = openTab('visit', `Visit ${visitId}`);
     tab.pane.append(el('p', { class: 'text-sm ex-muted' }, 'Loading visit…'));
-    const scopeOf = inSpace()
-      ? { space_id: space.id }
-      : {
-          // The opportunities the shown result came from, not the current ticks: the
-          // person may have changed the selection since running it.
-          opportunity_ids:
-            opportunityIds && opportunityIds.length
-              ? opportunityIds
-              : lastResult && lastResult.opportunities
-                ? lastResult.opportunities.map((o) => o.id)
-                : selected(),
-        };
+    const scopeOf =
+      inSpace() && !ownSources
+        ? { space_id: space.id }
+        : {
+            // The opportunities the shown result came from, not the current ticks: the
+            // person may have changed the selection since running it.
+            opportunity_ids:
+              opportunityIds && opportunityIds.length
+                ? opportunityIds
+                : lastResult && lastResult.opportunities
+                  ? lastResult.opportunities.map((o) => o.id)
+                  : selected(),
+          };
     try {
       const data = await post(cfg.visitsUrl, {
         ...scopeOf,
@@ -2531,17 +2570,11 @@
       throw new Error(
         'Only the person’s own click opens a saved query as the page’s selection.',
       );
-    state.workflow = sel.workflow || null;
-    state.opps = state.workflow ? [] : [...(sel.opportunity_ids || [])];
-    state.programs = state.workflow ? [] : [...(sel.program_ids || [])];
     $('ex-sql').value = q.sql;
     $('ex-max').value = q.max_rows;
     display = q.display || null;
-    described = null;
-    renderChips();
-    reportSelection(gesture);
+    takeSelection(sel, gesture);
     showTab('editor');
-    await describe(false);
     await run();
     return { ok: !!lastResult };
   }
@@ -3607,17 +3640,28 @@
     const select = $('ex-save-target');
     if (!select) return;
     const current = select.value;
+    // A query with sources of its own is not offered the spaces: saved in one, it would
+    // read that space's sources instead.
+    const own = !!(pendingSave && pendingSave.selection);
     select.replaceChildren(
       el('option', { value: '' }, 'My queries (only you)'),
-      ...openable.map((s) =>
+      ...(own ? [] : openable).map((s) =>
         el('option', { value: String(s.id) }, `Space: ${s.name}`),
       ),
       // Off a space's page: a space made from this selection, then the query saved in it.
       ...(space
         ? []
-        : [el('option', { value: 'new' }, 'A new space from this selection…')]),
+        : [
+            el(
+              'option',
+              { value: 'new' },
+              own
+                ? 'A new space from its sources…'
+                : 'A new space from this selection…',
+            ),
+          ]),
     );
-    if (space && !openable.some((s) => s.id === space.id))
+    if (space && !own && !openable.some((s) => s.id === space.id))
       select.append(
         el('option', { value: String(space.id) }, `Space: ${space.name}`),
       );
@@ -3633,15 +3677,23 @@
     if (box) box.hidden = $('ex-save-target').value !== 'new';
   }
 
-  function openSaveDialog({ name = '', sql, display: shown = null, max_rows }) {
+  // `selection`: the query's own sources, when they are not the page's; it is saved with them.
+  function openSaveDialog({
+    name = '',
+    sql,
+    display: shown = null,
+    max_rows,
+    selection = null,
+  }) {
     pendingSave = {
       sql,
       display: shown,
       max_rows: Number(max_rows) || Number($('ex-max').value) || 500,
+      ...(selection ? { selection } : {}),
     };
     renderSaveTargets();
     saveDialogFor('query');
-    const target = matchingSpace();
+    const target = selection ? null : matchingSpace();
     // A card's "Save to a space" with no space holding its selection: offer to make one.
     $('ex-save-target').value = target
       ? String(target.id)
@@ -3684,9 +3736,10 @@
           ? 'Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _.'
           : SAVE_QUERY_HINT;
     $('ex-save-target').disabled = artifact || table;
-    // "Keep as a table" is offered for a query on a space's page.
+    // "Keep as a table" is offered for a query on a space's page, over the space's sources.
     const opt = $('ex-save-table-opt');
-    if (opt) opt.hidden = artifact || !space;
+    const own = !!(pendingSave && pendingSave.selection);
+    if (opt) opt.hidden = artifact || !space || own;
     if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
   }
 
@@ -3794,7 +3847,8 @@
       return;
     }
     try {
-      const body = { name, ...pendingSave };
+      const { selection: own, ...query } = pendingSave;
+      const body = { name, ...query };
       if (target === 'new') {
         // The person's own two writes: the space from this selection, then the query in it.
         const spaceName = (
@@ -3804,7 +3858,7 @@
         if (!spaceName) throw { message: 'Name the new space.' };
         const made = await post(cfg.spacesUrl, {
           name: spaceName,
-          ...selectionBody(),
+          ...(own || selectionBody()),
         });
         // The space exists now: a retry saves into it, never makes a second one.
         openable.push({ id: made.space.id, name: spaceName });
@@ -3818,7 +3872,10 @@
       }
       const out = target
         ? await post(spaceApi(target, 'items/'), body)
-        : await post(cfg.savedUrl, { ...body, ...personalSelection() });
+        : await post(cfg.savedUrl, {
+            ...body,
+            ...(own || personalSelection()),
+          });
       closeSaveDialog();
       $('ex-save').classList.remove('ready');
       $('ex-save').textContent =
