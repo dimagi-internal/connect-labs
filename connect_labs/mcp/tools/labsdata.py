@@ -168,8 +168,8 @@ DESCRIBE = dict(
             **_SPACE,
             "field_search": {
                 "type": "string",
-                "description": "Only fields whose path or a value contains this text; several texts, separated by "
-                "commas, find any of them.",
+                "description": "Only fields whose path or a value contains this text (the path alone, when you get "
+                "structure only); several texts, separated by commas, find any of them.",
             },
             "load_missing": {"type": "boolean", "default": False},
         },
@@ -219,7 +219,7 @@ def describe(
             "program_ids": list(opened.space.program_ids),
             # What is kept in it, by name and id (page_openItem opens one; data_artifact
             # reads an artifact's code). Never a row.
-            "items": _space_items(opened),
+            "items": _space_items(opened, counts=out["sensitive_data_visible_to_you"]),
             "rules": guidance.SPACE_RULES,
         }
     if _from_canopy():
@@ -252,9 +252,10 @@ def _fit_for_agent(out: dict, *, searched: bool) -> dict:
     return out
 
 
-def _space_items(opened) -> dict:
+def _space_items(opened, *, counts: bool) -> dict:
     """The latest version of each saved query and artifact in an open space: ids, names,
-    versions and an artifact's query names. Definitions, never rows."""
+    versions and an artifact's query names. Definitions, never rows; a table's row count only
+    with ``counts`` (an agent that gets structure only gets none)."""
 
     def latest(rows):
         seen = {}
@@ -275,7 +276,7 @@ def _space_items(opened) -> dict:
                 "name": t["name"],
                 "status": t["status"],
                 "columns": t["columns"],
-                "row_count": t["row_count"],
+                **({"row_count": t["row_count"]} if counts else {}),
                 "built_at": t["built_at"],
                 "stale": t["stale"],
             }
@@ -837,7 +838,8 @@ def data_saved_query(user, space_id, query_id):
 @register(
     name="data_table",
     description=(
-        "Read one saved dataspace table of a data space: its SQL, columns, row count, when it was built and from what "
+        "Read one saved dataspace table of a data space: its SQL, columns, row count and size (given whether or not "
+        "Labs has cleared you for sensitive data), when it was built and from what "
         "(visit loads, pipeline versions, the saved dataspace tables it reads), whether its sources moved on since "
         "(`stale`, `stale_reasons`), its build status and when its rows expire (`expires_at`: never later than "
         "the source data it was built from; opening the space rebuilds an expired one). A saved dataspace table "

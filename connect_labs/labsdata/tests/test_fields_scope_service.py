@@ -91,6 +91,25 @@ def test_field_search_matches_paths_and_values(forms):
     assert [f["path"] for f in d["fields"]] == ["form.birth.place"]
 
 
+def test_an_agent_without_clearance_searches_structure_only(forms):
+    from connect_labs.labs import canopy_panel
+
+    def paths(text, cleared):
+        clearance = canopy_panel.Clearance(cleared, "")
+        with (
+            mock.patch.object(scope, "resolve", return_value=[OPP]),
+            mock.patch.object(canopy_panel, "call_sensitive_data_clearance", return_value=clearance),
+            mock.patch("connect_labs.labsdata.worker_names.refresh"),
+        ):
+            space = spaces.generate(_caller(), [OPP.id])
+            out = service.describe(_caller(), space, field_search=text, for_agent=True, include_registries=False)
+        return [f["path"] for f in out["fields"]]
+
+    assert paths("hospital", cleared=True) == ["form.birth.place"]
+    assert paths("hospital", cleared=False) == []
+    assert paths("place", cleared=False) == ["form.birth.place"]
+
+
 def test_cache_status(forms):
     [s] = fields.cache_status([OPP])
     assert s["cached_visits"] == 40 and s["llo"] == "LLO F"

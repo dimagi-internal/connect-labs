@@ -408,16 +408,15 @@ def describe(
 
         worker_names.refresh(_token(caller), [o.id for o in opps])
     _mark_held(caller, space)
-    described = (
-        fields.search_fields(fields.describe_fields(opps), field_search)
-        if include_fields
-        else {"fields": [], "sampled_visits": None}
-    )
+    described = fields.describe_fields(opps) if include_fields else {"fields": [], "sampled_visits": None}
+    if withheld:
+        # First, so that everything after it works on the structure alone.
+        described = {**described, "fields": [_structure_only(f) for f in described["fields"]]}
+    described = fields.search_fields(described, field_search)
     status = fields.cache_status(opps)
     registries = related_registries(caller, opps) if include_registries else []
     offers = indicator_offer.find(caller, selection) if include_registries and not space.through else []
     if withheld:
-        described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
             {"opportunity_id": s["opportunity_id"], "opportunity_name": s["opportunity_name"], "llo": s["llo"]}
             for s in status
