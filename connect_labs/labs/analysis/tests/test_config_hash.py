@@ -76,6 +76,28 @@ def test_every_transform_and_extractor_has_its_own_hash():
     assert len(hashes) == len(transforms) + 3
 
 
+def test_a_fields_own_condition_and_inner_aggregation_change_the_hash():
+    """Both are worked into the stored value: left out, an edit kept serving the old rows."""
+    filtered = {"filter_path": "form.kind", "filter_value": "a"}
+    inner = {"pre_aggregate_by": "form.mother", "aggregation": "count"}
+    variants = [
+        {},
+        filtered,
+        {**filtered, "filter_value": "b"},
+        {**filtered, "filter_op": "contains_word"},
+        {"filter_paths": ["form.kind", "form.type"], "filter_value": "a"},
+        {"aggregation": "count"},
+        inner,
+        {**inner, "pre_aggregation": "last"},
+        {**inner, "pre_aggregate_attribute_to": "last_username"},
+    ]
+    hashes = {
+        get_config_hash(_entity_config(fields=[FieldComputation(**{"name": "f", "path": "form.f", **v})]))
+        for v in variants
+    }
+    assert len(hashes) == len(variants)
+
+
 def test_a_functions_identity_is_the_same_in_every_process():
     """No address and no hash-seeded order: web and worker must name the same rows."""
     import os

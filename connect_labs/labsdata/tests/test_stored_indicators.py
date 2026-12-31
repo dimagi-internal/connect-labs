@@ -387,11 +387,11 @@ def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(sel
     assert result is None and after.plan is None and after.reason == "did_not_run"
     assert "went wrong" in origin.of(selection, {"sem_baby"}, [], after)["indicators"]["why"]
 
-    def slow(**kw):
-        raise engine.QueryError("timeout", "too long")
-
-    with pytest.raises(engine.QueryError):  # the visits would take longer still
-        service._from_stored_rows(slow, decision)
+    for code in ("timeout", "busy"):  # the visits would take longer still, or find no connection either
+        tried = mock.Mock(side_effect=engine.QueryError(code, "not now"))
+        with pytest.raises(engine.QueryError, match="not now"):
+            service._run_indicators(tried, decision, selection.semantic, SQL)
+        assert tried.call_count == 1
 
 
 def test_rows_just_built_are_never_joined_row_by_row(selection):

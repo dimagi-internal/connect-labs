@@ -13,6 +13,8 @@ rows shaped the way the Drive fetcher shapes them, and pin that:
 * a pipeline declaring neither is untouched.
 """
 
+from dataclasses import replace
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -318,8 +320,9 @@ def test_a_pipeline_without_groupings_is_untouched():
     )
     assert plain.effective_groupings() == []
     assert "grouped_aggregation_sql" not in generate_sql_preview(plain, 7)
-    # The cache key of every existing pipeline is unchanged (pinned on the pre-groupings code).
-    assert get_config_hash(plain) == PLAIN_HASH
+    # The cache key of a pipeline that declares nothing new is unchanged (pinned on the pre-groupings code).
+    unfiltered = replace(plain, fields=[f for f in FIELDS if not f.filter_path])
+    assert get_config_hash(unfiltered) == PLAIN_HASH
     # ...and the entity SQL is the linking_field GROUP BY it always was.
     assert (
         "GROUP BY (COALESCE(NULLIF(form_json->'row'->>'qid', ''))), opportunity_id"
@@ -331,8 +334,8 @@ def test_a_pipeline_without_groupings_is_untouched():
     assert get_config_hash(grouped) != get_config_hash(plain)
 
 
-# get_config_hash of `plain` above, computed with origin/main before groupings existed.
-PLAIN_HASH = "ab04b7ee9f3b"
+# get_config_hash of `unfiltered` above, computed with the code from before groupings and field filters counted.
+PLAIN_HASH = "f649410db580"
 
 
 @pytest.mark.parametrize(

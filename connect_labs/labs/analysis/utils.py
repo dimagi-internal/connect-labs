@@ -95,6 +95,14 @@ def get_config_hash(config) -> str:
             parts.append(f"transform:{function_identity(field.transform)}")
         if field.extractor:
             parts.append(f"extractor:{function_identity(field.extractor)}")
+        # A field's own condition and its inner aggregation are part of the stored value, unlike the
+        # pipeline's `filters` below. Appended only when declared, so other pipelines keep their hash.
+        if field.filter_path or field.filter_paths:
+            on = [field.filter_path, field.filter_paths, field.filter_op, field.filter_value]
+            parts.append(f"field_filter:{json.dumps(on, default=str)}")
+        if field.pre_aggregate_by:
+            inner = [field.pre_aggregate_by, field.pre_aggregation, field.pre_aggregate_attribute_to]
+            parts.append(f"pre_aggregate:{json.dumps(inner)}")
 
     # Add histogram computations (same path/paths reasoning as fields above)
     for hist in config.histograms:
