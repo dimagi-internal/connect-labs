@@ -54,10 +54,30 @@
     return data;
   }
 
-  function showError(where, err) {
-    $(where).innerHTML = err
-      ? `<div class="dx-error">${esc(err.message || err)}</div>`
-      : '';
+  // A box keeps one message per cause (an action, a load, the last scan), so the reload
+  // after a refused save does not wipe the reason off the screen.
+  const errors = {};
+  function showError(where, cause, err) {
+    const causes = (errors[where] = { ...errors[where], [cause]: err });
+    $(where).innerHTML = ['action', 'load', 'scan']
+      .filter((c) => causes[c])
+      .map(
+        (c) =>
+          `<div class="dx-error" role="alert">${esc(causes[c].message || causes[c])}</div>`,
+      )
+      .join('');
+  }
+
+  // Something the person asked for: a refusal stays until they ask for something else.
+  async function doing(where, work) {
+    showError(where, 'action', null);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      showError(where, 'action', e);
+      return false;
+    }
   }
 
   // --- fields ---------------------------------------------------------------------
@@ -156,13 +176,12 @@
         ? `Scanned ${new Date(d.scanned_at).toLocaleString()} (${d.scanned_visits} visits)`
         : 'Never scanned';
     if (scanning) setTimeout(loadDictionary, 4000);
-    if (d.scan_status === 'failed')
-      showError(
-        'dx-fields-error',
-        new Error(
-          `The last scan failed (${d.scan_error || 'error'}). Scan again.`,
-        ),
-      );
+    showError(
+      'dx-fields-error',
+      'scan',
+      d.scan_status === 'failed' &&
+        `The last scan failed (${d.scan_error || 'error'}). Scan again.`,
+    );
     const flagged = flaggedKeys();
     const rows = d.entries.filter((e) => shown(e, flagged));
     $('dx-rows').innerHTML = rows.length
@@ -249,9 +268,9 @@
       if (cfg.isManager && state.dict.registry_id)
         $('dx-registry').value = state.dict.registry_id;
       drawFields();
-      showError('dx-fields-error', null);
+      showError('dx-fields-error', 'load', null);
     } catch (e) {
-      showError('dx-fields-error', e);
+      showError('dx-fields-error', 'load', e);
     }
   }
 
@@ -260,15 +279,13 @@
   }
 
   async function saveEntry(key, change) {
-    try {
+    await doing('dx-fields-error', async () => {
       const res = await call(cfg.entryUrl, { key, ...change });
       const i = state.dict.entries.findIndex((e) => e.key === key);
       state.dict.entries[i] = res.entry;
-      await loadDictionary();
-    } catch (e) {
-      showError('dx-fields-error', e);
-      await loadDictionary();
-    }
+    });
+    // Refused or not: the row goes back to what is saved.
+    await loadDictionary();
   }
 
   function paramsFor(key, setting) {
@@ -317,15 +334,13 @@
   $('dx-flags').addEventListener('click', async (ev) => {
     const id = ev.target.dataset.flag;
     if (!id) return;
-    try {
+    await doing('dx-fields-error', async () => {
       await call(
         cfg.flagResolveUrl.replace(/\/0\/resolve\/$/, `/${id}/resolve/`),
         {},
       );
       await loadDictionary();
-    } catch (e) {
-      showError('dx-fields-error', e);
-    }
+    });
   });
   document.querySelectorAll('.dx-filter button').forEach((b) =>
     b.addEventListener('click', () => {
@@ -342,13 +357,10 @@
   });
   $('dx-scan').addEventListener('click', async () => {
     $('dx-scan').disabled = true;
-    try {
-      await call(cfg.scanUrl, {});
+    const asked = await doing('dx-fields-error', () => call(cfg.scanUrl, {}));
+    if (asked)
       await loadDictionary(); // shows "Scanning…" and looks again until it is done
-    } catch (e) {
-      showError('dx-fields-error', e);
-      $('dx-scan').disabled = false;
-    }
+    else $('dx-scan').disabled = false;
   });
   if (cfg.isManager) {
     $('dx-all').addEventListener('change', (ev) => {
@@ -369,13 +381,11 @@
         )
       )
         return;
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.acceptUrl, { keys: [...state.selected] });
         state.selected.clear();
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
     $('dx-merge').addEventListener('click', async () => {
       const [a, b] = [...state.selected];
@@ -387,23 +397,19 @@
         )
       )
         return;
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.mergeUrl, { into: a, other: b });
         state.selected.clear();
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
     $('dx-registry-save').addEventListener('click', async () => {
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.registryUrl, {
           registry_id: $('dx-registry').value.trim(),
         });
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
   }
 
@@ -538,45 +544,43 @@
             )
             .join('')
         : '<tr><td colspan="7" class="dx-muted">No exports yet.</td></tr>';
-      showError('dx-exports-error', null);
+      showError('dx-exports-error', 'load', null);
       if (res.exports.some((x) => ['queued', 'building'].includes(x.status)))
         setTimeout(loadExports, 4000);
     } catch (e) {
-      showError('dx-exports-error', e);
+      showError('dx-exports-error', 'load', e);
     }
   }
 
   $('dx-request').addEventListener('click', async () => {
-    try {
+    await doing('dx-exports-error', async () => {
       await call(cfg.exportsUrl, {
         date_from: $('dx-from').value || null,
         date_to: $('dx-to').value || null,
       });
       await loadExports();
-    } catch (e) {
-      showError('dx-exports-error', e);
-    }
+    });
   });
   $('dx-export-rows').addEventListener('click', async (ev) => {
     const t = ev.target;
-    try {
-      if (t.dataset.signoff) {
-        const id = t.dataset.signoff;
-        const note = document.querySelector(`[data-note="${id}"]`).value;
-        const ack = document.querySelector(`[data-ack="${id}"]`);
+    if (t.dataset.signoff) {
+      const id = t.dataset.signoff;
+      const note = document.querySelector(`[data-note="${id}"]`).value;
+      const ack = document.querySelector(`[data-ack="${id}"]`);
+      await doing('dx-exports-error', async () => {
         await call(`${cfg.exportBase}${id}/sign-off/`, {
           note,
           acknowledge_warnings: ack ? ack.checked : false,
         });
         await loadExports();
-      } else if (t.dataset.reject) {
-        const note = window.prompt('Why is this export rejected?');
-        if (note === null) return;
+      });
+    } else if (t.dataset.reject) {
+      const note = window.prompt('Why is this export rejected?');
+      if (note === null) return;
+      await doing('dx-exports-error', async () => {
         await call(`${cfg.exportBase}${t.dataset.reject}/reject/`, { note });
         await loadExports();
-      }
-    } catch (e) {
-      showError('dx-exports-error', e);
+      });
     }
   });
 
