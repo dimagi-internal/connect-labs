@@ -482,3 +482,37 @@ def test_rows_built_from_an_older_definition_say_so(people, cache):
     assert out["rows"] == [[4]] and "definition" in out["stale_tables"]["t_base"][0]
     kept.run_build(item.pk)
     assert "stale_tables" not in _q(opened, alice, "SELECT COUNT(*) FROM t_base")
+
+
+def test_a_failing_build_does_not_cancel_the_definition_saved_while_it_ran(people, cache, monkeypatch):
+    alice = people["alice"]
+    opened = _space(people)
+    item = kept.request_save(opened, alice, "t_base", "SELECT visit_id FROM visits")
+    real = engine.run_query
+
+    def redefined_meanwhile(*a, **k):
+        monkeypatch.setattr(engine, "run_query", real)
+        kept.request_save(opened, alice, "t_base", "SELECT visit_id FROM visits LIMIT 2")
+        raise engine.QueryError("timeout", "ran too long")
+
+    monkeypatch.setattr(engine, "run_query", redefined_meanwhile)
+    kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.QUEUED and not item.error
+    kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.READY and item.row_count == 2
+
+
+def test_a_build_that_breaks_is_marked_failed_and_still_raises(people, cache, monkeypatch):
+    opened = _space(people)
+    item = kept.request_save(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+
+    def broken(*a, **k):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(spaces, "open", broken)
+    with pytest.raises(RuntimeError):
+        kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.FAILED and "RuntimeError" in item.error and "secret" not in item.error
