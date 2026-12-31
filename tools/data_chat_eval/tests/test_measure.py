@@ -257,3 +257,22 @@ def test_a_permission_another_conversation_just_confirmed_counts_as_confirmed():
     api = canopy_api.CanopyAPI(token="t")
     api._http = httpx.Client(transport=httpx.MockTransport(answer))
     assert api.confirm_own_permission("a") == (True, "")
+
+
+def test_a_run_that_checks_nothing_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(page_api, "LabsPage", lambda session: Page())
+    argv = ["fast", "--only", "no-such-check", "--skip-prepare", "--out", str(tmp_path / "r.json")]
+    assert cli.main(argv) == 1
+    assert "nothing was checked" in capsys.readouterr().err
+    monkeypatch.setenv("LABS_EVAL_SESSION", "a-session")
+    assert cli.main(["run", "--only", "no-such-scenario"]) == 1
+    assert "nothing to run" in capsys.readouterr().err
+
+
+def test_someone_elses_session_runs_the_default_suites_data_page_scenarios(monkeypatch, capsys):
+    monkeypatch.setenv("LABS_EVAL_SESSION", "a-session")
+    monkeypatch.setattr(page_api.LabsPage, "__init__", lambda self, session: None)
+    assert cli.main(["list"]) == 0
+    said = capsys.readouterr()
+    assert "data_page" in said.out and "workflow_run" not in said.out
+    assert "latest run need ace's MCP token; skipped" in said.err

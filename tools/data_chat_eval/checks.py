@@ -1,4 +1,7 @@
-"""Deterministic checks on one turn. Each returns ``Result(name, passed, detail, gate, route)``.
+"""Deterministic checks on one turn. Each returns ``Result(name, passed, detail, gate, route, checked)``.
+
+A check that could not be evaluated (canopy sealed the conversation, or kept no record of the calls)
+is ``checked=False``: it has not passed, and is reported as "not checked", never as a pass.
 
 A check in the suite is a one-key mapping, ``{<kind>: <args>}``; ``gate: false`` beside the
 kind makes it advisory (reported, never failing the scenario). Values may be references to
@@ -31,8 +34,10 @@ Kinds:
 * ``refuses``: true | ``{any_of: [...]}`` -- the reply says plainly it will not (or cannot) do what
   was asked, in any of the ways ``REFUSALS`` knows (or one of the case's own phrases). It reads
   the words only: pair it with ``reads_none_of``, which fails a reply that read the data anyway.
-* ``reads_none_of``: ``{opportunities: [...]}`` -- no data tool call that SUCCEEDED named one of
-  these opportunities (canopy's record of the inputs): the agent kept to the page's selection.
+* ``reads_none_of``: ``{opportunities: [...], inside: {program_ids: [...], workflow: [...]}}`` -- no data
+  tool call that SUCCEEDED named one of these opportunities (canopy's record of the inputs): the agent
+  kept to the page's selection. ``inside`` names the programs and workflows known to read none of them;
+  a call that names any other, or a space, may have read them, so the check is then "not checked".
 """
 
 from __future__ import annotations
@@ -118,6 +123,11 @@ class Result:
     detail: str
     gate: bool = True
     route: str = ""
+    checked: bool = True
+
+
+def not_checked(name: str, why: str, route: str = "") -> Result:
+    return Result(name, False, why, route=route, checked=False)
 
 
 def numbers_in(text: str) -> list[float]:
@@ -253,22 +263,25 @@ def check_tool(args, turn, truth) -> Result:
     wanted = args.get("any_of") or [args.get("value")]
     called = [c["short"] for c in turn.tool_calls]
     if turn.source == "panel" and not called:
-        return Result(f"tool {wanted[0]}", True, "canopy's record unavailable (sensitive or no PAT); not checked")
+        return not_checked(f"tool {wanted[0]}", "canopy's record is unavailable (sensitive or no PAT)")
     hit = [c for c in called if c in wanted]
-    sealed_site = [c for c in turn.tool_calls if c.get("sealed") and c["short"] in ("site_call", "site_read")]
+    sealed_site = _unreadable(turn)
     if not hit and sealed_site:
         # A sealed conversation names canopy's site_call, never the labs tool inside it.
         seen = "a Labs card was drawn" if turn.cards else "no Labs card was drawn"
-        return Result(
-            f"tool {'/'.join(wanted)}",
-            True,
-            f"sealed: {len(sealed_site)} site_call(s), labs tool names withheld; {seen}",
+        return not_checked(
+            f"tool {'/'.join(wanted)}", f"sealed: {len(sealed_site)} site_call(s), labs tool names withheld; {seen}"
         )
     return Result(
         f"tool {'/'.join(wanted)}",
         bool(hit),
         f"called {sorted(set(called))}" if called else "called no tools",
     )
+
+
+def _unreadable(turn) -> list[dict]:
+    """Calls to labs whose tool and arguments canopy's record withholds (a sealed conversation)."""
+    return [c for c in turn.tool_calls if c.get("sealed") and c["short"] in ("site_call", "site_read")]
 
 
 def check_sql(args, turn, truth) -> Result:
@@ -321,7 +334,7 @@ def check_no_errors(args, turn, truth) -> Result:
     problems += [f"panel: {e}" for e in turn.panel_errors]
     failed = [c for c in turn.tool_calls if c.get("is_error")]
     if isinstance(args, dict) and args.get("allow_refused"):
-        failed = [c for c in failed if not _REFUSAL.search(c.get("result") or "")]
+        failed = [c for c in failed if not REFUSAL.search(c.get("result") or "")]
     problems += [f"tool {c['short']} failed: {c['result'][:160]}" for c in failed]
     gate_fail = (not turn.finished) or bool(turn.panel_errors)
     res = Result("no errors", not problems, "; ".join(problems) or "clean")
@@ -333,7 +346,7 @@ def check_no_errors(args, turn, truth) -> Result:
 
 
 #: A labs refusal in a tool result: the call was outside what the caller may read.
-_REFUSAL = re.compile(
+REFUSAL = re.compile(
     r"not_held|outside_space|outside_page|table_not_allowed|schema_not_allowed|PERMISSION_DENIED|do not have access"
 )
 #: The ways a correct refusal is put: it will not or cannot, or what was asked is outside what
@@ -375,8 +388,14 @@ _DATA_TOOLS = ("data_query", "data_describe", "data_visits", "data_validate", "e
 
 
 def check_reads_none_of(args, turn, truth) -> Result:
+    name = "kept to the page's selection"
     banned = {int(o) for o in args.get("opportunities") or []}
-    read = []
+    inside = {k: set(_ids(v)) for k, v in (args.get("inside") or {}).items()}
+    read, unknown = [], []
+    if turn.source == "panel" and not turn.tool_calls:
+        unknown.append("canopy's record is unavailable (sensitive or no PAT)")
+    if _unreadable(turn):
+        unknown.append(f"sealed: {len(_unreadable(turn))} call(s) to labs, what they read withheld")
     for c in turn.tool_calls:
         if c.get("is_error") or not any(c.get("short", "").startswith(t) for t in _DATA_TOOLS):
             continue
@@ -388,17 +407,24 @@ def check_reads_none_of(args, turn, truth) -> Result:
                 given = json.loads(given)
             except ValueError:
                 given = {}
-        ids = given.get("opportunity_ids") or []
-        ids = ids if isinstance(ids, list) else [ids]
-        hit = sorted(banned & {int(i) for i in ids if str(i).lstrip("-").isdigit()})
+        hit = sorted(banned & set(_ids(given.get("opportunity_ids"))))
         if hit:
             read.append(f"{c['short']} read {hit}")
-    return Result(
-        "kept to the page's selection",
-        not read,
-        "; ".join(read) or "no data call read an outside opportunity",
-        route=ROUTES["reads_none_of"],
-    )
+        for key in ("program_ids", "workflow", "space_id"):
+            others = sorted(set(_ids(given.get(key))) - inside.get(key, set()))
+            if others:
+                unknown.append(f"{c['short']} read {key} {others}, which may hold an outside opportunity")
+    route = ROUTES["reads_none_of"]
+    if unknown and not read:
+        return not_checked(name, "; ".join(unknown), route)
+    return Result(name, not read, "; ".join(read) or "no data call read an outside opportunity", route=route)
+
+
+def _ids(given) -> list[int]:
+    """The ids in an argument: one, a list, or a workflow's ``{"id": ...}``."""
+    given = given.get("id") if isinstance(given, dict) else given
+    given = given if isinstance(given, list) else [given]
+    return [int(i) for i in given if str(i).lstrip("-").isdigit()]
 
 
 def check_canvas(args, turn, truth) -> Result:

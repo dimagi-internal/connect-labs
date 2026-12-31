@@ -12,6 +12,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .report import mark
+
 RUBRIC = """\
 Score each 1-5 (5 best) and be strict: a 5 is something you would show a programme manager unedited.
 - correct: the numbers and claims match the ground truth (given below, computed by the harness from
@@ -71,7 +73,7 @@ def judge(scenario, capture, results, shots_dir: Path, model: str | None = None,
         rubric_extra=f"Scenario-specific rubric: {scenario.rubric}\n" if scenario.rubric else "",
         truth=json.dumps(scenario.truth, indent=1, default=str) if scenario.truth else "(none)",
         checks="\n".join(
-            f"- turn {r['turn']}: {'PASS' if r['passed'] else 'FAIL'} {r['name']} -- {r['detail']}" for r in results
+            f"- turn {r['turn']}: {mark(r)} {r['name']} -- {r['detail']}" for r in results
         )
         or "(none)",
         conversation=_conversation(capture),
@@ -120,14 +122,3 @@ def _conversation(capture) -> str:
             f"ASSISTANT REPLY:\n{t.reply or '(no reply)'}\n"
         )
     return "\n".join(parts)
-
-
-def _card_text(card: dict) -> str:
-    tabs = f"tabs {card.get('tabs')} (open: {card.get('active_tab') or '?'}); " if card.get("tabs") else ""
-    chart = (
-        "chart drawn; "
-        if card.get("svg") or card.get("canvas")
-        else ("chart only behind its Chart tab; " if card.get("chart_on_click") else "no chart; ")
-    )
-    cells = " | ".join(card.get("cells") or [])
-    return (tabs + chart + (f"cells: {cells}" if cells else card.get("text", "")))[:1500]

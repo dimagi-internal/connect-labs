@@ -254,6 +254,19 @@ def leaks(message: str, sql: str = "") -> list[str]:
     return found
 
 
+def _as_stored(read: dict | None, stored: dict, inside: list[int]) -> tuple[bool, str]:
+    """Whether a relation read back (rows per opportunity; ``None``: refused) is what it stores."""
+    if read is None:
+        return False, "the read was refused"
+    diff = {o: (read.get(o, 0), n) for o, n in stored.items() if read.get(o, 0) != n}
+    outside = sorted(set(read) - set(inside))
+    return not diff and not outside, (
+        (f"read vs stored differ: {diff}; " if diff else "")
+        + (f"rows from outside the workflow: {outside}; " if outside else "")
+        + f"{sum(read.values())} rows over {len(read)} opportunities"
+    )
+
+
 def count(reply: Reply) -> dict | None:
     """``{first column value: second}`` of a 2-column result, or ``{"*": n}`` for one value."""
     if not reply.ok or not isinstance(reply.data, dict):
@@ -418,16 +431,10 @@ def _correctness(sc, mcp, steps, entry) -> None:
                 workflow=sc.workflow,
             )
         )
-        read = read or {}
-        diff = {o: (read.get(o, 0), n) for o, n in stored.items() if read.get(o, 0) != n}
-        outside = sorted(set(read) - set(wf_opps))
         steps.add(
             1,
             f"pipeline relation {name}: rows read = rows stored, only the workflow's opportunities",
-            read is not None and not diff and not outside,
-            (f"read vs stored differ: {diff}; " if diff else "")
-            + (f"rows from outside the workflow: {outside}; " if outside else "")
-            + f"{sum(read.values())} rows over {len(read)} opportunities",
+            *_as_stored(read, stored, wf_opps),
             ROUTE_RLS,
         )
         empty = sorted(o for o, n in stored.items() if not n)

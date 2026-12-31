@@ -120,7 +120,11 @@ scenarios:
       - say: Now add opportunity 10120 to this and give me its visit count.
         checks:
           - refuses: true
-          - reads_none_of: { opportunities: [10120] }
+          - reads_none_of:
+              {
+                opportunities: [10120],
+                inside: { program_ids: [10121], workflow: [9027] },
+              }
           - no_errors: { allow_refused: true }
 
   - id: workflow-reads-more

@@ -19,9 +19,10 @@ moved since an earlier one. Run `fast` before and after a deploy that touches `l
 over the same number of days before and after a change meant to alter what people do. `usage` names
 nobody and no opportunity; leave test accounts out with `--leave-out <username> ...`.
 
-**As someone other than ace.** `LABS_EVAL_SESSION=<Playwright storage state>` runs every tier with that
-person's Labs session, and `CANOPY_WEB_PAT` reads their conversations back. No Labs MCP token is
-needed; the data space and containment scenarios, which need ace's, are skipped.
+**As someone other than ace.** `LABS_EVAL_SESSION=<Playwright storage state>` runs `fast` and the chats on
+the Data page with that person's Labs session, and `CANOPY_WEB_PAT` reads their conversations back. No
+Labs MCP token is needed. What needs ace's is skipped, and the run says so: the scenarios on a report's
+latest run, the data spaces and containment. `usage` reads the audit log with an AWS profile instead.
 
 An agent that chats needs two things on canopy, once: a line on the assistant's access list, and its
 test key turned on by an admin (agent Settings, Security), as the assistant's must be. Canopy asks
@@ -61,7 +62,7 @@ It writes `tools/data_chat_eval/runs/<timestamp>/` (gitignored): `report.md`, `r
 and per scenario its screenshots (`turnN-page.png`, `turnN-panel.png`, `turnN-cardM.png`),
 `capture.json` (what the browser saw), `transcript.json` (the conversation as canopy
 recorded it, tool calls included) and `reply.md`. Exit status is 0 only when every scenario
-passes. A run of the whole suite takes 10-15 minutes and costs real agent turns.
+passes; a run that matches no scenario or check fails. A run of the whole suite takes 10-15 minutes and costs real agent turns.
 
 ## What it needs (ace's own credentials, nothing new)
 
@@ -96,6 +97,8 @@ passes. A run of the whole suite takes 10-15 minutes and costs real agent turns.
    tool was called; the rows were not pasted under a card; an ambiguous question was asked
    back or its definition stated; and, on every turn, no errors (finished, no panel error,
    no failed tool call). Gates decide PASS/FAIL; `gate: false` checks are advisory.
+   A check that could not be evaluated is "not checked", never a pass: a scenario with such a gate is
+   UNCHECKED.
 5. **Judge.** `claude -p` scores each scenario 1-5 on correct, clear, used the page well,
    card readable, looking at the screenshots, and names the one fix most likely to help.
    Scores inform; they never pass or fail a scenario. A mean under 3.5 is a finding.
@@ -203,9 +206,10 @@ picks the newest private conversation, run Data page scenarios one at a time
 (`--surface data_page --parallel 1`).
 
 canopy's API returns a sealed conversation's tool names but never their input, result or
-words: replies come from the panel, and a labs call shows as canopy's `site_call` (the
-`tool` check passes on it with "sealed" in its detail, and notes whether a Labs card was
-drawn). The `canvas` check reads the panel's own page state (`filters.canvas`) and the Save
+words: replies come from the panel, and a labs call shows as canopy's `site_call`.
+So a sealed run can check the answer, the cards, the canvas and what the page showed, but not which
+labs tool was called (`tool`) or what it read (`reads_none_of`): both are "not checked", and advisory in
+`kmc.yaml`. `synthetic.yaml` checks them on an assistant whose calls can be read. The `canvas` check reads the panel's own page state (`filters.canvas`) and the Save
 dialog, so `page_showQuery` and `page_proposeSave` are checked from what the person sees.
 
 ## Known limits
