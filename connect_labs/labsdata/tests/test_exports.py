@@ -607,3 +607,32 @@ def test_a_location_is_never_exported_finer_than_a_kilometre(people, space):
     res = _ask(ann, space)
     assert res.status_code == 400 and res.json()["error"] == "too_exact"
     assert "form.latitude" in res.json()["message"] and not SpaceExport.objects.exists()
+
+
+def test_a_property_inherits_from_the_paths_a_condition_reads_too():
+    from connect_labs.labs.analysis.config import FieldComputation
+    from connect_labs.labsdata import lineage
+
+    def entry(path, setting):
+        return {"column": None, "reviewed": True, "setting": setting, "sources": [{"path": path}]}
+
+    entries = [entry("form.place", "keep"), entry("form.ward", "drop"), entry("form.kind", "round")]
+    props_doc = {
+        "entity": {"name": "baby", "key": "baby_case_id"},
+        "pipelines": {"entity": "children"},
+        "aggregates": [{"name": "p", "sql": "MAX(place)"}, {"name": "q", "sql": "MAX(other)"}],
+        "properties": [{"name": "where", "sql": "p"}, {"name": "which", "sql": "q"}],
+    }
+
+    def field(name, when_path, path):
+        return FieldComputation(
+            name=name,
+            path="form.place",
+            aggregation="first",
+            conditional_paths=[{"when_path": when_path, "when_value": "x", "paths": [path]}],
+        )
+
+    # The form's own name chooses a path too: transport metadata, nothing anyone answered.
+    config = _Config(field("place", "form.@name", "form.ward"), field("other", "form.kind", "form.place"))
+    out = lineage.compute(entries, props_doc, {"children": config})
+    assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}

@@ -18,7 +18,7 @@ a candidate). Everything is read as the person, with their own Connect token.
 
 from __future__ import annotations
 
-from connect_labs.labs.deid import fieldscan, transforms
+from connect_labs.labs.deid import classify, fieldscan, transforms
 
 from . import dictionary as dictionary_mod
 from . import spaces
@@ -49,10 +49,17 @@ def strictest(settings) -> str:
 
 
 def _field_paths(config, name: str) -> list[str] | None:
+    """Every path a pipeline field's value can come from or be chosen by: its own, and its
+    ``conditional_paths``, which are read first when their condition holds."""
     for f in getattr(config, "fields", None) or []:
         if f.name == name:
             paths = list(getattr(f, "paths", None) or []) or ([f.path] if getattr(f, "path", "") else [])
-            return paths
+            for when in getattr(f, "conditional_paths", None) or []:
+                paths += when["paths"]
+                # Transport metadata (the form's own name) is no answer, and no entry holds it.
+                if not classify.is_envelope_path(when["when_path"]):
+                    paths.append(when["when_path"])
+            return list(dict.fromkeys(paths))
     return None
 
 
