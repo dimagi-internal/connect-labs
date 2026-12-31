@@ -636,3 +636,92 @@ def test_a_property_inherits_from_the_paths_a_condition_reads_too():
     config = _Config(field("place", "form.@name", "form.ward"), field("other", "form.kind", "form.place"))
     out = lineage.compute(entries, props_doc, {"children": config})
     assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}
+
+
+def _built(client, sid, capture) -> SpaceExport:
+    with capture(execute=True):
+        res = _ask(client, sid)
+    assert res.status_code == 200, res.content
+    export = _export(sid, res.json()["export"]["id"])
+    assert export.status == SpaceExport.READY, export.checks
+    return export
+
+
+def _sign(client, sid, pk):
+    return _post(client, _api(sid, f"exports/{pk}/sign-off/"), {"note": "n", "acknowledge_warnings": True})
+
+
+def test_a_file_built_before_a_setting_was_tightened_is_not_signed_off(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    url = _api(space, "dictionary/entry/")
+    _post(ann, url, {"key": "form.weight_g", "setting": "round", "params": {"step": 25}})
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    for key, tighter, back in (
+        ("form.place", {"setting": "drop"}, {"setting": "keep"}),
+        (
+            "form.weight_g",
+            {"setting": "round", "params": {"step": 100}},
+            {"setting": "round", "params": {"step": 10}},  # looser now: the file is stricter than it needs to be
+        ),
+    ):
+        _post(ann, url, {"key": key, **tighter})
+        res = _sign(ann, space, export.pk)
+        assert res.status_code == 409 and res.json()["error"] == "settings_tightened"
+        assert key in res.json()["message"] and "new export" in res.json()["message"]
+        _post(ann, url, {"key": key, **back})
+    assert _sign(ann, space, export.pk).status_code == 200
+
+
+def test_a_sign_off_and_a_build_read_the_status_under_a_lock(
+    people, space, django_capture_on_commit_callbacks, monkeypatch
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    with CaptureQueriesContext(connection) as queries:
+        assert _sign(ann, space, export.pk).status_code == 200
+    reads = [q["sql"] for q in queries if '"labsdata_spaceexport"."status"' in q["sql"]]
+    assert "FOR UPDATE" in reads[0]
+    # A build swept as dead while it still ran does not come back, and leaves no file.
+    real = exports._store
+
+    def swept_meanwhile(export, *a, **k):
+        SpaceExport.objects.filter(pk=export.pk).update(status=SpaceExport.FAILED)
+        return real(export, *a, **k)
+
+    monkeypatch.setattr(exports, "_store", swept_meanwhile)
+    with django_capture_on_commit_callbacks(execute=True):
+        pk = _ask(ben, space).json()["export"]["id"]
+    late = _export(space, pk)
+    assert late.status == SpaceExport.FAILED and not late.file_name
+    from django.core.files.storage import default_storage
+
+    assert len(default_storage.listdir(f"labsdata/exports/{export.pk}")[1]) == 1
+    assert default_storage.listdir(f"labsdata/exports/{pk}")[1] == []
+
+
+def test_warnings_must_be_acknowledged_and_a_rejected_export_is_gone(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    assert "warn" in {c["status"] for c in export.checks["checks"]}
+    refused = _post(ann, _api(space, f"exports/{export.pk}/sign-off/"), {"note": "n"})
+    assert refused.status_code == 409 and refused.json()["error"] == "warnings"
+    reject = _api(space, f"exports/{export.pk}/reject/")
+    assert _post(ben, reject, {"note": "no"}).status_code == 403  # not a manager
+    assert _sign(ann, space, export.pk).status_code == 200
+    # A manager can still take back what was signed off.
+    assert _post(ann, reject, {"note": "wrong dates"}).status_code == 200
+    export.refresh_from_db()
+    assert (export.status, export.file_name, export.signoff_note) == (SpaceExport.REJECTED, "", "wrong dates")
+    assert ben.get(_api(space, f"exports/{export.pk}/download/")).status_code == 403
+    assert _sign(ann, space, export.pk).json()["error"] == "not_ready"
+    assert _post(ann, reject, {"note": "again"}).json()["error"] == "not_open"

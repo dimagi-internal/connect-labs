@@ -167,12 +167,15 @@ def for_space(opened: spaces.OpenSpace):
     return SpaceExport.objects.filter(space=opened.space).select_related("requested_by", "signed_off_by")
 
 
-def _get(opened: spaces.OpenSpace, export_id) -> SpaceExport:
+def _get(opened: spaces.OpenSpace, export_id, *, lock: bool = False) -> SpaceExport:
+    """The space's export; ``lock`` (inside a transaction) before changing its status, so two
+    people deciding at once are decided one after the other."""
     try:
         pk = int(export_id)
     except (TypeError, ValueError) as e:
         raise ExportError("not_found", "There is no such export.", status=404) from e
-    export = for_space(opened).filter(pk=pk).first()
+    exports = for_space(opened).filter(pk=pk)
+    export = (exports.select_for_update(of=("self",)) if lock else exports).first()
     if export is None:
         raise ExportError("not_found", "There is no such export.", status=404)
     return export
@@ -327,7 +330,18 @@ def build(export_id: int) -> None:
         logger.exception("labsdata export %s failed", export.pk)
         _delete_file(export)
         export.status, export.error = SpaceExport.FAILED, f"{type(e).__name__}: {str(e)[:500]}"
-        export.save(update_fields=["status", "error", "file_name"])
+        _record(export, ["status", "error", "file_name"])
+
+
+def _record(export: SpaceExport, fields: list[str]) -> None:
+    """Save how a build ended -- unless it was already given up on (``sweep``) or its space
+    deleted: then it stays so, and the file it just wrote goes."""
+    with transaction.atomic():
+        now = SpaceExport.objects.select_for_update().filter(pk=export.pk).first()
+        if now is not None and now.status == SpaceExport.BUILDING:
+            export.save(update_fields=fields)
+            return
+    _delete_file(export)
 
 
 def _build(export: SpaceExport) -> None:
@@ -383,7 +397,7 @@ def _build(export: SpaceExport) -> None:
             ]
         }
         export.built_at = timezone.now()
-        export.save(update_fields=["status", "checks", "source_rows", "built_at"])
+        _record(export, ["status", "checks", "source_rows", "built_at"])
         return
 
     # Pass 2: write the data, checking each cell as it goes.
@@ -442,7 +456,7 @@ def _build(export: SpaceExport) -> None:
                 data.seek(0)
                 case_data.seek(0)
                 export.file_name = _store(export, data, exported, case_data if case_fields else None, case_fields)
-    export.save(update_fields=["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
+    _record(export, ["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
 
 
 def _write_cases(export, case_fields: list[dict], out, checks, scanner, key: bytes, terms) -> int:
@@ -717,10 +731,33 @@ def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case
 # --- sign-off and download ------------------------------------------------------------------
 
 
+def _refuse_outdated(export: SpaceExport) -> None:
+    """Refuse a file built under settings a reviewer has since tightened, or that a rule made
+    since would not allow: the file still holds what they decided must not leave."""
+    live = {e["key"]: e for e in dictionary_mod.snapshot(export.space.dictionary)}
+    tightened = []
+    for e in export.entries:
+        if dictionary_mod.effective(e) == transforms.DROP_SETTING:
+            continue
+        dictionary_mod.refuse_too_loose(e, e["setting"], e["params"])
+        now = live.get(e["key"])  # gone when it was merged into another
+        frozen = (e["setting"], e["params"])
+        setting = (dictionary_mod.effective(now), now["params"]) if now else (transforms.DROP_SETTING, {})
+        if transforms.stricter_of(frozen, setting) is setting:
+            tightened.append(e["label"])
+    if tightened:
+        raise ExportError(
+            "settings_tightened",
+            f"The dictionary is stricter now than this file on {', '.join(tightened)}. Request a new export.",
+            status=409,
+        )
+
+
+@transaction.atomic
 def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledge_warnings: bool) -> SpaceExport:
     """A manager who did not ask for it signs it off, with a note saying who it is for."""
     spaces.require_manager(opened)
-    export = _get(opened, export_id)
+    export = _get(opened, export_id, lock=True)
     if export.status != SpaceExport.READY:
         raise ExportError("not_ready", "Only a built export that passed its checks can be signed off.", status=409)
     if export.requested_by_id == opened.viewer_id:
@@ -728,6 +765,7 @@ def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledg
     note = (note or "").strip()
     if not note:
         raise ExportError("note_required", "Say who this export is for and why, in the sign-off note.")
+    _refuse_outdated(export)
     warned = [c["name"] for c in export.checks.get("checks", []) if c["status"] == WARN]
     if warned and not acknowledge_warnings:
         raise ExportError("warnings", f"Acknowledge the warnings first: {', '.join(warned)}.", status=409)
@@ -739,9 +777,10 @@ def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledg
     return export
 
 
+@transaction.atomic
 def reject(opened: spaces.OpenSpace, export_id, *, user, note: str) -> SpaceExport:
     spaces.require_manager(opened)
-    export = _get(opened, export_id)
+    export = _get(opened, export_id, lock=True)
     if export.status not in (SpaceExport.READY, SpaceExport.BLOCKED, SpaceExport.APPROVED):
         raise ExportError("not_open", "This export cannot be rejected now.", status=409)
     _delete_file(export)
@@ -796,20 +835,28 @@ def sweep(now=None) -> int:
     stale = SpaceExport.objects.filter(status=SpaceExport.APPROVED, expires_at__lte=now) | SpaceExport.objects.filter(
         status=SpaceExport.READY, built_at__lte=now - UNSIGNED_EXPIRY
     )
-    for export in stale:
+    for export in _each_locked(stale):
         _delete_file(export)
         export.status = SpaceExport.EXPIRED
         export.save(update_fields=["status", "file_name"])
         n += 1
-    for export in SpaceExport.objects.filter(status=SpaceExport.BUILDING, created_at__lte=now - STUCK):
+    for export in _each_locked(SpaceExport.objects.filter(status=SpaceExport.BUILDING, created_at__lte=now - STUCK)):
         _delete_file(export)
         export.status, export.error = SpaceExport.FAILED, "The build stopped before it finished. Ask again."
         export.save(update_fields=["status", "error", "file_name"])
         n += 1
-    for export in SpaceExport.objects.exclude(status__in=[SpaceExport.APPROVED, SpaceExport.READY]).exclude(
-        file_name=""
-    ):
+    closed = SpaceExport.objects.exclude(status__in=[SpaceExport.APPROVED, SpaceExport.READY]).exclude(file_name="")
+    for export in _each_locked(closed):
         _delete_file(export)
         export.save(update_fields=["file_name"])
         n += 1
     return n
+
+
+def _each_locked(exports):
+    """Each of ``exports`` in its own transaction, locked, and only if it still matches."""
+    for pk in list(exports.values_list("pk", flat=True)):
+        with transaction.atomic():
+            export = exports.select_for_update().filter(pk=pk).first()
+            if export is not None:
+                yield export
