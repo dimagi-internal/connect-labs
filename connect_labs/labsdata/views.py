@@ -452,12 +452,17 @@ class PageHoldsView(_JsonView):
             generated = spaces.generate(_caller(request), opportunity_ids, program_ids=program_ids, workflow=workflow)
             ids, chosen_workflow = generated.selection.ids, generated.requested.get("workflow") or None
         # Nothing chosen: the agent reads nothing until the person chooses.
+        seq = body.get("seq") or 0
+        if type(seq) is not int or not 0 <= seq < 2**63:
+            raise _Invalid("bad_request", "seq must be a whole number.")
         try:
             return page_holds.update_from_page(
-                request.user, page_token, body.get("page_holds") or "", ids, chosen_workflow
+                request.user, page_token, body.get("page_holds") or "", ids, chosen_workflow, seq=seq
             )
         except ValueError as e:
             raise _Invalid("not_this_page", "This is not your Data page's panel.", status=403) from e
+        except page_holds.OlderSelection as e:
+            raise _Invalid("older_selection", "A newer choice is already in place.", status=409) from e
 
 
 class QueryView(_JsonView):

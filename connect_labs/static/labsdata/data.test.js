@@ -112,7 +112,7 @@ function mount({
     <details id="ex-space-more" class="ex-more" hidden><summary>More</summary>
       <button id="ex-sources-edit">Update</button><button id="ex-space-archive">Archive</button></details>
     <div id="ex-space-notice"></div>
-    <div id="ex-chips"></div><div class="ex-picker"><input id="ex-add"><div id="ex-add-results"></div></div>
+    <div id="ex-chips"></div><div id="ex-hold-error" hidden><button id="ex-hold-retry">Try again</button></div><div class="ex-picker"><input id="ex-add"><div id="ex-add-results"></div></div>
     <button id="ex-wf-btn">Workflow</button><span id="ex-wf-hint"></span><div id="ex-wf-list"></div>
     <div id="ex-indicator-offer" hidden></div>
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
@@ -673,7 +673,51 @@ describe("the page's agent reads what is on screen", () => {
       page_holds: 'signed',
       opportunity_ids: [],
       program_ids: [],
+      seq: expect.any(Number),
     });
+  });
+
+  it('tells labs one change at a time, the latest last and numbered higher', async () => {
+    const { window, document } = mount({ panel: true, saved: [MINE] });
+    await settle();
+    const asked = [];
+    const answers = [];
+    answering(window, '/ph', (body) => {
+      asked.push(body);
+      return new Promise((resolve) => answers.push(() => resolve(json({}))));
+    });
+    document.querySelector('#ex-saved button.open').click();
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    // The narrower choice waits for the first report: sent beside it, it could be undone.
+    expect(asked.map((b) => b.opportunity_ids)).toEqual([[9]]);
+    answers[0]();
+    await settle();
+    expect(asked.map((b) => b.opportunity_ids)).toEqual([[9], []]);
+    expect(asked[1].seq).toBeGreaterThan(asked[0].seq);
+  });
+
+  it('tries a refused change again, then says the assistant still reads the old choice', async () => {
+    const { window, document } = mount({ panel: true });
+    await settle();
+    const later = window.setTimeout;
+    window.setTimeout = (fn, ms) => later(fn, ms < 5000 ? 0 : ms);
+    let refuse = true;
+    let asked = 0;
+    answering(window, '/ph', () => {
+      asked += 1;
+      return refuse ? json({}, 500) : json({});
+    });
+    const error = document.getElementById('ex-hold-error');
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    expect(asked).toBe(3);
+    expect(error.hidden).toBe(false);
+    refuse = false;
+    document.getElementById('ex-hold-retry').click();
+    await settle();
+    expect(asked).toBe(4);
+    expect(error.hidden).toBe(true);
   });
 
   it("the person's click on one of their saved queries makes it the page's selection", async () => {

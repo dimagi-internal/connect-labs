@@ -257,6 +257,8 @@
         <div class="px-3 pt-3 pb-2">
           <div class="ex-label mb-2" id="ex-sources-label">{% if space %}Sources{% else %}Querying{% endif %}</div>
           <div id="ex-chips" class="flex flex-wrap gap-1"></div>
+          {# A change labs did not confirm (data.js sendReports). #}
+          <div id="ex-hold-error" class="ex-error mt-2" role="alert" hidden>The assistant can still read what you chose before. <button type="button" class="ex-link" id="ex-hold-retry">Try again</button>, or reload the page before you ask it anything.</div>
           <div class="ex-picker mt-2">
             <input id="ex-add" class="ex-search" placeholder="add a program or opportunity…" autocomplete="off">
             <div id="ex-add-results" class="ex-menu" hidden></div>

@@ -367,6 +367,9 @@ class PageHold(models.Model):
     #: The opportunities the page reads, resolved as the person; ``None`` only for a Data
     #: page on a workflow, whose opportunities are the workflow's own (resolved per call).
     opportunity_ids = models.JSONField(null=True, blank=True)
+    #: The page's own number for the selection held, higher for each later one, so a report
+    #: that arrives late cannot undo a newer one (``page_holds.update_from_page``).
+    selection_seq = models.BigIntegerField(default=0, db_default=0)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -229,24 +229,59 @@
       GESTURES.has(e.type)
     );
   }
-  let reported = '';
+  let reported = ''; // the last selection labs confirmed
+  let toReport = null; // the latest one it has not been told
+  let reporting = false;
+  let reportSeq = 0;
   function reportSelection(gesture) {
     if (!isGesture(gesture))
       throw new Error(
         'The selection changes only by the person’s own click; it reports nothing otherwise.',
       );
     if (space || !cfg.pageHoldsUrl || !cfg.panelPageToken) return;
-    const body = {
+    toReport = {
       page_token: cfg.panelPageToken,
       page_holds: cfg.panelHolds,
       ...selectionBody(),
     };
-    const key = JSON.stringify(body);
-    if (key === reported) return;
-    reported = key;
-    post(cfg.pageHoldsUrl, body).catch(() => {
-      reported = '';
-    });
+    if (!reporting) sendReports();
+  }
+
+  // One report at a time, the latest last, tried three times. Until labs confirms one the
+  // agent can still read what was chosen before, so a report that keeps failing is said.
+  const REPORT_TRIES = 3;
+  const REPORT_WAIT_MS = 15000;
+  async function sendReports() {
+    reporting = true;
+    for (let tries = 0; toReport;) {
+      const body = toReport;
+      const key = JSON.stringify(body);
+      if (key === reported) {
+        toReport = null;
+        break;
+      }
+      // Rises across reloads of one drawing too, so labs can tell an older report
+      // (page_holds.update_from_page).
+      reportSeq = Math.max(reportSeq + 1, Date.now());
+      try {
+        // One that never answers must not hold back the next, which may read less.
+        await Promise.race([
+          post(cfg.pageHoldsUrl, { ...body, seq: reportSeq }),
+          new Promise((_, reject) => setTimeout(reject, REPORT_WAIT_MS)),
+        ]);
+        reported = key;
+        tries = 0;
+      } catch (e) {
+        reported = ''; // labs may have taken it all the same
+        if (toReport !== body) tries = 0;
+        else if (++tries >= REPORT_TRIES) break;
+        else await new Promise((resolve) => setTimeout(resolve, 1000 * tries));
+        continue;
+      }
+      if (toReport === body) toReport = null;
+    }
+    reporting = false;
+    show('ex-hold-error', !!toReport);
   }
 
   // The panel's page state: what the person is looking at, as ids. On a space's page
@@ -4003,6 +4038,7 @@
     if (!e.target.closest('.ex-picker')) $('ex-add-results').hidden = true;
     if (!e.target.closest('.ex-more')) closeMore();
   });
+  on('ex-hold-retry', 'click', reportSelection);
   $('ex-wf-btn').addEventListener('click', showWorkflows);
   $('ex-run').addEventListener('click', () => run());
   if ($('ex-explain')) $('ex-explain').addEventListener('click', estimate);
