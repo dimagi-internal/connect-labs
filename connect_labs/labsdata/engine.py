@@ -372,15 +372,22 @@ def _field_expr(column: str, key: str, kind: str, params: list) -> str:
     return f"c.{column} ->> %s"
 
 
-def pipeline_cte(rel, index: int, fields: list[tuple[str, str]], opps: list[Opportunity], now) -> tuple[str, list]:
+def pipeline_cte(
+    rel, index: int | str, fields: list[tuple[str, str]], opps: list[Opportunity], now, *, name=None, raw=None
+) -> tuple[str, list]:
     """``rel`` as a relation: its current rows for ``opps``, one generation per opportunity
-    (as ``visits``), with the opportunity's name and LLO and each field as a column."""
+    (as ``visits``), with the opportunity's name and LLO and each field as a column.
+
+    ``name`` renames it, and ``raw`` adds the JSON holding every field under that name: labs'
+    own second reading of the same rows (``stored_indicators``)."""
     params: list = []
     gen = f"explorer_pipeline_{index}_generations"
     gen_where = _current_rows(rel, "c", params, [o.id for o in opps], now)
     selects = ["c.opportunity_id", "o.opportunity_name", "o.llo"]
     selects += [f"c.{name}" for name, _t in rel.stage_columns]
     selects += [f"{_field_expr(rel.fields_column, key, kind, params)} AS {_quote(key)}" for key, kind in fields]
+    if raw:
+        selects.append(f"c.{rel.fields_column} AS {raw}")
     body_where = _current_rows(rel, "c", params, [o.id for o in opps], now)
     sql = f"""
 {gen} AS MATERIALIZED (
@@ -388,7 +395,7 @@ def pipeline_cte(rel, index: int, fields: list[tuple[str, str]], opps: list[Oppo
     FROM public.{rel.table} c WHERE {gen_where}
     GROUP BY c.opportunity_id
 ),
-{rel.name} AS (
+{name or rel.name} AS (
     SELECT {", ".join(selects)}
     FROM public.{rel.table} c
     JOIN {gen} g ON g.opportunity_id = c.opportunity_id AND g.visit_count = c.visit_count
@@ -505,6 +512,7 @@ def compose_query(
     as_of=None,
     kept=(),
     build_cap: int | None = None,
+    stored=None,
 ) -> ComposedQuery:
     """Validate ``sql`` and build the statement that runs it over ``opps`` (already
     authorised by ``scope.resolve``), with ``relations`` -- a workflow's pipelines
@@ -518,6 +526,8 @@ def compose_query(
     ``semantic`` (``semantic_relations.SemanticRelations``) adds the workflow's registry as
     ``sem_<entity>`` and ``sem_indicators``, graded ``as_of`` (a date; None is today). Their
     CTEs are written only when the SQL names one; they read the visits slot, already granted.
+    ``stored`` (``stored_indicators.Plan``) has them read the workflow's stored pipeline rows
+    instead, for a query it was made for.
     """
     from . import semantic_relations
 
@@ -566,7 +576,13 @@ def compose_query(
         try:
             # No parameters of its own, and titles carry '%' ("% babies ..."): doubled, as the
             # user's SQL is, so the driver does not read them as placeholders.
-            sem_sql = semantic_relations.ctes(semantic, [o.id for o in opps], as_of=as_of_sql)
+            if stored is not None:
+                rows_sql, rows_params = stored.rows_cte(opps, timezone.now())
+                cte_sql += rows_sql
+                params += rows_params
+                sem_sql = stored.semantic_ctes([o.id for o in opps], as_of_sql)
+            else:
+                sem_sql = semantic_relations.ctes(semantic, [o.id for o in opps], as_of=as_of_sql)
             cte_sql += sem_sql.replace("%", "%%")
         except Exception as e:  # noqa: BLE001 -- the registry's own compile error, said as itself
             logger.info("labsdata: semantic relations did not compile", exc_info=True)
@@ -603,6 +619,7 @@ def run_query(
     as_of=None,
     kept=(),
     build_cap: int | None = None,
+    stored=None,
 ) -> QueryResult:
     """Validate ``sql`` and run it over ``opps`` (``compose_query``), under the space's
     ``statement_timeout_ms`` (None: the default), with the space's ``kept`` tables beside its
@@ -618,6 +635,7 @@ def run_query(
         as_of=as_of,
         kept=kept,
         build_cap=build_cap,
+        stored=stored,
     )
     columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants)
     truncated = len(rows) > q.cap
@@ -643,6 +661,7 @@ def explain_query(
     semantic=None,
     as_of=None,
     kept=(),
+    stored=None,
 ) -> list:
     """The planner's plan (``EXPLAIN (FORMAT JSON)``, no ANALYZE) for the statement
     ``run_query`` would run: same CTEs, same reader login, same row-level grants, same
@@ -652,7 +671,7 @@ def explain_query(
     This is how anyone without a database shell sees whether a slow Data query plans a
     scan it should not, or plans well and spends its time reading rows (e.g. detoasting
     ``form_json``), which no plan can show."""
-    q = compose_query(opps, sql, max_rows, relations, semantic=semantic, as_of=as_of, kept=kept)
+    q = compose_query(opps, sql, max_rows, relations, semantic=semantic, as_of=as_of, kept=kept, stored=stored)
     _columns, _types, rows = _execute_typed(
         f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants, statement_timeout_ms, q.kept_grants
     )

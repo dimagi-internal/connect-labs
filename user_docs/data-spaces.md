@@ -44,6 +44,16 @@ The left rail lists each table and its columns (click a name to put it into the 
 
 You can only choose sources you currently have access to. For a workflow, that means **every** opportunity it covers.
 
+**Where the data comes from.** With a workflow chosen, a card under your sources says what a query here reads:
+
+- **Connect visits**: how many are loaded, and when.
+- **Each pipeline**: when it was built, and for how many opportunities it is not built yet. **Build now** builds the rest.
+- **The indicators**: how many are read from the pipelines (about a second) and how many are worked out from the visits (several seconds on a large programme). Labs reads an indicator from the pipelines only after checking, for every case, that they give the same value as the visits.
+
+Every result also has a line such as "From **KMC Case Properties**, built 09:42". **Details** says why it was read that way.
+
+If adding a few fields to a pipeline would make more indicators fast, the card offers it as **Make 8 more indicators fast**. It names the fields and the pipeline. Nothing changes until you click **Add** and confirm. The pipeline changes for everyone who uses it, so you need to be able to edit it. Click **Hide** if you don't want it.
+
 **Adding to a workflow.** Once a workflow is chosen, the search box under your sources offers more **pipelines** and, if none is in use yet, a **semantic registry** (a programme's set of indicator definitions). A registry finds its pipelines by the short name (alias) you give them, so use the names it expects. In a saved space, a manager does this with **Update sources…**.
 
 ### 2. Query, or ask the assistant
@@ -242,7 +252,7 @@ When an export includes a case field, the zip gains **`cases.csv`**: one row per
 
 | What you see | Why, and what to do |
 | --- | --- |
-| A `p_` table is empty, or says its data has expired | A pipeline's stored rows last about an hour after the pipeline last ran, and it runs when the workflow's live page loads. In a saved space, Labs keeps them ready for 12 hours after someone last used the space. Otherwise, open the workflow's run page, then come back, or ask the assistant to rebuild it. |
+| A `p_` table is empty, or says its data has expired | A pipeline's stored rows last about an hour after the pipeline last ran, and it runs when the workflow's live page loads. In a saved space, Labs keeps them ready for 12 hours after someone last used the space. Otherwise, click **Build now** under **Where the data comes from**, or ask the assistant to rebuild it. |
 | A pipeline you expected isn't a table | It isn't built from Connect visits (see [Which pipelines become tables](#which-pipelines-become-tables)). It's listed, but not queryable here. |
 | A workflow isn't offered under **Use a workflow…** | It has no runs yet, or it covers an opportunity you don't hold. |
 | There are no `sem_` tables | The workflow has no semantic registry, or its registry reads something other than Connect visits. Try adding a registry to the sources. Without a workflow there are none. |

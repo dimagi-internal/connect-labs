@@ -11,7 +11,8 @@ stops the upkeep rather than widening it:
 2. Pipelines (``p_*``): rebuilt (``pipelines.refill``) on every opportunity whose visits moved
    or that has no current rows, within a budget; what the budget did not reach is carried to
    the next run, first. Everything else is HELD until ``held_until`` -- the rows the dashboard
-   draws stay readable all day instead of expiring an hour after the page last ran.
+   draws stay readable all day instead of expiring an hour after the page last ran. The
+   indicators those rows can answer are then checked against the visits (``stored_indicators``).
 3. Saved dataspace tables (kept tables): each one whose sources moved on is rebuilt
    (``kept.request_rebuild``), and each one whose rows expired with their sources is rebuilt
    (``kept.rebuild_expired``); the tables reading it follow (``kept._rebuild_dependents``).
@@ -35,7 +36,7 @@ from django.utils import timezone
 from connect_labs.labs.access import scopes
 from connect_labs.labs.access.scopes import Caller
 
-from . import engine, kept, pipelines, spaces
+from . import engine, kept, pipelines, spaces, stored_indicators
 from .models import KeptTable
 
 logger = logging.getLogger(__name__)
@@ -116,6 +117,9 @@ def _run(space_id: int) -> dict:
             "held_rows": _hold_pipelines(held_ids, selection.relations, minutes),
         }
 
+    if selection.relations and selection.workflow:
+        _check_indicators(opened, user)
+
     report["tables"] = _rebuild_stale_tables(opened, user) + kept.rebuild_expired(opened, user)
     logger.info(
         "upkeep: space %s visits_moved=%s pipelines=%s tables=%s",
@@ -125,6 +129,17 @@ def _run(space_id: int) -> dict:
         report["tables"],
     )
     return report
+
+
+def _check_indicators(opened: spaces.OpenSpace, user) -> None:
+    """Have the indicators the rebuilt pipelines store checked against the visits now, so the next
+    question finds them ready (``stored_indicators``). A copy already checked costs one read."""
+    try:
+        stored_indicators.overview(
+            opened.selection, on_unchecked=lambda src, st: stored_indicators.request_check(src, st, user, opened)
+        )
+    except Exception:  # noqa: BLE001 -- the visits go on answering
+        logger.warning("upkeep: could not ask for the check of stored indicators", exc_info=True)
 
 
 def _load_visits(caller: Caller, opps) -> list[dict]:

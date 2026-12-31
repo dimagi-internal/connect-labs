@@ -277,21 +277,26 @@ def _lit(value: Any) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def ctes(sem: SemanticRelations, opportunity_ids: list[int], *, as_of: str = "CURRENT_DATE") -> str:
+def ctes(sem: SemanticRelations, opportunity_ids: list[int], *, as_of: str = "CURRENT_DATE", stored=None) -> str:
     """The semantic relations as comma-led CTEs for ``engine.compose_query``'s WITH.
 
     No parameters: every literal is written by labs (validated ids, a validated date,
-    escaped registry text), never taken from the query.
+    escaped registry text), never taken from the query. ``stored`` (``compiler.StoredRows``)
+    replaces Layer 1 and the entity aggregation with rows a pipeline stored.
     """
     from connect_labs.semantic.compiler import _rollup_select, compile_props_sql
     from connect_labs.semantic.layer1 import build_visit_sql
 
     opps = [int(o) for o in opportunity_ids]
-    visit_sql = build_visit_sql(
-        sem.pipeline_config, opps, extra_fields=dict(sem.extra_fields or {}), props_doc=sem.props_doc
+    visit_sql = (
+        ""
+        if stored is not None
+        else build_visit_sql(
+            sem.pipeline_config, opps, extra_fields=dict(sem.extra_fields or {}), props_doc=sem.props_doc
+        )
     )
     props_sql, compiled = compile_props_sql(
-        sem.props_doc, sem.indicators_doc, visit_sql, as_of=as_of, llo_map=sem.llo_map or None
+        sem.props_doc, sem.indicators_doc, visit_sql, as_of=as_of, llo_map=sem.llo_map or None, stored=stored
     )
     rollup = _rollup_select(
         sem.indicators_doc, compiled, sem.grains, sem.settings or None, sem.llo_map or None, source="semantic_props"
@@ -392,9 +397,12 @@ def describe(sem: SemanticRelations) -> dict:
         "built_from": {
             "pipelines": sem.built_from,
             "note": (
-                "The workflow's pipelines these figures are built from, by alias. They are worked out live from "
-                "`visits`, not from the pipelines' stored rows: a p_ relation with no current rows does not affect "
-                "them. semantic_registry_explain gives one indicator's whole chain."
+                "The workflow's pipelines these figures are built from, by alias. A query reads the rows those "
+                "pipelines already stored where labs has checked that they give the same value for every "
+                f"{sem.entity_label} (about a second), and works the figures out from `visits` otherwise (about ten); "
+                "the numbers are the same either way, so a p_ relation with no current rows does not affect them. "
+                "`stored_rows` says which indicators are read which way, and the result's `origin` what a query "
+                "read. semantic_registry_explain gives one indicator's whole chain."
             ),
         },
         "graded_as_of": "today, or data_query's `as_of` (a saved run's period end reproduces that run)",
@@ -410,8 +418,8 @@ def describe(sem: SemanticRelations) -> dict:
         },
         "indicators": indicator_index(sem),
         "note": (
-            "Each query naming a sem_ relation computes the registry over the whole space (a full pass, "
-            "like the run): read both from one query, and filter to opportunities in the space you choose. "
+            "Name the indicators you want (WHERE indicator IN (...)) and the columns of the entity relation, not *: "
+            "a query that needs a value the pipelines do not store works the whole space out from the visits. "
             "Bands (red/yellow/insufficient/not credible/not in app) come only from workflow_run_indicators."
         ),
     }

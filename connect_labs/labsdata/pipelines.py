@@ -97,6 +97,9 @@ class PipelineRelation:
     config_hash: str
     #: The pipeline's field names, in its own order, for the columns' order.
     field_names: tuple[str, ...]
+    #: The program or opportunity whose pipeline it is, as ``("program_id", 5)``. None for one
+    #: shared publicly by somebody else.
+    home: tuple[str, int] | None = None
 
     @property
     def table(self) -> str:
@@ -120,6 +123,13 @@ def relation_name(alias: str | None, pipeline_id: int) -> str:
     """``p_`` + the alias as a plain lower-case identifier, so it needs no quoting."""
     cleaned = re.sub(r"[^a-z0-9_]+", "_", (alias or "").lower()).strip("_")
     return f"p_{cleaned or pipeline_id}"
+
+
+def home_of(home: dict | None) -> tuple[str, int] | None:
+    for key in ("opportunity_id", "program_id"):
+        if (home or {}).get(key):
+            return key, int(home[key])
+    return None
 
 
 @dataclass(frozen=True)
@@ -205,6 +215,7 @@ def workflow_selection(
                 stage=stage,
                 config_hash=get_config_hash(config),
                 field_names=tuple(f.name for f in config.fields) + tuple(h.name for h in config.histograms),
+                home=home_of(entry.get("home_scope") or owner),
             )
         )
     semantic = None
