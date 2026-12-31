@@ -272,6 +272,84 @@ def test_a_check_counts_only_for_the_copy_it_compared(selection):
     assert stored_indicators.decide(selection, SQL).reason == "checking"
 
 
+def _edited(what: str, sem):
+    """``sem`` before and after one edit to a definition it reads."""
+
+    def field(**change):
+        config = sem.pipeline_config
+        fields = [replace(f, **change) if f.name == "birth_weight_g" else f for f in config.fields]
+        return replace(sem, pipeline_config=replace(config, fields=fields))
+
+    if what == "transform":  # one shape, so one bytecode
+        return field(transform=lambda x: int(float(x)) if x else None), field(
+            transform=lambda x: round(float(x)) if x else None
+        )
+    if what == "a field's own condition":
+        return sem, field(filter_path="form.x", filter_value="yes")
+    if what == "registry":
+        aggregates = [*sem.props_doc["aggregates"], {"name": "any_visit", "sql": "COUNT(*)"}]
+        return sem, replace(sem, props_doc={**sem.props_doc, "aggregates": aggregates})
+    if what == "another pipeline's filter":
+        weights = replace(sem.extra_fields["weight_g"], filters={"status": ["approved"]})
+        return sem, replace(sem, extra_fields={"weight_g": weights})
+    return sem, replace(sem, extra_fields={**sem.extra_fields, "@lookups": {"homes": sem.pipeline_config}})
+
+
+@pytest.mark.parametrize(
+    "what", ["transform", "a field's own condition", "registry", "another pipeline's filter", "lookup"]
+)
+def test_a_check_does_not_count_once_a_definition_is_edited(selection, what):
+    """The pipelines' rows are untouched, so only the definition can say the comparison is old."""
+    selection.semantic, edited = _edited(what, selection.semantic)
+    stored_indicators.run_check(selection)
+    assert stored_indicators.decide(selection, SQL).plan is not None
+    selection.semantic = edited
+    assert stored_indicators.decide(selection, SQL).reason == "checking"
+
+
+def _visit_quality(selection, filters):
+    """A registry whose entity pipeline stores one row per visit."""
+    from connect_labs.semantic.model import resolve_model
+
+    props, inds = load_registry("visit_quality")
+    model = resolve_model(props, inds)
+    weights = replace(selection.semantic.extra_fields["weight_g"], filters=filters)
+    sem = replace(
+        selection.semantic,
+        props_doc=props,
+        indicators_doc=inds,
+        llo_map={},
+        settings={},
+        pipeline_config=weights,
+        extra_fields={},
+        entity=f"sem_{model.entity_name}",
+        entity_label=model.entity_name,
+        row_id=model.row_id,
+        _catalog=None,
+    )
+    relations = [r for r in selection.relations if r.stage == "visit_level"]
+    return SimpleNamespace(**{**vars(selection), "semantic": sem, "relations": relations}), model
+
+
+def test_a_filter_added_after_the_check_is_never_missed(selection):
+    """Rows stored per visit are kept unfiltered, and the pipeline's filter applied when they are
+    read: a check made before the filter must not vouch for them after it."""
+    chosen, model = _visit_quality(selection, {})
+    RawVisitCache.objects.filter(username="ravi").update(status="rejected")
+    stored_indicators.run_check(chosen)
+    sql = f"SELECT COUNT(*) AS n FROM {chosen.semantic.entity}"
+    assert stored_indicators.decide(chosen, sql).plan is not None
+    filtered, _ = _visit_quality(selection, {"status": ["approved"]})
+    assert stored_indicators.decide(filtered, sql).reason == "unavailable"
+
+    def key(c):
+        return stored_indicators.state(
+            stored_indicators.Sources(c.semantic, model, None, c.relations[0]), c.opportunities
+        ).key
+
+    assert key(filtered) != key(chosen)
+
+
 def test_rows_replaced_while_it_runs_are_not_recorded(selection):
     real = stored_indicators.check
 
@@ -454,6 +532,44 @@ def test_a_pipelines_own_row_filter_is_kept(selection):
     assert field in [f.name for f in only.sem.pipeline_config.fields]
     kept = _rows(chosen, SQL + " ORDER BY 1", stored=only)
     assert kept == _rows(chosen, SQL + " ORDER BY 1") and 0 < len(kept) < len(everyone)
+
+
+def test_a_visit_column_named_as_the_field_it_hides_keeps_the_field(selection):
+    """A registry's visit column reads the pipeline's fields, never its other visit columns. Cut, an
+    optional one read NULL for a field that was there under another column's name."""
+    props = selection.semantic.props_doc
+    columns = [
+        {"name": "kmc_hours_total", "sql": "kmc_hours_mean"},
+        {"name": "hours2", "optional": True, "sql": "kmc_hours_total * 2"},
+    ]
+    props = {
+        **props,
+        "visit_columns": [*(props.get("visit_columns") or []), *columns],
+        "aggregates": [*props["aggregates"], {"name": "h2", "sql": "MAX(hours2)"}],
+    }
+    sem = replace(selection.semantic, props_doc=props)
+    chosen = SimpleNamespace(**{**vars(selection), "semantic": sem})
+    sql = "SELECT COUNT(h2) AS n, SUM(h2) AS h FROM sem_baby"
+    whole = _rows(chosen, sql)
+    assert whole[0]["n"] and _rows(chosen, sql, stored=stored_indicators.from_visits(sem, sql)) == whole
+
+
+def test_nothing_drawn_from_a_lookup_is_taken_from_stored_rows(selection):
+    """Its rows are another source's, and which copy of them was compared is not in the record."""
+    sem = selection.semantic
+    lookup = {
+        "pipeline": "children",
+        "on": "baby_case_id",
+        "key": "baby_case_id",
+        "fields": {"home_visits": "home_visits"},
+    }
+    props = {**sem.props_doc, "pipelines": {**sem.props_doc["pipelines"], "lookups": {"homes": lookup}}}
+    props["aggregates"] = [*props["aggregates"], {"name": "homes", "sql": "MAX(home_visits)"}]
+    relations = [replace(r, field_names=(*r.field_names, "home_visits")) for r in selection.relations]
+    src = stored_indicators.sources(replace(sem, props_doc=props), relations)
+    assert "home_visits" in {n for lk in src.model.lookups for n in lk.fields}
+    assert src.fields_of({"home_visits"}) is None
+    assert "homes" not in stored_indicators.candidates(src, {"home_visits": "numeric"}, {"homes": "numeric"})
 
 
 def test_a_query_that_needs_everything_leaves_nothing_out(selection):
