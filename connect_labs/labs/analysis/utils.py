@@ -5,6 +5,7 @@ Provides JSON path extraction, type coercion, aggregation helpers,
 and shared cache utilities.
 """
 
+import functools
 import hashlib
 import json
 import logging
@@ -19,6 +20,47 @@ logger = logging.getLogger(__name__)
 
 # TTL for Django cache backend (1 hour)
 DJANGO_CACHE_TTL = 3600
+
+
+def function_identity(fn, _seen: tuple = ()) -> str:
+    """What a function computes, as text that is the same in every process and changes with its code.
+
+    Bytecode alone is not enough: it numbers names and constants, so lambdas of one shape
+    (``int(float(x))`` and ``round(float(x))``, or ``[0]`` and ``[1]``) share it. No repr of an object
+    goes in, since that may carry an address. A function it calls by a global name counts by that name.
+    """
+    if getattr(fn, "__code__", None) is None:
+        named = fn if hasattr(fn, "__qualname__") else type(fn)
+        parts = [f"{getattr(named, '__module__', '')}.{named.__qualname__}"]
+        if isinstance(fn, functools.partial):
+            parts += [function_identity(fn.func, _seen), _value(fn.args, _seen), _value(fn.keywords, _seen)]
+        return "|".join(parts)
+    if any(fn is f for f in _seen):
+        return "itself"
+    seen = (*_seen, fn)
+    held = []
+    for cell in fn.__closure__ or ():
+        try:
+            held.append(cell.cell_contents)
+        except ValueError:  # named but not assigned yet
+            held.append(None)
+    given = [held, fn.__defaults__, fn.__kwdefaults__]
+    return f"{fn.__name__}|{_value(fn.__code__, seen)}|{_value(given, seen)}"
+
+
+def _value(value, seen: tuple) -> str:
+    """A constant, or a value a function holds, as text without addresses or hash order."""
+    if hasattr(value, "co_code"):
+        return "|".join((value.co_code.hex(), ",".join(value.co_names), _value(value.co_consts, seen)))
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_value(k, seen)}:{_value(v, seen)}" for k, v in value.items()) + "}"
+    if isinstance(value, set | frozenset):
+        return "{" + ",".join(sorted(_value(v, seen) for v in value)) + "}"
+    if isinstance(value, list | tuple):
+        return "(" + ",".join(_value(v, seen) for v in value) + ")"
+    if value is None or isinstance(value, bool | int | float | complex | str | bytes):
+        return repr(value)
+    return function_identity(value, seen) if callable(value) else type(value).__qualname__
 
 
 def get_config_hash(config) -> str:
@@ -48,12 +90,11 @@ def get_config_hash(config) -> str:
         # under the old one for the life of the cache.
         for when_path, values, cond_paths in field.conditional_entries():
             parts.append(f"cond:{field.name}:{when_path}={'|'.join(values)}:{','.join(cond_paths)}")
-        # Include transform function bytecode if present (detects lambda changes)
+        # The functions that make the value, so switching or editing one is a change.
         if field.transform:
-            try:
-                parts.append(f"transform:{field.transform.__code__.co_code.hex()}")
-            except AttributeError:
-                parts.append(f"transform:{str(field.transform)}")
+            parts.append(f"transform:{function_identity(field.transform)}")
+        if field.extractor:
+            parts.append(f"extractor:{function_identity(field.extractor)}")
 
     # Add histogram computations (same path/paths reasoning as fields above)
     for hist in config.histograms:
@@ -61,10 +102,7 @@ def get_config_hash(config) -> str:
             f"hist:{hist.name}:{','.join(hist.get_paths())}:{hist.lower_bound}:{hist.upper_bound}:{hist.num_bins}"
         )
         if hist.transform:
-            try:
-                parts.append(f"hist_transform:{hist.transform.__code__.co_code.hex()}")
-            except AttributeError:
-                parts.append(f"hist_transform:{str(hist.transform)}")
+            parts.append(f"hist_transform:{function_identity(hist.transform)}")
 
     # OPTIMIZATION: Filters are NOT included in hash - they're applied at query time
     # This allows timeline views to share the same cache and just filter by entity_id
