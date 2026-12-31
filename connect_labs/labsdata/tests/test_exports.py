@@ -741,3 +741,55 @@ def test_visits_that_left_the_cache_since_the_export_was_asked_for_block_it(peop
     count = next(c for c in export.checks["checks"] if c["name"] == "row_count")
     assert export.status == SpaceExport.BLOCKED and count["status"] == "fail" and not export.file_name
     assert count["detail"]["missing"] == {str(O2.id): {"asked": 24, "now": 0}}
+
+
+def test_when_a_date_is_shifted_every_date_moves_by_the_same_days(people, space, django_capture_on_commit_callbacks):
+    import csv
+
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    for row in RawVisitCache.objects.filter(opportunity_id=O1.id):
+        row.form_json["form"].update(today=str(row.visit_date), next_visit=str(row.visit_date + timedelta(days=7)))
+        row.date_created = f"{row.visit_date}T09:00:00Z"
+        if row.visit_id.endswith("-005"):
+            row.entity_id = ""
+        row.save()
+    _ready_dictionary(ann, space, keys=("@visit_date", "@entity_id", "@date_created", "form.today"))
+    _post(
+        ann,
+        _api(space, "dictionary/entry/"),
+        {"key": "form.next_visit", "setting": "shift", "params": {"max_days": 30}},
+    )
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    assert any("moved" in n for n in ben.get(_api(space, "exports/")).json()["exports"][0]["notes"])
+    dates = next(c for c in export.checks["checks"] if c["name"] == "dates")
+    assert dates["status"] == "pass" and set(dates["detail"]["moved"]) >= {"visit_date", "form.today"}
+    assert _sign(ann, space, export.pk).status_code == 200
+    z = _zip(ben, space, export.pk)
+    rows = list(csv.DictReader(io.StringIO(z.read("data.csv").decode())))
+    assert "Every date in this export" in z.read("README.md").decode()
+    assert "moved with the shifted dates" in z.read("dictionary.csv").decode()
+    moved = set()
+    for i, row in enumerate(rows):
+        true = date(2026, 9, 1) + timedelta(days=i)
+        if i == 5:  # no case to move it by: its month at most
+            assert row["visit_date"] == row["form.today"] == "2026-09" and row["form.next_visit"] == ""
+            continue
+        out = date.fromisoformat(row["visit_date"])
+        assert row["form.today"] == row["visit_date"] and row["date_created"] == row["visit_date"][:7]
+        assert date.fromisoformat(row["form.next_visit"]) - out == timedelta(days=7)
+        moved.add((row["entity_id"], (out - true).days))
+    # One move per case, and it is a move.
+    assert len(moved) == 4 and any(days for _case, days in moved)
+
+
+def test_an_export_built_before_dates_moved_together_is_not_signed_off(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    _post(ann, _api(space, "dictionary/entry/"), {"key": "@visit_date", "setting": "shift"})
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    export.checks = {"checks": [c for c in export.checks["checks"] if c["name"] != "dates"]}
+    export.save(update_fields=["checks"])
+    res = _sign(ann, space, export.pk)
+    assert res.status_code == 409 and res.json()["error"] == "built_before_dates_moved"

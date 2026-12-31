@@ -10,7 +10,8 @@ The whole life of one, and who may do each step:
    page's locked reader (``engine``), so there is no row cap. First it refuses any field
    the dictionary does not know ("refuse untagged"): someone must scan and review it.
    Then every value goes through its entry's setting (``labs.deid.transforms``), and an
-   entry nobody reviewed is dropped ("drop unless allowed").
+   entry nobody reviewed is dropped ("drop unless allowed"). When any date is shifted per
+   case, every date in the export moves with it (``_shift_days``).
 3. **Check** (during the build): rows out equal visits in, a leak scan of every cell
    against the source's own names, usernames, phones, ids and GPS points, value ranges,
    duplicates, visits with no case, and how many rows sit in a small group of cases on
@@ -170,6 +171,21 @@ def _hold_to_sources(case_fields: list[dict], now: dict) -> None:
         )
 
 
+def _shift_days(entries: list[dict]) -> int | None:
+    """The one range every date of this export is moved within, when any date is shifted: a
+    case's dates then all move by the same days, so its intervals survive and no column says
+    where they were. None when no date is shifted."""
+    days = [int(e["params"].get("max_days", 30)) for e in entries if dictionary_mod.effective(e) == transforms.SHIFT]
+    return max(days, default=None)
+
+
+DATES_MOVE = (
+    "Every date in this export, the visit date included, is moved by a number of days that is the same for all "
+    "of one case's dates: the days between them are real, the calendar dates are not. A month is the month of the "
+    "moved date. On a row with no case a date is cut to its month, or left out."
+)
+
+
 def for_space(opened: spaces.OpenSpace):
     return SpaceExport.objects.filter(space=opened.space).select_related("requested_by", "signed_off_by")
 
@@ -204,6 +220,7 @@ def describe(export: SpaceExport, opened: spaces.OpenSpace) -> dict:
         "source_rows": export.source_rows,
         "rows": export.rows,
         "checks": export.checks,
+        "notes": [DATES_MOVE] if _shift_days(export.entries) else [],
         "error": export.error,
         "built_at": export.built_at.isoformat() if export.built_at else None,
         "signed_off_by": getattr(export.signed_off_by, "username", None),
@@ -311,6 +328,8 @@ class _Checks:
         self.exported = exported
         self.leak_hits: dict[str, Counter] = defaultdict(Counter)
         self.unreadable: Counter = Counter()
+        #: Columns whose dates were moved along with the shifted ones.
+        self.moved: set[str] = set()
         self.numbers: dict[str, list[float]] = defaultdict(list)
         self.blank: Counter = Counter()
         self.row_hashes: set[int] = set()
@@ -370,6 +389,10 @@ class _Job:
     scanner: leaks.LeakScanner = field(default_factory=leaks.LeakScanner)
     #: Every ``(path, deliver unit)`` the visits carry.
     seen_sources: set[tuple[str, str]] = field(default_factory=set)
+
+    @cached_property
+    def shift_days(self) -> int | None:
+        return _shift_days(self.export.entries)
 
     @cached_property
     def terms(self) -> frozenset[str]:
@@ -471,19 +494,37 @@ def _block_untagged(export: SpaceExport, missing: list[dict]) -> None:
 
 def _cell(job: _Job, entry: dict, values: list, case) -> str:
     """One cell: every value it has through its entry's setting, scanned and counted."""
+    setting, params = entry["setting"], entry["params"]
+    if setting == transforms.SHIFT:
+        params = {"max_days": job.shift_days}
     cells = []
     for value in values:
         if value in (None, ""):
             continue
         if isinstance(value, dict | list):
             value = json.dumps(value, sort_keys=True, default=str)
-        done = transforms.apply(entry["setting"], entry["params"], value, key=job.key, case=case, terms=job.terms)
+        if job.shift_days and setting in (transforms.KEEP, transforms.MONTH):
+            value = _move(job, entry, value, case)
+        done = value
+        if value is not transforms.DROP:
+            done = transforms.apply(setting, params, value, key=job.key, case=case, terms=job.terms)
         if done is transforms.DROP:
             job.checks.unreadable[entry["label"]] += 1
             continue
         cells.append(str(done))
     _check_cell(job.checks, job.scanner, entry, cells)
     return " | ".join(cells)
+
+
+def _move(job: _Job, entry: dict, value, case):
+    """A value that leaves as it is, or as its month, in an export that shifts dates."""
+    if case in (None, ""):
+        # Cutting to the month is all there is to do without a case.
+        return value if entry["setting"] == transforms.MONTH else transforms.move_dates(value, None)
+    moved = transforms.move_dates(value, transforms.offset_days(job.key, case, job.shift_days))
+    if moved is not value:
+        job.checks.moved.add(entry["label"])
+    return moved
 
 
 def _write_visits(job: _Job, out) -> int:
@@ -557,6 +598,9 @@ def _finish(job: _Job, data, case_data, lost: dict) -> None:
                 "detail": {"case_rows": export.case_rows, "fields": [e["label"] for e in case_fields]},
             }
         )
+    if job.shift_days:
+        moved = sorted(job.checks.moved)
+        results.append({"name": "dates", "status": PASS, "summary": DATES_MOVE, "detail": {"moved": moved}})
     export.checks = {"checks": results}
     failed = any(c["status"] == FAIL for c in results)
     export.status = SpaceExport.BLOCKED if failed else SpaceExport.READY
@@ -564,7 +608,9 @@ def _finish(job: _Job, data, case_data, lost: dict) -> None:
     if not failed:
         data.seek(0)
         case_data.seek(0)
-        export.file_name = _store(export, data, exported, case_data if case_fields else None, case_fields)
+        export.file_name = _store(
+            export, data, exported, case_data if case_fields else None, case_fields, job.checks.moved
+        )
     _record(export, ["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
 
 
@@ -727,7 +773,7 @@ def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, i
 # --- the file -------------------------------------------------------------------------------
 
 
-def _dictionary_csv(exported: list[dict]) -> str:
+def _dictionary_csv(exported: list[dict], moved) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["column", "meaning", "level", "setting", "params", "kind", "sources"])
@@ -745,7 +791,8 @@ def _dictionary_csv(exported: list[dict]) -> str:
                 e["label"],
                 e["meaning"],
                 e["level"],
-                transforms.SETTING_LABELS.get(e["setting"], e["setting"]),
+                transforms.SETTING_LABELS.get(e["setting"], e["setting"])
+                + (" (its dates moved with the shifted dates)" if e["label"] in moved else ""),
                 json.dumps(e["params"]) if e["params"] else "",
                 e["kind"],
                 sources or (f"visits column {e['column']}" if e["column"] else ""),
@@ -769,7 +816,8 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
                 f"{(export.case_query.get('registry') or {}).get('registry_id') or ''} as of "
                 f"{export.date_to or 'the export date'}, one row per case, keyed by the same case codes as "
                 "data.csv. It holds every case of these opportunities, computed from all its visits up to then, "
-                "not only those with a visit in these dates. Each case field is at least as strict as the form fields it is computed from."
+                "not only those with a visit in these dates. Each case field is at least as strict as the form "
+                "fields it is computed from."
             ]
             if export.case_rows
             else []
@@ -780,7 +828,7 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
         "- Every column is listed in dictionary.csv with its meaning and what was done to it.",
         "- Codes (pseudonyms) are keyed one-way: the same case has the same code in every export of this "
         "data space, and a code cannot be turned back into an id.",
-        "- Dates shifted per case keep the intervals within a case and lose the calendar date.",
+        *([f"- {DATES_MOVE}"] if _shift_days(export.entries) else []),
         "- Fields nobody reviewed were dropped, whatever the suggestion was.",
         "",
         "## Caveats",
@@ -795,7 +843,7 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case_fields=()) -> str:
+def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case_fields=(), moved=()) -> str:
     name = f"labsdata/exports/{export.pk}/{slugify(export.space.name)[:60] or 'space'}-export-{export.pk}.zip"
     with tempfile.TemporaryFile() as raw:
         with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -806,7 +854,7 @@ def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case
                 with z.open("cases.csv", "w") as out:
                     while chunk := case_data.read(1 << 20):
                         out.write(chunk.encode("utf-8"))
-            z.writestr("dictionary.csv", _dictionary_csv([*exported, *case_fields]))
+            z.writestr("dictionary.csv", _dictionary_csv([*exported, *case_fields], moved))
             z.writestr("README.md", _readme(export, [*exported, *case_fields]))
             z.writestr("checks.json", json.dumps(export.checks, indent=2))
         raw.seek(0)
@@ -819,6 +867,12 @@ def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case
 def _refuse_outdated(export: SpaceExport) -> None:
     """Refuse a file built under settings a reviewer has since tightened, or that a rule made
     since would not allow: the file still holds what they decided must not leave."""
+    if _shift_days(export.entries) and not any(c["name"] == "dates" for c in export.checks.get("checks", [])):
+        raise ExportError(
+            "built_before_dates_moved",
+            "This file was built before every date in an export moved together. Request a new export.",
+            status=409,
+        )
     live = {e["key"]: e for e in dictionary_mod.snapshot(export.space.dictionary)}
     tightened = []
     for e in export.entries:

@@ -109,6 +109,38 @@ def shift(value, days: int) -> str | _Drop:
     return (date + dt.timedelta(days=days)).isoformat() if date else DROP
 
 
+#: A day or a month inside a value, and a date written in a way ``move_dates`` cannot move.
+_DAY_OR_MONTH = re.compile(r"(?<!\d)(\d{4}-(?:0[1-9]|1[0-2]))(?:(-\d{2})(?!\d)|(?![\d-]))")
+_OTHER_DATE = re.compile(
+    r"(?<!\d)(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{1,2}/\d{1,2}/\d{2}|\d{4}[/.]\d{1,2}[/.]\d{1,2}"
+    r"|\d{4}-(?:\d-\d{1,2}|\d{2}-\d))(?!\d)"
+)
+
+
+def move_dates(value, days: int | None):
+    """``value`` with every date in it moved by ``days``, as the case's shifted dates are, so
+    the days between them stay true and no calendar date is left. A time of day stays; a month
+    moves from its middle. ``days`` None (no case to move by) leaves a date's month. ``DROP``
+    for a date it can neither move nor cut."""
+    text = str(value)
+    if _OTHER_DATE.search(_DAY_OR_MONTH.sub(" ", text)):
+        return DROP
+    found = _DAY_OR_MONTH.search(text)
+    if found is None:
+        return value
+    if days is None:
+        return text if found.group(0) == text and not found.group(2) else month(text)
+
+    def moved(m) -> str:
+        date = parse_iso_date(m.group(1) + (m.group(2) or "-15"))
+        if date is None:
+            return ""
+        out = (date + dt.timedelta(days=days)).isoformat()
+        return out if m.group(2) else out[:7]
+
+    return _DAY_OR_MONTH.sub(moved, text)
+
+
 def coarsen(value, decimals: int = 2) -> str | _Drop:
     """``lat lon [alt acc]`` to ``lat lon`` at ``decimals`` places (2 is about 1 km);
     altitude and accuracy are dropped."""
@@ -127,11 +159,12 @@ _LONG_NUMBER = re.compile(r"\+?\d[\d\s-]{4,}\d")
 
 
 def scrub(text, terms: frozenset[str] = frozenset()) -> str:
-    """Free text with emails, runs of five or more digits and every known identifying
+    """Free text with emails, dates, runs of five or more digits and every known identifying
     word (``terms``: lower-case) replaced. Best effort: a note can still name someone
     in a way no list knows."""
     out = _EMAIL.sub("[email]", str(text))
     out = _LONG_NUMBER.sub("[number]", SPACED_PHONE.sub("[number]", out))
+    out = _OTHER_DATE.sub("[date]", out)
     if terms:
         # Letters only, so "Amina's" and "Amina-Wanjiru" are matched part by part.
         out = re.sub(r"[^\W\d_]+", lambda m: "[name]" if m.group(0).lower() in terms else m.group(0), out)

@@ -35,7 +35,7 @@ A team wants to share a programme's visit data with outside experts. Nothing tha
 | round | to a step (weights to 25 g) |
 | pseudonymise | keyed HMAC-SHA256 code, letters only, per namespace. Every case-id field shares `case`, so a case's visits link across forms and across exports of the same space, and a code cannot be turned back into the id. |
 | month | a date cut to YYYY-MM (the default for dates of birth) |
-| shift | a date moved by a keyed per-case number of days: intervals within a case survive, calendar dates do not |
+| shift | a date moved by a keyed per-case number of days: intervals within a case survive, calendar dates do not. When any field is shifted, every date that would leave as it is or as its month (the visit date included) moves by the same days |
 | coarsen | a GPS point to 0–2 decimal places (2 is about 1 km); altitude and accuracy are dropped. Three decimals would be a home, and the leak scan fails it. |
 | scrub | free text with emails, long numbers and every learned name word removed. Best effort, and the caveats say so. |
 
