@@ -463,6 +463,13 @@ invisible for a different reason and each surfaced identically — as our CPU. W
 a residual is large, the question is never "which of our functions is hot"; it is
 "what am I not measuring yet".
 
+**Read `cpu_ms` beside it first.** `self_ms` of 25,000 with `cpu_ms` of 500 is a thread asleep, not
+a hot view, and there is nothing to profile. Many such lines on one route with nearly the SAME
+duration are a deliberate wait at its limit, called again and again by a page: on 2026-12-31 the
+Data page's load waited 25 s per call for its worker job, back to back, and paged
+`labs-jj-alb-latency-high` with web CPU idle. A page's request should answer in a few seconds
+and the page should pause before asking again (`labsdata/loads.py` `PAGE_WAIT_SECONDS`).
+
 Counting is opt-in. A client is instrumented only if it was built with
 `event_hooks=request_telemetry.httpx_event_hooks()`, or calls
 `request_telemetry.record_outbound_call()` itself. **A bare `httpx.get(...)` takes

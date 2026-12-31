@@ -47,13 +47,13 @@ def _caller(request) -> Caller:
 def load(request, body: dict) -> dict:
     """Load the visits of any named opportunity that has nothing cached, as the person asking.
 
-    A large campaign takes minutes, so this answers within a time budget (``labsdata.loads``) and says how many
+    A large campaign takes minutes, so this answers within a few seconds (``labsdata.loads``) and says how many
     opportunities are still ``pending``; the page calls it again until none is, then calls ``run``. Never in
     one request with the reading: that read an empty campaign on a cold cache."""
     opp_ids = parse_ids(body.get("opps"))
     caller = _caller(request)
     space = spaces.from_request(caller, opportunity_ids=opp_ids)
-    loaded, _pipelines = loads.load_missing(caller, space)
+    loaded, _pipelines = loads.load_missing(caller, space, wait_seconds=loads.PAGE_WAIT_SECONDS)
     failed = [r for r in loaded if r.get("error")]
     if failed:
         raise BadRequest(

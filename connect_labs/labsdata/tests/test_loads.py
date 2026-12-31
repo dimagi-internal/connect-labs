@@ -9,12 +9,14 @@ THIS REPOSITORY IS PUBLIC. Every name and value here is invented.
 
 from __future__ import annotations
 
+import json
 import time
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 from django.core.cache import cache as django_cache
+from django.test import Client
 
 from connect_labs.labsdata import loads, service, spaces, tasks
 
@@ -87,6 +89,23 @@ def test_a_call_answers_at_its_budget_and_the_next_one_collects_the_rest(
     assert connect_visits.asked == O2_AND_O3
     assert service.missing_visits(_space(people).selection.opportunities) == []
     assert _load(people) == ([], None) and len(queue) == 1
+
+
+def test_a_page_waits_seconds_not_the_agents_budget(people, queue, monkeypatch):  # noqa: F811
+    """Each page call holds a web thread, and the page calls until the load is done: at the
+    agent's 25 s that was one thread held for the whole load, and a latency page (2026-12-31)."""
+    assert loads.PAGE_WAIT_SECONDS <= 5  # well under the 10 s the latency alarm counts
+    monkeypatch.setattr(loads, "BUDGET_SECONDS", 15)
+    monkeypatch.setattr(loads, "PAGE_WAIT_SECONDS", 0.1)
+    client = Client()
+    client.force_login(people["alice"])
+    body = json.dumps({"opportunity_ids": O2_AND_O3, "load_missing": True})
+    started = time.monotonic()
+    with mock.patch("connect_labs.labsdata.views._caller", lambda request: _caller(people["alice"])):
+        response = client.post("/labs/data/api/describe/", body, content_type="application/json")
+    assert time.monotonic() - started < 10
+    assert response.status_code == 200, response.content
+    assert [v.get("pending") for v in response.json()["loaded"]] == [True, True] and len(queue) == 1
 
 
 def test_work_that_finishes_in_time_is_in_the_same_answer(people, connect_visits, monkeypatch):  # noqa: F811

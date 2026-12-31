@@ -1047,9 +1047,13 @@
     }
   }
 
-  // Labs answers a load within about 25 seconds and carries on with the rest: each
-  // further call waits for more of it. Enough of them for its longest job (30 minutes).
-  const LOAD_CALLS = 75;
+  // Labs answers a load within a few seconds and carries on with the rest in the
+  // background; the page asks again after a pause, longer once the load has proved a long
+  // one, until a little past its longest job (30 minutes). The pause is here and not in the
+  // request, because a waiting request holds one of the few threads the site has.
+  const LOAD_FOLLOW_MS = 31 * 60 * 1000;
+  const loadPause = (calls) =>
+    new Promise((resolve) => setTimeout(resolve, calls <= 6 ? 5000 : 15000));
   function stillLoading(d) {
     const visits = (d.loaded || []).filter((l) => l.pending).length;
     const pipelines = ((d.pipelines_rebuilt || {}).pending || []).length;
@@ -1086,7 +1090,8 @@
         ...selectionBody(),
         load_missing: !!loadMissing,
       });
-      for (let calls = 1; loadMissing && calls < LOAD_CALLS; calls++) {
+      const followUntil = Date.now() + LOAD_FOLLOW_MS;
+      for (let calls = 1; loadMissing && Date.now() < followUntil; calls++) {
         const left = stillLoading(got);
         if (!left || seq !== describeSeq) break;
         const n = left.visits || left.pipelines;
@@ -1094,6 +1099,8 @@
         $('ex-cache').textContent = left.visits
           ? `Still loading ${opps} from Connect… You can keep working; a result run before this finishes leaves ${n === 1 ? 'it' : 'them'} out.`
           : `Still rebuilding the workflow's tables for ${opps}… You can keep working.`;
+        await loadPause(calls);
+        if (seq !== describeSeq) break;
         got = await post(cfg.describeUrl, {
           ...selectionBody(),
           load_missing: true,
