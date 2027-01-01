@@ -73,10 +73,10 @@ PLAN_NODE_FIELDS = (
 SECONDS_PER_FORM_UNPACK = 9e-6
 SECONDS_PER_VISIT_ROW = 1e-6
 #: Working the indicators out from the visits: per visit, and per visit for each form field the SQL
-#: labs writes reads. Measured on labs 2027-01-01 over 60,622 visits with 11 to 379 fields read
-#: (1.4 s to 9.6 s): each of eleven queries took between two thirds and one and a half times this.
+#: labs writes reads. Measured on labs 2027-01-01 over 60,622 visits: ten queries reading 11 to 247
+#: fields took 1.4 s to 9.8 s. Count the fields with ``data_explain`` on labs, not from a test's registry.
 SECONDS_PER_INDICATOR_VISIT = 1.9e-5
-SECONDS_PER_INDICATOR_FIELD = 3.7e-7
+SECONDS_PER_INDICATOR_FIELD = 5.7e-7
 #: The same from the rows the pipelines stored, which opens no form: about a second over those visits.
 SECONDS_PER_STORED_VISIT = 1.5e-5
 #: The rewrite when the time goes on working indicators out from the visits.
