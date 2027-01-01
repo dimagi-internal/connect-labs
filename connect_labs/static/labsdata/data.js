@@ -2456,7 +2456,11 @@
             est.visits_in_scope || 0,
           ).toLocaleString()} visits, each form unpacked ${
             est.form_unpacks_per_visit
-          } time(s). Reads ${(out.relations || []).join(', ') || '—'}.`,
+          } time(s)${
+            est.form_fields_read_by_labs
+              ? `, plus ${est.form_fields_read_by_labs} form fields Labs reads to work out the indicators`
+              : ''
+          }. Reads ${(out.relations || []).join(', ') || '—'}.`,
         ),
       );
     }

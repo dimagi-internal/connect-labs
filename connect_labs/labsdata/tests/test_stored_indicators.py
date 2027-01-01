@@ -770,3 +770,57 @@ def test_a_query_that_cannot_be_followed_needs_everything(sql, sem):
 def test_a_query_that_names_its_columns_needs_those(sem):
     need = stored_indicators.needs("WITH b AS (SELECT died, llo FROM sem_baby) SELECT *, COUNT(*) OVER () FROM b", sem)
     assert "died" in need.columns and "started" not in need.columns and need.measures == frozenset()
+
+
+# ---- what a query over the indicators is estimated to take (``service.explain``) ------------------
+
+VISITS_IN_SCOPE = 60_000
+
+
+def _estimate(selection, sql, decision=None):
+    """``service.explain``'s estimate over ``VISITS_IN_SCOPE`` visits, read as ``decision`` says."""
+    from connect_labs.labs.access import scopes
+    from connect_labs.labsdata import spaces
+
+    space = mock.Mock(spec=spaces.OpenSpace, selection=selection, saved=False, statement_timeout_ms=20_000)
+    with (
+        mock.patch.object(service, "_held", return_value=space),
+        mock.patch.object(service, "_kept", return_value=()),
+        mock.patch.object(service, "_visits_in_scope", return_value=VISITS_IN_SCOPE),
+        mock.patch.object(
+            service, "_indicators_from", return_value=decision or stored_indicators.Decision(None, "checking")
+        ),
+    ):
+        return service.explain(scopes.Caller(access_token="t"), space, sql)["estimate"]
+
+
+def test_an_indicator_over_the_visits_is_not_estimated_as_a_bare_count(selection):
+    count = _estimate(selection, "SELECT COUNT(*) FROM visits")
+    one = _estimate(selection, "SELECT value FROM sem_indicators WHERE indicator = 'mortality'")
+    every = _estimate(selection, "SELECT indicator, value FROM sem_indicators")
+    assert count["seconds"] < 0.2 and count["form_fields_read_by_labs"] == 0
+    assert one["seconds"] > 1, "labs opens every form to work an indicator out, whatever the SQL names"
+    assert every["seconds"] > 2 * one["seconds"], "and reads more of each form for more indicators"
+    assert every["form_fields_read_by_labs"] > one["form_fields_read_by_labs"] > 0
+
+
+def test_the_estimate_is_close_to_what_was_measured(selection):
+    """Seconds measured on labs over 60,622 visits, 2027-01-01 (two runs each, within a tenth)."""
+    measured = {
+        "SELECT value FROM sem_indicators WHERE indicator = 'birth_copy_rate'": 1.7,
+        "SELECT COUNT(*) FROM sem_baby": 1.4,
+        "SELECT indicator, value FROM sem_indicators": 6.7,
+        "SELECT * FROM sem_baby LIMIT 5": 7.0,
+    }
+    for sql, seconds in measured.items():
+        assert seconds / 2 <= _estimate(selection, sql)["seconds"] <= seconds * 2, sql
+
+
+def test_the_estimate_of_a_query_over_stored_rows_reads_no_form(selection):
+    sql = "SELECT value FROM sem_indicators WHERE indicator = 'mortality'"
+    stored_indicators.run_check(selection)
+    decision = stored_indicators.decide(selection, sql)
+    assert decision.plan is not None
+    stored = _estimate(selection, sql, decision)
+    assert stored["form_fields_read_by_labs"] == 0
+    assert stored["seconds"] < _estimate(selection, sql)["seconds"]
