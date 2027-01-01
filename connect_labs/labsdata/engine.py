@@ -36,6 +36,7 @@ import datetime as dt
 import decimal
 import json
 import logging
+import math
 import secrets
 import time
 import uuid
@@ -117,14 +118,26 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
     "schema_not_allowed": ("sql", False, "use_allowed_relations"),
     "dangerous_function": ("sql", False, "fix_query"),
     "multiple_statements": ("sql", False, "fix_query"),
-    "not_select": ("sql", False, "fix_query"),
+    "empty_statement": ("sql", False, "fix_query"),
+    "forbidden_statement": ("sql", False, "fix_query"),
+    "function_not_allowed": ("sql", False, "fix_query"),
+    "cast_type_not_allowed": ("sql", False, "fix_query"),
+    "catalog_not_allowed": ("sql", False, "use_allowed_relations"),
+    "system_catalog_not_allowed": ("sql", False, "use_allowed_relations"),
     "timeout": ("capacity", False, "narrow_or_aggregate"),
     "read_only": ("sql", False, "fix_query"),
     "query_failed": ("internal", True, "retry_once_then_stop"),
+    "busy": ("capacity", True, "retry_once_then_stop"),
     "no_opportunities": ("scope", False, "choose_opportunities"),
     "unknown_visits": ("scope", False, "check_visit_ids"),
     "not_drillable": ("sql", False, "fix_query"),
     "table_not_ready": ("scope", True, "wait_for_table_build"),
+    "table_expired": ("scope", True, "wait_for_table_build"),
+    "table_not_with_workflow": ("scope", False, "query_separately"),
+    # Adding suggested fields to a pipeline (``pipeline_fields``): the person's own click.
+    "not_offered": ("scope", False, "reload_page"),
+    "not_editable": ("scope", False, "ask_the_workflows_owner"),
+    "not_saved": ("internal", True, "retry_once_then_stop"),
 }
 
 
@@ -253,7 +266,11 @@ def _jsonable(value):
     if isinstance(value, dt.datetime | dt.date | dt.time):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
-        return float(value)
+        value = float(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"  # JSON has no such number
+    if isinstance(value, list):  # a Postgres array
+        return [_jsonable(v) for v in value]
     if isinstance(value, uuid.UUID | memoryview | bytes):
         return str(value)
     return value
@@ -272,6 +289,9 @@ def _seconds(ms: int) -> str:
 
 
 def _classify(exc: DatabaseError | psycopg2.Error, statement_timeout_ms: int | None = None) -> QueryError:
+    if isinstance(exc, reader_login.Busy):
+        logger.warning("labsdata: no database connection to spare: %s", exc)
+        return QueryError("busy", "The database is busy right now. Try again in a minute.")
     cause = exc.__cause__ or exc
     code = getattr(cause, "pgcode", None) or ""
     if code == "57014":
@@ -713,19 +733,8 @@ def _lock(
     """Grant exactly these cache rows (and kept tables), then become the reader role: from
     here on the database, not only the validator, decides what the statement can read."""
     token = secrets.token_hex(32)
-    if grants:
-        values = ", ".join(["(%s, %s, %s, now() + interval '1 hour')"] * len(grants))
-        cursor.execute(
-            "INSERT INTO public.labsdata_scope_grant (opportunity_id, pipeline_id, token, expires_at) "
-            f"VALUES {values}",
-            [v for opp, pipeline in grants for v in (opp, pipeline, token)],
-        )
-    if kept_grants:
-        values = ", ".join(["(%s, %s, now() + interval '1 hour')"] * len(kept_grants))
-        cursor.execute(
-            f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
-            [v for table_id in kept_grants for v in (table_id, token)],
-        )
+    # Gone with this transaction (rolled back, or deleted before its commit): the hour only outlasts the work.
+    reader_login.write_grants(cursor, token, grants, kept_grants, 3600)
     cursor.execute("SELECT set_config('labsdata.token', %s, true)", [token])
     cursor.execute(f"SET LOCAL ROLE {READER_ROLE}")
     if readonly:
@@ -751,7 +760,15 @@ def _read(cursor, final_sql: str, params: list) -> tuple[list[str], list[str], l
     # the reader login's connection; here they are decoded so form_json arrives as the
     # form, not a string.
     is_json = [getattr(d, "type_code", None) in _JSON_OIDS for d in description]
-    rows = [[_decode_json(v) if j else _jsonable(v) for v, j in zip(row, is_json)] for row in cursor.fetchall()]
+    try:
+        fetched = cursor.fetchall()
+    except (ValueError, OverflowError) as e:
+        # Postgres holds dates (year 20223) and intervals Python does not, so the driver refuses the row.
+        raise QueryError(
+            "invalid_sql",
+            f"A value in the result cannot be returned: {e}. Filter it out, or return it as text with to_char.",
+        ) from e
+    rows = [[_decode_json(v) if j else _jsonable(v) for v, j in zip(row, is_json)] for row in fetched]
     return columns, types, rows
 
 
@@ -826,10 +843,8 @@ def run_sandboxed(
     if reader_login.configured() and not local:
         try:
             return reader_login.run(
-                "",
-                [],
+                work,
                 grants,
-                lambda cursor, _sql, _params: work(cursor),
                 timeout_ms,
                 search_path,
                 readonly=readonly,

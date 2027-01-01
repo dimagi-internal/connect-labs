@@ -19,7 +19,8 @@ One statement, two connections:
 The login is turned on lazily: if the reader cannot log in (a fresh role is
 NOLOGIN; a rotated secret is a new password), the app sets ``LOGIN`` and the
 configured password on the role, as a SCRAM verifier so the password itself is
-never sent, and tries once more.
+never sent, and tries once more. A database that has no connection to spare is
+``Busy`` instead: setting the login would not help, and the role is left alone.
 """
 
 from __future__ import annotations
@@ -50,6 +51,15 @@ GRANT_MARGIN_S = 30
 #: libpq parameters of the app's connection a reader connection reuses: where the
 #: database is and how to reach it, never who to be or what to set.
 _WHERE_KEYS = ("database", "dbname", "host", "port", "sslmode", "sslrootcert", "target_session_attrs")
+
+
+#: What Postgres or the driver says when there was no connection to be had. Told apart by the
+#: words: an error before the session starts carries no SQLSTATE.
+_NO_CONNECTION_TO_SPARE = ("too many connections", "too many clients", "remaining connection slots", "timeout expired")
+
+
+class Busy(psycopg2.OperationalError):
+    """No connection to spare: the same call can work in a moment."""
 
 
 def configured() -> bool:
@@ -84,16 +94,24 @@ def _where() -> dict:
     return out
 
 
+def _connect(**who):
+    try:
+        return psycopg2.connect(**_where(), **who)
+    except psycopg2.OperationalError as e:
+        if any(words in str(e) for words in _NO_CONNECTION_TO_SPARE):
+            raise Busy(str(e).strip()) from e
+        raise
+
+
 def _app_connection():
     params = connection.get_connection_params()
-    conn = psycopg2.connect(**_where(), user=params.get("user"), password=params.get("password"))
+    conn = _connect(user=params.get("user"), password=params.get("password"))
     conn.autocommit = True
     return conn
 
 
 def _reader_connection(token: str):
-    return psycopg2.connect(
-        **_where(),
+    return _connect(
         user=ROLE,
         password=settings.LABSDATA_READER_PASSWORD,
         options=f"-c labsdata.token={token}",
@@ -114,6 +132,8 @@ def ensure_login() -> None:
 def _connect_reader(token: str):
     try:
         return _reader_connection(token)
+    except Busy:
+        raise
     except psycopg2.OperationalError as first:
         logger.info("labsdata: the reader could not log in (%s); setting its login", str(first).strip())
     try:
@@ -124,20 +144,33 @@ def _connect_reader(token: str):
     return _reader_connection(token)
 
 
+def write_grants(cursor, token: str, grants: list[tuple[int, int]], kept_grants, ttl_seconds: float) -> None:
+    """Let the session holding ``token`` read exactly these ``(opportunity_id, pipeline_id)`` cache
+    rows and these kept tables, for ``ttl_seconds``. The one place a grant is written."""
+    for table, columns, rows in (
+        ("labsdata_scope_grant", "opportunity_id, pipeline_id", grants),
+        ("labsdata_kept_grant", "table_id", [(table_id,) for table_id in kept_grants]),
+    ):
+        if not rows:
+            continue
+        row = "(" + "%s, " * len(rows[0]) + "%s, now() + make_interval(secs => %s))"
+        cursor.execute(
+            f"INSERT INTO public.{table} ({columns}, token, expires_at) VALUES {', '.join([row] * len(rows))}",
+            [v for ids in rows for v in (*ids, token, ttl_seconds)],
+        )
+
+
 def run(
-    final_sql: str,
-    params: list,
+    work,
     grants: list[tuple[int, int]],
-    read,
     statement_timeout_ms: int,
     search_path: str,
     *,
     readonly: bool = True,
     kept_grants=(),
 ):
-    """Run ``final_sql`` as the reader login over exactly ``grants`` (and the kept tables
-    ``kept_grants``); ``read(cursor)`` executes it and returns what the caller wants from the
-    cursor.
+    """``work(cursor)``, as the reader login over exactly ``grants`` (and the kept tables
+    ``kept_grants``), and its return value.
 
     ``readonly=False`` is for work that makes a TEMPORARY table (Postgres refuses any
     CREATE in a read-only transaction): the reader's grants are still all it can read, and
@@ -148,21 +181,7 @@ def run(
         with app.cursor(cursor_factory=TimedCursor) as cur:
             cur.execute("DELETE FROM public.labsdata_scope_grant WHERE expires_at < now()")
             cur.execute("DELETE FROM public.labsdata_kept_grant WHERE expires_at < now()")
-            if grants:
-                values = ", ".join(["(%s, %s, %s, now() + make_interval(secs => %s))"] * len(grants))
-                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
-                cur.execute(
-                    "INSERT INTO public.labsdata_scope_grant (opportunity_id, pipeline_id, token, expires_at) "
-                    f"VALUES {values}",
-                    [v for opp, pipeline in grants for v in (opp, pipeline, token, ttl)],
-                )
-            if kept_grants:
-                values = ", ".join(["(%s, %s, now() + make_interval(secs => %s))"] * len(kept_grants))
-                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
-                cur.execute(
-                    f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
-                    [v for table_id in kept_grants for v in (table_id, token, ttl)],
-                )
+            write_grants(cur, token, grants, kept_grants, statement_timeout_ms / 1000 + GRANT_MARGIN_S)
         try:
             with closing(_connect_reader(token)) as reader:
                 reader.set_session(readonly=readonly)
@@ -170,7 +189,7 @@ def run(
                     cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
                     cur.execute(f"SET LOCAL search_path = {search_path}")
                     try:
-                        return read(cur, final_sql, params)
+                        return work(cur)
                     finally:
                         reader.rollback()
         finally:

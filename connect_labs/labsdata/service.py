@@ -408,16 +408,15 @@ def describe(
 
         worker_names.refresh(_token(caller), [o.id for o in opps])
     _mark_held(caller, space)
-    described = (
-        fields.search_fields(fields.describe_fields(opps), field_search)
-        if include_fields
-        else {"fields": [], "sampled_visits": None}
-    )
+    described = fields.describe_fields(opps) if include_fields else {"fields": [], "sampled_visits": None}
+    if withheld:
+        # First, so that everything after it works on the structure alone.
+        described = {**described, "fields": [_structure_only(f) for f in described["fields"]]}
+    described = fields.search_fields(described, field_search)
     status = fields.cache_status(opps)
     registries = related_registries(caller, opps) if include_registries else []
     offers = indicator_offer.find(caller, selection) if include_registries and not space.through else []
     if withheld:
-        described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
             {"opportunity_id": s["opportunity_id"], "opportunity_name": s["opportunity_name"], "llo": s["llo"]}
             for s in status
@@ -753,20 +752,52 @@ def query(
     None is today."""
     selection = _held(space).selection
     opps = selection.opportunities
-    semantic = getattr(selection, "semantic", None)
     _rebuild_expired(caller, space)
     if not agent_sees_sensitive_rows(for_agent, opps):
         # Still tell the agent whether its SQL would run: that is what it needs to hand
         # the query to the person, and it reads no data.
         validate_selected(sql, space, as_of=as_of)
         raise SensitiveDataRefused()
-    # Never the SQL itself: the audit log carries no PHI content (docs/AUDIT_LOGGING.md),
-    # and a query can hold a name or an answer as a literal. The hash still ties an
-    # event to a query the caller can produce.
-    text = sql or ""
     kept_tables = _kept(space)
-    meta = {
-        "opportunity_ids": [o.id for o in opps],
+    meta = _audit_meta(space, sql or "", kept_tables)
+    # Before the query and again after it, so neither a load that ends nor a copy cleared while it runs is
+    # reported as read by it.
+    reads = fields.reads(opps)
+    result, decision, read_semantic = _run_audited(
+        caller, space, sql, max_rows=max_rows, as_of=as_of, kept_tables=kept_tables, meta=meta
+    )
+    if _reads_visits(meta["relations"]):
+        reads = fields.reads_during(reads, fields.reads(opps))
+    _mark_held(caller, space)
+    freshness = fields.cached_at(opps)
+    out = {
+        **result.as_dict(),
+        **selection.as_dict(),
+        # When each opportunity's visits were loaded from Connect: how fresh the answer is.
+        "opportunities": [{"id": o.id, "name": o.name, "llo": o.llo, "cached_at": freshness.get(o.id)} for o in opps],
+        # Whether each one's visits were there to read (``_visits_missing_note``).
+        "reads": reads,
+        # The SQL laid out to read (the card's SQL tab); `sql_executed` stays as it ran.
+        "sql_formatted": format_sql(result.sql_executed),
+        "drill": drillable(sql),
+        "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
+        **({"space_id": space.id} if space.saved else {}),
+        **({"semantic_as_of": as_of or "today"} if read_semantic else {}),
+    }
+    out.update(_what_it_read(space, sql, reads, meta["relations"], decision))
+    notes = [*out.get("notes", []), *_slow_notes(space, sql, result.elapsed_ms)]
+    if notes:
+        out["notes"] = notes
+    return shape_for_agent(out) if (for_agent and shaped) else out
+
+
+def _audit_meta(space: OpenSpace, text: str, kept_tables) -> dict:
+    """What the audit trail says of a query. Never the SQL itself: the audit log carries no PHI
+    content (docs/AUDIT_LOGGING.md), and a query can hold a name or an answer as a literal. The
+    hash still ties an event to a query the caller can produce."""
+    selection = space.selection
+    return {
+        "opportunity_ids": [o.id for o in selection.opportunities],
         "sql_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         "sql_length": len(text),
         **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
@@ -776,10 +807,15 @@ def query(
         "statement_timeout_ms": space.statement_timeout_ms,
         **_cost_signal(text, selection, kept_tables),
     }
-    # Before the query and again after it, so neither a load that ends nor a copy cleared while it runs is
-    # reported as read by it.
-    reads = fields.reads(opps)
-    decision = _indicators_from(caller, space, text, as_of)
+
+
+def _run_audited(caller: Caller, space: OpenSpace, sql: str, *, max_rows, as_of, kept_tables, meta: dict):
+    """Run ``sql`` and write its audit events, whatever came of it: ``(result, how its indicators
+    were read, whether it read any)``."""
+    selection = space.selection
+    opps = selection.opportunities
+    semantic = getattr(selection, "semantic", None)
+    decision = _indicators_from(caller, space, sql or "", as_of)
     started = time.monotonic()
 
     def run(**stored):
@@ -797,26 +833,19 @@ def query(
 
     try:
         _refuse_unbuilt_tables(sql, space)
-        result, decision = _run_indicators(run, decision, semantic, text)
-    except engine.QueryError as e:
-        record(
-            Action.LIST,
-            resource_type=RESOURCE_TYPE,
-            opportunity_id=opps[0].id,
-            outcome=Outcome.FAILURE,
-            metadata={**meta, "error": e.code, "elapsed_ms": int((time.monotonic() - started) * 1000)},
-            user=caller.user,
-        )
-        if e.code == "timeout":
+        result, decision = _run_indicators(run, decision, semantic, sql or "")
+    except Exception as e:
+        _record_failure(caller, opps, {**meta, "elapsed_ms": int((time.monotonic() - started) * 1000)}, e)
+        if isinstance(e, engine.QueryError) and e.code == "timeout":
             hints = query_advice.advise(sql, opportunity_count=len(opps))
             if hints:
                 raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
-    if _reads_visits(meta["relations"]):
-        reads = fields.reads_during(reads, fields.reads(opps))
-    meta["elapsed_ms"] = result.elapsed_ms
-    if decision is not None:
-        meta["indicators_from"] = decision.reason
+    meta = {
+        **meta,
+        "elapsed_ms": result.elapsed_ms,
+        **({"indicators_from": decision.reason} if decision is not None else {}),
+    }
     for o in opps:
         record(
             Action.LIST,
@@ -826,7 +855,7 @@ def query(
             metadata=meta,
             user=caller.user,
         )
-    read_semantic = semantic_relations.named_in(result.sql_executed, semantic)
+    read_semantic = bool(semantic_relations.named_in(result.sql_executed, semantic))
     if read_semantic:
         # One event per query that read the governed measures, so their use is countable
         # (ops_audit_events group_by resource_type) beside the explorer_query events.
@@ -838,30 +867,18 @@ def query(
             metadata={**meta, "relations": [n for n in semantic.names if n in result.sql_executed]},
             user=caller.user,
         )
-    _mark_held(caller, space)
-    freshness = fields.cached_at(opps)
-    out = {
-        **result.as_dict(),
-        **selection.as_dict(),
-        # When each opportunity's visits were loaded from Connect: how fresh the answer is.
-        "opportunities": [{"id": o.id, "name": o.name, "llo": o.llo, "cached_at": freshness.get(o.id)} for o in opps],
-        # Whether each one's visits were there to read (``_visits_missing_note``).
-        "reads": reads,
-        # The SQL laid out to read (the card's SQL tab); `sql_executed` stays as it ran.
-        "sql_formatted": format_sql(result.sql_executed),
-        "drill": drillable(sql),
-        "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
-        **({"space_id": space.id} if space.saved else {}),
-        **({"semantic_as_of": as_of or "today"} if read_semantic else {}),
-    }
-    # A pipeline relation keeps only current rows (an hour after the pipeline ran), so an
-    # opportunity whose rows expired simply drops out: never let that pass as a whole answer.
-    stale_note = _stale_relations_read(sql, selection)
-    if stale_note:
-        out["stale_pipelines"] = stale_note["stale"]
-        out["notes"] = [stale_note["note"], *out.get("notes", [])]
+    return result, decision, read_semantic
+
+
+def _what_it_read(space: OpenSpace, sql: str, reads, relations: list[str], decision) -> dict:
+    """How whole and how current the answer is, for the result: where it came from, what was
+    stale or missing, and the notes that say so, the most serious first."""
+    out, notes = {}, []
+    missing_note = _visits_missing_note(reads, relations)
+    if missing_note:
+        notes.append(missing_note)
     # A saved dataspace table is the answer as of its build: say which, and say STALE when its sources
-    # have moved on since (never a silent stale answer, as for the pipelines above).
+    # have moved on since (never a silent stale answer, as for the pipelines below).
     if space.saved and not space.through:
         from . import kept
 
@@ -870,23 +887,43 @@ def query(
             out["kept_tables"] = kept_note["tables"]
             if kept_note["note"]:
                 out["stale_tables"] = kept_note["stale"]
-                out["notes"] = [kept_note["note"], *out.get("notes", [])]
-    out["origin"] = origin.of(selection, meta["relations"], reads, decision, out.get("kept_tables"))
-    missing_note = _visits_missing_note(reads, meta["relations"])
-    if missing_note:
-        out["notes"] = [missing_note, *out.get("notes", [])]
-    # A query that used more than half its limit is one more field away from timing out:
-    # say why now, while it still runs (query_advice reads the SQL, never the data).
-    if result.elapsed_ms * 2 >= space.statement_timeout_ms:
-        slow = query_advice.advise(sql, opportunity_count=len(opps))
-        if slow:
-            out["notes"] = [
-                *out.get("notes", []),
-                f"This query took {result.elapsed_ms / 1000:.1f}s of its {space.statement_timeout_ms // 1000}s "
-                "limit. Rewrite it before building on it:",
-                *slow,
-            ]
-    return shape_for_agent(out) if (for_agent and shaped) else out
+                notes.append(kept_note["note"])
+    # A pipeline relation keeps only current rows (an hour after the pipeline ran), so an
+    # opportunity whose rows expired simply drops out: never let that pass as a whole answer.
+    stale_note = _stale_relations_read(sql, space.selection)
+    if stale_note:
+        out["stale_pipelines"] = stale_note["stale"]
+        notes.append(stale_note["note"])
+    out["origin"] = origin.of(space.selection, relations, reads, decision, out.get("kept_tables"))
+    return {**out, **({"notes": notes} if notes else {})}
+
+
+def _slow_notes(space: OpenSpace, sql: str, elapsed_ms: int) -> list[str]:
+    """A query that used more than half its limit is one more field away from timing out:
+    say why now, while it still runs (query_advice reads the SQL, never the data)."""
+    if elapsed_ms * 2 < space.statement_timeout_ms:
+        return []
+    slow = query_advice.advise(sql, opportunity_count=len(space.selection.opportunities))
+    if not slow:
+        return []
+    return [
+        f"This query took {elapsed_ms / 1000:.1f}s of its {space.statement_timeout_ms // 1000}s "
+        "limit. Rewrite it before building on it:",
+        *slow,
+    ]
+
+
+def _record_failure(caller: Caller, opps, meta: dict, error: Exception) -> None:
+    """The audit event of a query that gave no result. Any error, not only a refusal: the statement
+    may have read visits before it broke. The error's code, never its text, which can hold a value."""
+    record(
+        Action.LIST,
+        resource_type=RESOURCE_TYPE,
+        opportunity_id=opps[0].id,
+        outcome=Outcome.FAILURE,
+        metadata={**meta, "error": error.code if isinstance(error, engine.QueryError) else "internal"},
+        user=caller.user,
+    )
 
 
 def _indicators_from(caller: Caller, space: OpenSpace, sql: str, as_of) -> stored_indicators.Decision | None:
@@ -1010,15 +1047,8 @@ def explain(
         plan, _decision = _run_indicators(
             estimate, _indicators_from(caller, space, text, None), getattr(selection, "semantic", None), text
         )
-    except engine.QueryError as e:
-        record(
-            Action.LIST,
-            resource_type=RESOURCE_TYPE,
-            opportunity_id=opps[0].id,
-            outcome=Outcome.FAILURE,
-            metadata={**meta, "error": e.code},
-            user=caller.user,
-        )
+    except Exception as e:
+        _record_failure(caller, opps, meta, e)
         raise
     record(Action.LIST, resource_type=RESOURCE_TYPE, opportunity_id=opps[0].id, metadata=meta, user=caller.user)
     out = explaining.explain(

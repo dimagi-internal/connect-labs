@@ -2,8 +2,8 @@
 
 Scout runs each tenant's queries under that tenant's own Postgres schema and a
 read-only role, so its validator lets any unqualified table through and leaves
-isolation to ``search_path`` and the role. Labs has neither: one database, one
-role, and a visit cache shared by every opportunity. So here the ONLY relations a
+isolation to ``search_path`` and the role. Labs has one visit cache shared by every
+opportunity, and one reader role (``engine``, point 5). So here the ONLY relations a
 query may name are the ones the engine injects (``RELATIONS``) and the query's
 own CTEs. Anything schema- or catalog-qualified is refused outright.
 
@@ -63,7 +63,3 @@ class ExplorerValidator(SQLValidator):
 def _from_a_workflow(name: str) -> bool:
     """Indicators (``sem_*``) and pipelines (``p_*``) are there only when their workflow is the source."""
     return name.startswith(("sem_", "p_"))
-
-
-def validator(max_rows: int = DEFAULT_MAX_ROWS) -> ExplorerValidator:
-    return ExplorerValidator(schema="explorer", allowed_schemas=[], max_limit=max(1, min(max_rows, HARD_MAX_ROWS)))

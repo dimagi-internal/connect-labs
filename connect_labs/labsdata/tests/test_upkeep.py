@@ -145,6 +145,40 @@ def test_pipelines_rebuild_moved_first_carry_the_rest_hold_only_current(people, 
     assert asked[1][:2] == [3, 5]
 
 
+def test_rows_of_visits_that_moved_are_not_held_until_they_are_rebuilt(people, cache, monkeypatch):  # noqa: F811
+    opened = _space(people)
+    spaces.mark_held(opened, people["alice"])
+    opps = [SimpleNamespace(id=i) for i in (1, 2, 3)]
+    selection = SimpleNamespace(opportunities=opps, relations=[_Rel(77)], workflow={"id": 3})
+    fake = SimpleNamespace(id=opened.id, selection=selection, saved=True)
+    monkeypatch.setattr(spaces, "open", lambda caller, space_id: fake)
+    monkeypatch.setattr(spaces, "kept_tables", lambda o: KeptTable.objects.none())
+    monkeypatch.setattr(upkeep.engine, "pipeline_status", lambda o, r: {"p_77": {1: 9, 2: 9, 3: 9}})
+    asked, holds = [], []
+    monkeypatch.setattr(upkeep, "_hold_pipelines", lambda ids, rels, minutes: holds.append(sorted(ids)) or 0)
+
+    def upkeep_run(*, moved=(), failed=(), pending=()):
+        def refill(caller, sel, todo, budget_seconds):
+            asked.append(list(todo))
+            return {
+                "rebuilt": [o for o in todo if o not in failed and o not in pending],
+                "failed": [{"opportunity_id": o, "error": "x"} for o in failed],
+                "pending": list(pending),
+            }
+
+        monkeypatch.setattr(pipelines, "refill", refill)
+        monkeypatch.setattr(upkeep, "_load_visits", lambda c, o: [{"opportunity_id": i, "moved": True} for i in moved])
+        upkeep.run(opened.id)
+
+    # The visits of 2 and 3 move once. 2 fails to rebuild, then fails again; 3 waits, then fails.
+    upkeep_run(moved=[2, 3], failed=[2], pending=[3])
+    upkeep_run(failed=[3, 2])
+    upkeep_run()
+    # What waited goes before what failed, so a rebuild that keeps failing holds up nothing else.
+    assert asked == [[2, 3], [3, 2], [3, 2]]
+    assert holds == [[1], [1], [1, 2, 3]]
+
+
 def test_beat_queues_one_upkeep_per_held_space(people, monkeypatch):  # noqa: F811
     from connect_labs.labsdata import tasks
 

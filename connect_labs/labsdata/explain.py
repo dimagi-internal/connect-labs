@@ -28,13 +28,13 @@ from .sql_validator import SQLValidator
 
 #: The labs table every Data query reads through ``visits``.
 VISIT_CACHE = "labs_raw_visit_cache"
-#: The CTEs ``engine.compose_query`` builds ``visits`` from, a row per opportunity or worker.
-#: A cache read looped over one of them is how ``visits`` itself is made -- one index read per
-#: opportunity -- not the per-row re-read the nested-loop warning is about.
 #: A sequential scan the planner prices below this is of a small table, where it is the right
 #: plan (a fresh test cache; a cache with one small opportunity). Prod's raw cache is millions of
 #: rows: a scan of it is priced in the hundreds of thousands.
 SEQ_SCAN_COST_WORTH_A_WARNING = 10_000
+#: The CTEs ``engine.compose_query`` builds ``visits`` from, a row per opportunity or worker.
+#: A cache read looped over one of them is how ``visits`` itself is made -- one index read per
+#: opportunity -- not the per-row re-read the nested-loop warning is about.
 SCOPE_CTES = frozenset({"explorer_generations", "explorer_opportunities", "explorer_workers"})
 #: Every labs cache a relation can read (``visits``, and a workflow's ``p_*`` relations).
 CACHE_TABLES = frozenset(

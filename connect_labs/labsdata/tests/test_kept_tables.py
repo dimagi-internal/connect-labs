@@ -329,8 +329,30 @@ def test_the_agent_reads_a_tables_definition_and_freshness_never_its_rows(people
     assert not {"rows", "sample_rows"} & set(out)
     with pytest.raises(MCPToolError):
         tools.data_table(people["bob"], space_id=opened.id, table="t_nope")
-    items = tools._space_items(spaces.open(_caller(people["bob"]), opened.id))
+    items = tools._space_items(spaces.open(_caller(people["bob"]), opened.id), counts=True)
     assert [t["name"] for t in items["tables"]] == ["t_base"] and items["table_caps"] == limits.kept_caps()
+    assert items["tables"][0]["row_count"] == 13
+
+
+@pytest.mark.parametrize("cleared", [True, False])
+def test_an_agent_without_clearance_is_told_no_count_with_a_spaces_tables(people, cache, monkeypatch, cleared):
+    from connect_labs.labs import canopy_panel
+    from connect_labs.mcp.tools import labsdata as tools
+
+    monkeypatch.setattr(tools, "_caller", _caller)
+    monkeypatch.setattr(tools, "_from_canopy", lambda: True)
+    monkeypatch.setattr(service, "related_registries", lambda *a: [])
+    monkeypatch.setattr(service.indicator_offer, "find", lambda *a: [])
+    monkeypatch.setattr("connect_labs.labsdata.worker_names.refresh", lambda *a: None)
+    monkeypatch.setattr(
+        canopy_panel, "call_sensitive_data_clearance", lambda *a, **k: canopy_panel.Clearance(cleared, "")
+    )
+    opened = _space(people)
+    _keep(opened, people["alice"], "t_base", "SELECT visit_id, username FROM visits")
+    out = tools.describe(people["bob"], space_id=opened.id)
+    [table] = out["space"]["items"]["tables"]
+    assert out["sensitive_data_visible_to_you"] is cleared
+    assert table["name"] == "t_base" and ("row_count" in table) is cleared
 
 
 # --- saved dataspace tables never outlive the source data they were built from ---------------

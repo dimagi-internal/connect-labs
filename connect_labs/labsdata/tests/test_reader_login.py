@@ -91,11 +91,11 @@ def test_a_query_runs_as_the_reader_login_over_its_grants(login, cache):
 
 
 def test_the_session_user_is_the_reader_itself(login):
-    def read(cursor, sql, params):
-        cursor.execute(sql, params)
+    def work(cursor):
+        cursor.execute("SELECT session_user, current_user")
         return cursor.fetchall()
 
-    rows = reader_login.run("SELECT session_user, current_user", [], [], read, 1000, "labs_explorer_no_tables")
+    rows = reader_login.run(work, [], 1000, "labs_explorer_no_tables")
     assert rows == [("labs_data_reader", "labs_data_reader")]
 
 
@@ -166,6 +166,26 @@ def test_a_reader_that_cannot_log_in_is_given_its_login(login, cache):
     # And only with that password.
     with pytest.raises(psycopg2.OperationalError):
         psycopg2.connect(**reader_login._where(), user=reader_login.ROLE, password="not-the-password").close()
+
+
+@pytest.mark.parametrize(
+    "said",
+    ['FATAL:  too many connections for role "labs_data_reader"', "timeout expired", "sorry, too many clients already"],
+)
+def test_a_database_with_no_connection_to_spare_is_busy_and_the_role_is_left_alone(login, cache, monkeypatch, said):
+    real, set_login = psycopg2.connect, []
+
+    def connect(*args, **kwargs):
+        if kwargs.get("user") == reader_login.ROLE:
+            raise psycopg2.OperationalError(said)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reader_login.psycopg2, "connect", connect)
+    monkeypatch.setattr(reader_login, "ensure_login", lambda: set_login.append(1))
+    with pytest.raises(QueryError) as e:
+        run_query([HELD], "SELECT COUNT(*) FROM visits")
+    assert e.value.code == "busy" and e.value.as_dict()["retryable"] is True
+    assert set_login == [] and _grants_left() == 0
 
 
 def test_where_the_login_is_required_it_never_falls_back(settings, cache):

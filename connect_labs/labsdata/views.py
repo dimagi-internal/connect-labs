@@ -319,6 +319,14 @@ class _Invalid(Exception):
         self.code, self.message, self.status = code, message, status
 
 
+def _number(body: dict, name: str, default: int) -> int:
+    """A whole number from the body, ``default`` when absent; ``bad_number`` when it is not one."""
+    try:
+        return int(body.get(name) or default)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise _Invalid("bad_number", f"{name} must be a whole number.") from e
+
+
 class _JsonView(LoginRequiredMixin, View):
     def handle(self, request, body: dict) -> dict:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -452,7 +460,10 @@ class PageHoldsView(_JsonView):
 class QueryView(_JsonView):
     def handle(self, request, body):
         return service.query(
-            _caller(request), _space(request, body), body.get("sql") or "", int(body.get("max_rows") or 500)
+            _caller(request),
+            _space(request, body),
+            body.get("sql") or "",
+            _number(body, "max_rows", DEFAULT_MAX_ROWS),
         )
 
 
@@ -461,7 +472,10 @@ class ExplainView(_JsonView):
 
     def handle(self, request, body):
         return service.explain(
-            _caller(request), _space(request, body), body.get("sql") or "", int(body.get("max_rows") or 500)
+            _caller(request),
+            _space(request, body),
+            body.get("sql") or "",
+            _number(body, "max_rows", DEFAULT_MAX_ROWS),
         )
 
 
@@ -474,7 +488,7 @@ class DrillView(_JsonView):
             _space(request, body),
             body.get("sql") or "",
             body.get("row") or [],
-            int(body.get("column") or 0),
+            _number(body, "column", 0),
         )
 
 

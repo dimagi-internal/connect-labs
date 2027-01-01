@@ -4,7 +4,9 @@ Fixture data is invented (no real visits, no names): this repo is public.
 """
 
 import json
+import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from canopy_sdk.testing.built_once import built_once
@@ -338,3 +340,27 @@ def test_explain_plans_the_statement_run_query_runs(cache):
 def test_explain_refuses_what_run_query_refuses(cache):
     with pytest.raises(QueryError):
         engine.explain_query([HELD], "SELECT * FROM labs_raw_visit_cache")
+
+
+def test_a_value_that_cannot_be_returned_is_the_querys_error(cache):
+    # A mistyped year is a date to Postgres and not to Python: the driver refuses it while reading the rows.
+    with pytest.raises(QueryError) as e:
+        run_query([HELD], "SELECT '20223-01-05'::date AS d FROM visits")
+    assert e.value.code == "invalid_sql" and "20223" in e.value.message and "to_char" in e.value.message
+
+
+def test_every_number_in_a_result_can_be_written_as_json(cache):
+    # A form that holds "NaN" casts to a number that JSON has no word for, and the page could not read the answer.
+    sql = "SELECT 'NaN'::numeric, '-Infinity'::float8, ARRAY[1.5, 'NaN'::numeric], ARRAY['2026-09-01'::date], 1.5"
+    [row] = run_query([HELD], sql).rows
+    assert row == ["NaN", "-Infinity", [1.5, "NaN"], ["2026-09-01"], 1.5]
+    json.dumps(row, allow_nan=False)
+
+
+def test_every_refusal_says_how_to_recover():
+    """Each code the Data queries raise is in the guide, and the guide holds no other."""
+    source = "".join(p.read_text() for p in Path(engine.__file__).parent.glob("*.py"))
+    raised = set(re.findall(r'(?:QueryError\(\s*|error_type=)"(\w+)"', source))
+    assert "timeout" in raised and set(engine.ERROR_GUIDE) == raised
+    expired = QueryError("table_expired", "x").as_dict()
+    assert expired["retryable"] is True and expired["recovery_action"] == "wait_for_table_build"

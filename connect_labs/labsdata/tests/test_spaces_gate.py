@@ -458,7 +458,7 @@ def test_artifacts_are_named_only_by_the_gate_module_and_the_view_that_creates_o
 
 def test_every_door_that_reads_an_artifact_opens_the_space_first():
     """A reader opens the space itself, or is a helper handed an already-open space by
-    callers that each opened it (``_space_items(opened)``)."""
+    callers that each opened it (``_space_items(opened, ...)``)."""
     readers = {"artifacts", "artifact_item", "may_delete_artifact", "delete_artifact"}
     found = 0
     for path in DOORS:

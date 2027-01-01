@@ -13,8 +13,8 @@ can change it.
 
 from __future__ import annotations
 
-#: The longest query labs will run, save, keep in an artifact or hand to the page. One
-#: number for every door (``service``, ``views``, and ``MAX_SQL`` in
+#: The longest query labs will save, keep in an artifact or a table, or hand to the page. One
+#: number for each of those (``service``, ``kept``, ``views``, and ``MAX_SQL`` in
 #: ``static/labsdata/data.js`` + ``run_page_actions.js``, pinned equal by
 #: ``tests/test_sql_length_limit.py``). It was 20,000, which a multi-opportunity comparison
 #: passes: the agent could RUN such a query (``data_query`` has no length cap) but not
