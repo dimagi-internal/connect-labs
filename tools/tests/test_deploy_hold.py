@@ -52,4 +52,5 @@ def test_the_guard_may_read_issues_and_everything_waits_for_it():
     jobs = _jobs()
     assert jobs["guard"]["permissions"] == {"contents": "read", "issues": "read"}
     assert jobs["build"]["needs"] == "guard"
-    assert jobs["release"]["needs"] == "build"
+    assert jobs["tested"]["needs"] == "guard"
+    assert set(jobs["release"]["needs"]) == {"build", "tested"}

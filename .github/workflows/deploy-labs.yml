@@ -8,6 +8,11 @@ on:
         type: boolean
         required: true
         default: false
+      skip_tests_reason:
+        description: "Emergency only: ship without waiting for main's tests. Say why; it is written on the run. Empty = the tests must pass."
+        type: string
+        required: false
+        default: ''
 
 # CONCURRENCY LIVES ON THE JOBS, NOT HERE, and the split is the whole point.
 #
@@ -64,7 +69,9 @@ on:
 # Ordering is monotonic and does not need a separate lock: two builds share the
 # build group, so an older build is cancelled by a newer one and never reaches
 # release. A release only ever runs for a build that was the newest at its own
-# completion. (The "already live" guard in the release job is a tripwire under
+# completion. The `tested` job works the same way in a group of its own: a newer
+# run cancels an older one's wait, so that one never releases either.
+# (The "already live" guard in the release job is a tripwire under
 # that argument, not a substitute for it.)
 
 env:
@@ -125,6 +132,45 @@ jobs:
             echo "::error::Deploys are on hold. Whoever opened the hold closes it when main is ready to go live; then dispatch again. Only an open issue holds deploys: the label on a pull request does nothing. ${HOLD//$'\n'/; }"
             exit 1
           fi
+
+  # THE CODE A DEPLOY SHIPS HAS PASSED ITS OWN TESTS. Two pull requests can each be green
+  # and break each other on main, which is tested at most once an hour (ci.yml, above its
+  # `push` trigger). This asks whether the tests passed on exactly this code, and when
+  # nothing has run on it starts CI on main, or joins the run already going, and waits.
+  # How it knows, and why that cannot be forged: tools/deploy_tested.py. Usually the
+  # pull request's own run is the answer and the image build, beside it, takes longer.
+  #
+  # Urgent: `-f skip_tests_reason='<why>'`. (Putting the last version back needs none of
+  # this: it is a previous task definition, not a deploy.)
+  tested:
+    name: Main's tests passed
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    concurrency:
+      group: deploy-labs-tested
+      cancel-in-progress: true
+
+    permissions:
+      contents: read
+      actions: write # start ci.yml on main, or run its failed jobs again
+      packages: read # the digest of the image CI built for this tree
+      attestations: read # which run built it
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Wait until the tests have passed on this code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIP_TESTS_REASON: ${{ inputs.skip_tests_reason }}
+        run: |
+          # Not fatal: without it no pull request's run can be proven, and CI runs on main instead.
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin \
+            || echo "::warning::GHCR login failed; the pull request's own run cannot be used."
+          python3 tools/deploy_tested.py
 
   # PHASE 1 — build. Cancellable on purpose: nothing here has touched AWS state
   # beyond pushing an image, so a superseded run is pure wasted runner time and
@@ -330,7 +376,7 @@ jobs:
   # done. The wait is bounded by the steady-state waiter's own ~10 minute cap.
   release:
     name: Migrate and roll out
-    needs: build
+    needs: [build, tested]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

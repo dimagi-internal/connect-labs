@@ -28,6 +28,8 @@ on:
   # their own: two on GitHub's network, five on unreliable tests, none because two
   # green PRs broke each other. On a busy day that was 50 runs to learn nothing.
   # The cost: such a break can go unnoticed for up to an hour. The fix is a forward commit.
+  # It does not go live: a deploy waits for these tests on the commit it ships
+  # (deploy-labs.yml, `tested`), and starts this workflow when nothing has run on it.
   #
   # Two kinds of merge are still tested at once:
   # - A migration. Two PRs that each add `00NN_*` are green alone and red together.
