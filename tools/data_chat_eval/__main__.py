@@ -1,7 +1,8 @@
 """Check how the Data page performs: ``python -m tools.data_chat_eval [command] [options]``.
 
-``fast`` checks answers, errors and speed through the page's API in about a minute; ``usage`` reads
-how real queries went, from the audit log; ``run`` (the default) chats with the agent.
+``fast`` checks answers, errors and speed through the page's API in about a minute; ``page`` clicks
+through the page in a browser; ``usage`` reads how real queries went, from the audit log; ``run``
+(the default) chats with the agent.
 
 Steps of ``run``: preflight (ace's labs session, labs PAT, canopy PAT), prepare (load each page's
 synthetic opportunities into labs' visit cache, one at a time), ground truth (``data_query``
@@ -27,7 +28,7 @@ RUNS = HERE / "runs"
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.data_chat_eval", description=__doc__)
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "preflight", "fast", "usage"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "preflight", "fast", "page", "usage"])
     ap.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     ap.add_argument("--only", nargs="*", help="scenario ids (or prefixes) to run")
     ap.add_argument(
@@ -44,12 +45,13 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=None, help="run directory (default runs/<timestamp>)")
     ap.add_argument("--no-spaces", action="store_true", help="skip the data space scenarios")
     ap.add_argument("--no-containment", action="store_true", help="skip the direct-MCP containment probes")
-    ap.add_argument("--compare", type=Path, help="fast, usage: an earlier result (JSON) to compare with")
+    ap.add_argument("--compare", type=Path, help="fast, page, usage: an earlier result (JSON) to compare with")
     ap.add_argument("--days", type=int, default=14, help="usage: how far back to read")
     ap.add_argument("--aws-profile", help="usage: the AWS profile to read the logs with")
     ap.add_argument("--leave-out", nargs="*", default=[], help="usage: labs usernames of test accounts")
+    ap.add_argument("--scripts", type=Path, help="page: use this folder's labsdata scripts, not the deployed ones")
     args = ap.parse_args(argv)
-    if args.command in ("fast", "usage"):
+    if args.command in ("fast", "page", "usage"):
         return measure(args)
 
     import yaml
@@ -189,17 +191,22 @@ def main(argv=None) -> int:
 
 def measure(args) -> int:
     """The tiers without a chat: one JSON result, printed, kept, and compared when asked."""
-    from . import fast, page_api, usage
+    from . import fast, page_api, usage, walk
     from .driver import SESSION_FILE
 
     try:
-        if args.command == "fast":
+        if args.command in ("fast", "page"):
             tier = fast
             suite_file = FAST_SUITE if args.suite == DEFAULT_SUITE else args.suite
             page, checks = page_api.LabsPage(SESSION_FILE), fast.load(suite_file)
             if not args.skip_prepare:
                 load_visits(page, fast.opportunities(checks))
-            result = fast.run(page, checks, args.only)
+            if args.command == "page":
+                shots = (args.out or RUNS / f"page-{datetime.now():%Y%m%d-%H%M%S}.json").with_suffix("")
+                result = walk.run(page, checks, SESSION_FILE, shots, args.scripts)
+                print(f"screenshots: {shots}")
+            else:
+                result = fast.run(page, checks, args.only)
         else:
             tier = usage
             result = usage.run(args.days, profile=args.aws_profile, ours=set(args.leave_out))

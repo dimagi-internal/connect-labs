@@ -14,7 +14,7 @@
        (display: contents) so they can be ordered around the canvas. */
     @media (max-width: 640px) {
       #ex-page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-bottom: 112px; }
-      .ex-grid { display: flex; flex-direction: column; }
+      .ex-grid { display: flex; flex-direction: column; align-items: stretch; }
       #ex-rail { display: contents; }
       #ex-rail > * { order: 3; }
       #ex-sources-card { order: 1; }

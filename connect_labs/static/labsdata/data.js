@@ -897,6 +897,8 @@
 
   // Opportunities a load found with no visits at Connect (loaded_visits 0, no error).
   const emptyAtConnect = new Set();
+  const notLoadedYet = (o) =>
+    !o.cached_visits && !emptyAtConnect.has(o.opportunity_id);
   function nameOf(id) {
     const o = ((described && described.opportunities) || []).find(
       (x) => x.opportunity_id === id,
@@ -934,9 +936,7 @@
     });
     // An opportunity a load found empty at Connect is not "missing": loading it again
     // cannot change anything, so it is named as empty instead of offered a button.
-    const missing = opps.filter(
-      (o) => !o.cached_visits && !emptyAtConnect.has(o.opportunity_id),
-    );
+    const missing = opps.filter(notLoadedYet);
     const empty = opps.filter(
       (o) => !o.cached_visits && emptyAtConnect.has(o.opportunity_id),
     );
@@ -1804,14 +1804,32 @@
   };
   function renderExplain(out) {
     const est = out.estimate || {};
+    // The figure counts the visits held here, so visits not loaded yet cost nothing in it.
+    const opps = (described && described.opportunities) || [];
+    const missing = opps.filter(notLoadedYet).length;
+    const noneLoaded = missing > 0 && !opps.some((o) => o.cached_visits);
     const lines = [
       el(
         'p',
         { class: 'text-sm' },
-        el('b', {}, VERDICT_TEXT[est.verdict] || ''),
+        el(
+          'b',
+          {},
+          noneLoaded
+            ? 'None of this data is loaded yet, so there is nothing to estimate. Load it, then estimate again.'
+            : VERDICT_TEXT[est.verdict] || '',
+        ),
       ),
     ];
-    if (est.seconds !== undefined) {
+    if (missing && !noneLoaded)
+      lines.push(
+        el(
+          'div',
+          { class: 'ex-warn' },
+          `This leaves out ${missing} opportunit${missing === 1 ? 'y' : 'ies'} not loaded yet; the query will take longer once ${missing === 1 ? 'it is' : 'they are'} loaded.`,
+        ),
+      );
+    if (est.seconds !== undefined && !noneLoaded) {
       lines.push(
         el(
           'p',

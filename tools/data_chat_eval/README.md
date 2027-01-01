@@ -1,25 +1,33 @@
 # Data page eval
 
-How the Data page and its assistant perform, in three tiers:
+How the Data page and its assistant perform, in four tiers:
 
 | Tier    | Command | Answers                                                                                        | Reads                         | Takes                            |
 | ------- | ------- | ---------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------- |
 | `fast`  | `fast`  | Are the numbers right, do indicators reach people, do errors help, is anything slower?         | synthetic data only           | about a minute, no agent turns   |
+| `page`  | `page`  | Can a person use the page: run, drill, save, make a space, read it on a phone?                 | synthetic data only           | under a minute, no agent turns   |
 | `chat`  | `run`   | Does the assistant answer a person's question correctly, from the right source?                | synthetic data only           | about a minute or two a question |
 | `usage` | `usage` | How did real queries go: how many reached indicators, what failed and why, how long they took? | the audit log, as totals only | seconds                          |
 
 ```bash
 python -m tools.data_chat_eval fast  --out after.json --compare before.json
+python -m tools.data_chat_eval page  --out page.json
 python -m tools.data_chat_eval usage --days 14 --aws-profile labs-read --compare before.json
 python -m tools.data_chat_eval run   --suite tools/data_chat_eval/scenarios/synthetic.yaml --no-judge
 ```
 
-`fast` and `usage` write one JSON result, and `--compare` says what broke, what was fixed and what
+`fast`, `page` and `usage` write one JSON result, and `--compare` says what broke, what was fixed and what
 moved since an earlier one. Run `fast` before and after a deploy that touches `labsdata`; run `usage`
 over the same number of days before and after a change meant to alter what people do. `usage` names
 nobody and no opportunity; leave test accounts out with `--leave-out <username> ...`.
 
-**As someone other than ace.** `LABS_EVAL_SESSION=<Playwright storage state>` runs `fast` and the chats on
+`page` (`walk.py`) drives two browsers, one through the Data page and one through a data space, and
+removes what it makes. Its screenshots land in a folder beside the JSON: look at them, since a check
+cannot say that a page is ugly. Run it after a change to the page's scripts or template. To try scripts
+before they are deployed, add `--scripts connect_labs/static/labsdata`: each replaces the deployed file of
+the same name, so a file the deployed page does not load yet is not tried.
+
+**As someone other than ace.** `LABS_EVAL_SESSION=<Playwright storage state>` runs `fast`, `page` and the chats on
 the Data page with that person's Labs session, and `CANOPY_WEB_PAT` reads their conversations back. No
 Labs MCP token is needed. What needs ace's is skipped, and the run says so: the scenarios on a report's
 latest run, the data spaces and containment. `usage` reads the audit log with an AWS profile instead.
