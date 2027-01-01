@@ -50,6 +50,7 @@ python manage.py runserver
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — Code style, data_access.py pattern, how to add a new feature
 - **[LABS_GUIDE.md](connect_labs/labs/LABS_GUIDE.md)** — OAuth setup, API client usage, proxy model patterns
 - **[LABS_ARCHITECTURE.md](docs/LABS_ARCHITECTURE.md)** — Architecture diagrams, data flow, decision tree
+- **[labs-data.md](docs/labs-data.md)** — The Data page: what a query can read and how the indicators are worked out
 - **[PR Guidelines](pr_guidelines.md)** — Pull request best practices
 
 ## Key Commands

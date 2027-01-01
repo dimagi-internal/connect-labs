@@ -188,6 +188,9 @@ user sees" is the access story, and keeping it true belongs to the page.
 
 ## The agent for data work (labsdata), on the Data page and on workflows
 
+What the Data page holds and how a query is answered is in [labs-data.md](labs-data.md); this section is
+how the agent reaches it.
+
 The Data page (`/labs/data/`, `connect_labs/labsdata`) offers the **agent for data work**
 (`canopy_settings.data_agent`): the first agent labs lets work with sensitive data, else the first
 shown agent canopy declares handles sensitive data (`labsdata`). With none, the Data pages offer no agent at all: they never fall back to the default agent or to an ordinary runner.

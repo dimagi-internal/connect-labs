@@ -328,5 +328,6 @@ opportunities, anything reading form_json more than three times, and every multi
 the verdict is `over`, do not run it: rewrite per the hints (filter first, unpack once, use a `p_`
 relation instead of form_json) and explain again. `close` means run it once you have applied the hints
 you can. The estimate counts form unpacks, which is where the time goes; the planner's own cost cannot
-see them.
+see them. It counts those labs makes to work out a `sem_` relation too: name only the indicators and
+columns you need, and it reads only the form fields they use.
 """

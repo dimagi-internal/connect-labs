@@ -1021,6 +1021,19 @@ def _visits_in_scope(opps) -> int:
     return sum(r["n"] for r in rows)
 
 
+def _indicator_reads(opps, sql: str, semantic, stored):
+    """What labs reads for the ``sem_*`` relations ``sql`` names (``explain.IndicatorReads``), worked
+    out the way ``stored`` says (``_run_indicators``); None when it names none."""
+    from . import explain as explaining
+
+    if not semantic_relations.named_in(sql, semantic):
+        return None
+    if isinstance(stored, stored_indicators.Plan):
+        return explaining.IndicatorReads()
+    sem = stored.sem if stored is not None else semantic
+    return explaining.IndicatorReads.of(semantic_relations.ctes(sem, [o.id for o in opps]))
+
+
 def explain(
     caller: Caller,
     space: OpenSpace,
@@ -1047,9 +1060,11 @@ def explain(
         **({"space_id": space.id} if space.saved else {}),
     }
 
+    semantic = getattr(selection, "semantic", None)
+    planned = {}
+
     def estimate(**stored):
-        semantic = getattr(selection, "semantic", None)
-        return engine.explain_query(
+        plan = engine.explain_query(
             opps,
             sql,
             max_rows=max_rows,
@@ -1060,11 +1075,12 @@ def explain(
             kept=_kept(space),
             **stored,
         )
+        # The way that planned last is the way the query would run.
+        planned["stored"] = stored.get("stored")
+        return plan
 
     try:
-        plan, _decision = _run_indicators(
-            estimate, _indicators_from(caller, space, text, None), getattr(selection, "semantic", None), text
-        )
+        plan, _decision = _run_indicators(estimate, _indicators_from(caller, space, text, None), semantic, text)
     except Exception as e:
         _record_failure(caller, opps, meta, e)
         raise
@@ -1075,6 +1091,7 @@ def explain(
         visits_in_scope=_visits_in_scope(opps),
         statement_timeout_ms=space.statement_timeout_ms,
         opportunity_count=len(opps),
+        indicators=_indicator_reads(opps, text, semantic, planned["stored"]),
     )
     if not agent_sees_sensitive_rows(for_agent, opps):
         out = explaining.structure_only(out)

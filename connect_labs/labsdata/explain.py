@@ -11,6 +11,10 @@ SQL itself, into what an agent or a person needs before pressing Run:
   2026-12-02 timeout, ``engine.visits_cte``);
 - a rough time estimate and a verdict against the space's limit.
 
+A query over the ``sem_*`` relations names no form and still opens every one: labs writes the SQL
+that works the indicators out. ``service.explain`` counts the form fields that SQL reads and passes
+them as ``IndicatorReads``.
+
 The planner's cost cannot see where Data queries actually spend their time: unpacking
 ``form_json`` (each visit's whole form, stored compressed out of line). So the estimate
 counts form unpacks from the SQL (``query_advice``) and multiplies by the visits in scope,
@@ -19,6 +23,9 @@ toward "close" rather than "fits".
 """
 
 from __future__ import annotations
+
+import re
+from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
@@ -65,6 +72,18 @@ PLAN_NODE_FIELDS = (
 #: twelve separate reads 4.3 s, a count with no form read well under a second).
 SECONDS_PER_FORM_UNPACK = 9e-6
 SECONDS_PER_VISIT_ROW = 1e-6
+#: Working the indicators out from the visits: per visit, and per visit for each form field the SQL
+#: labs writes reads. Measured on labs 2027-01-01 over 60,622 visits with 11 to 379 fields read
+#: (1.4 s to 9.6 s): each of eleven queries took between two thirds and one and a half times this.
+SECONDS_PER_INDICATOR_VISIT = 1.9e-5
+SECONDS_PER_INDICATOR_FIELD = 3.7e-7
+#: The same from the rows the pipelines stored, which opens no form: about a second over those visits.
+SECONDS_PER_STORED_VISIT = 1.5e-5
+#: The rewrite when the time goes on working indicators out from the visits.
+FEWER_INDICATORS = (
+    "Labs opens every form to work these indicators out. Name only the indicators and columns you need "
+    "(WHERE indicator IN (...), never SELECT *): it then reads only the form fields those use."
+)
 #: Below this share of the limit a query "fits"; up to the limit it is "close".
 FITS_SHARE = 0.5
 
@@ -176,6 +195,24 @@ def form_unpacks(sql: str) -> int:
     return refs
 
 
+@dataclass(frozen=True)
+class IndicatorReads:
+    """What labs reads to work out the ``sem_*`` relations a query names."""
+
+    #: Form fields read per visit by the SQL labs writes; 0 when the values come from stored rows.
+    form_fields: int = 0
+
+    @classmethod
+    def of(cls, semantic_sql: str) -> IndicatorReads:
+        return cls(len(re.findall(r"\bform_json\b", semantic_sql)))
+
+    @property
+    def seconds_per_visit(self) -> float:
+        if not self.form_fields:
+            return SECONDS_PER_STORED_VISIT
+        return SECONDS_PER_INDICATOR_VISIT + self.form_fields * SECONDS_PER_INDICATOR_FIELD
+
+
 def verdict(seconds: float, limit_seconds: float, risky_shape: bool) -> str:
     if seconds > limit_seconds:
         return OVER
@@ -191,18 +228,25 @@ def explain(
     visits_in_scope: int,
     statement_timeout_ms: int,
     opportunity_count: int,
+    indicators: IndicatorReads | None = None,
 ) -> dict:
     """The plan and the SQL read into relations, plan shapes, an estimate and a verdict.
 
     ``visits_in_scope`` is how many visits ``visits`` holds for the selection (the cache's
-    own counts). The estimate is only as good as the per-unpack constant; the verdict is
+    own counts). ``indicators`` is what labs reads for the ``sem_*`` relations the SQL names, None
+    when it names none. The estimate is only as good as the measured constants; the verdict is
     raised to ``close`` by any plan shape that has made a Data query slow, and by pairwise
     or self-join patterns, which grow with the square of the data."""
     summary = summarise_plan(plan)
     unpacks = form_unpacks(sql)
-    seconds = visits_in_scope * (unpacks * SECONDS_PER_FORM_UNPACK + SECONDS_PER_VISIT_ROW)
+    per_visit = unpacks * SECONDS_PER_FORM_UNPACK + SECONDS_PER_VISIT_ROW
+    if indicators is not None:
+        per_visit += indicators.seconds_per_visit
+    seconds = visits_in_scope * per_visit
     limit = statement_timeout_ms / 1000
     hints = query_advice.advise(sql, opportunity_count=opportunity_count)
+    if indicators is not None and indicators.form_fields:
+        hints = [*hints, FEWER_INDICATORS]
     shape_warnings = []
     if summary.get("cache_seq_scans"):
         shape_warnings.append(
@@ -228,11 +272,13 @@ def explain(
         "estimate": {
             "visits_in_scope": visits_in_scope,
             "form_unpacks_per_visit": unpacks,
+            "form_fields_read_by_labs": indicators.form_fields if indicators else 0,
             "seconds": round(seconds, 1),
             "time_limit_seconds": round(limit, 1),
             "verdict": verdict(seconds, limit, risky),
             "basis": (
-                "Rough: visits in scope x times each form is unpacked x the measured unpack cost. The planner "
+                "Rough: visits in scope x times each form is unpacked x the measured unpack cost, plus the "
+                "form fields labs reads to work out any sem_* relation named. The planner "
                 "cannot see form unpacking, where Data queries spend their time; a pairwise or self-join "
                 "pattern or a bad plan shape raises the verdict to at least `close`."
             ),
