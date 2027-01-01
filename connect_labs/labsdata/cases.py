@@ -24,7 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import dictionary as dictionary_mod
-from . import lineage, spaces
+from . import lineage, semantic_relations, spaces
 from .models import DictionaryChange, DictionaryEntry, DictionaryFlag
 
 PREFIX = dictionary_mod.CASE_PREFIX
@@ -134,7 +134,7 @@ def compile_sql(caller, opened: spaces.OpenSpace, *, as_of: dt.date | None) -> d
         props_doc,
         registry,
         visit_sql,
-        as_of=f"DATE '{as_of.isoformat()}'" if as_of else "CURRENT_DATE",
+        as_of=semantic_relations.as_of_sql(as_of),
         llo_map=llo_map,
     )
     return {

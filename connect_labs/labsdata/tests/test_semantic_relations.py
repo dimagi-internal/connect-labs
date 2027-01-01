@@ -15,6 +15,8 @@ from unittest import mock
 
 import pytest
 
+from django.utils import timezone
+
 from connect_labs.labsdata import engine, semantic_relations
 from connect_labs.labsdata.scope import Opportunity
 from connect_labs.semantic.runtime import evaluate, evaluate_with_cases, load_deployment_facts, load_registry
@@ -324,6 +326,6 @@ def test_the_entity_relation_name_never_shadows_the_indicators():
 
 
 def test_as_of_sql():
-    assert semantic_relations.as_of_sql(None) == "CURRENT_DATE"
+    assert semantic_relations.as_of_sql(None) == f"DATE '{timezone.now().date().isoformat()}'"
     assert semantic_relations.as_of_sql("2026-04-01") == "DATE '2026-04-01'"
     assert semantic_relations.as_of_sql(dt.date(2026, 4, 1)) == "DATE '2026-04-01'"

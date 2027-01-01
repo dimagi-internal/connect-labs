@@ -34,6 +34,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.utils import timezone
+
 logger = logging.getLogger(__name__)
 
 #: Every semantic relation's name starts with this.
@@ -286,9 +288,10 @@ def named_in(sql: str, sem: SemanticRelations | None) -> bool:
 
 
 def as_of_sql(as_of: str | dt.date | None) -> str:
-    """The as-of date as SQL: a validated ``DATE 'YYYY-MM-DD'`` literal, else CURRENT_DATE."""
+    """The as-of date as SQL, a validated ``DATE 'YYYY-MM-DD'`` literal. None is today by the app's clock, never
+    the database's: the visits, the stored rows and the check that compares them must mean the same day."""
     if as_of in (None, ""):
-        return "CURRENT_DATE"
+        as_of = timezone.now().date()
     try:
         day = as_of if isinstance(as_of, dt.date) else dt.date.fromisoformat(str(as_of)[:10])
     except ValueError as e:
@@ -302,7 +305,7 @@ def _lit(value: Any) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def ctes(sem: SemanticRelations, opportunity_ids: list[int], *, as_of: str = "CURRENT_DATE", stored=None) -> str:
+def ctes(sem: SemanticRelations, opportunity_ids: list[int], *, as_of: str, stored=None) -> str:
     """The semantic relations as comma-led CTEs for ``engine.compose_query``'s WITH.
 
     No parameters: every literal is written by labs (validated ids, a validated date,

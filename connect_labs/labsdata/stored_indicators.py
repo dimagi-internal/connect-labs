@@ -567,8 +567,7 @@ def check(src: Sources, opps) -> dict:
 
     sem, rid = src.sem, src.model.row_id
     now = timezone.now()
-    # Today by the app's clock, as ``decide`` reads it: the database's own can be on another day.
-    today = semantic_relations.as_of_sql(now.date())
+    today = semantic_relations.as_of_sql(None)
     head, params = engine.visits_cte(opps)
     rows_sql, rows_params = rows_cte(src, opps, now)
     raw_cte = ",\nlabs_raw_visit_cache AS NOT MATERIALIZED (SELECT * FROM public.labs_raw_visit_cache)"
