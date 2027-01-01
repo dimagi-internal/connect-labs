@@ -68,12 +68,30 @@ def test_a_ratio_shows_its_group():
         ("SELECT username, COUNT(*) OVER () FROM visits", "window"),
         ("SELECT COUNT(*) FROM (SELECT username FROM visits) s", "one table"),
         ("SELECT COUNT(*) FROM visits GROUP BY username", "does not show its group"),
+        ("SELECT status, COUNT(*) FROM visits GROUP BY ROLLUP (status)", "subtotals"),
+        ("SELECT status, COUNT(*) FROM visits GROUP BY CUBE (status)", "subtotals"),
+        ("SELECT status, COUNT(*) FROM visits GROUP BY GROUPING SETS ((status), ())", "subtotals"),
+        # Postgres groups by the column, not by the result column that took its name.
+        ("SELECT lower(status) AS status, COUNT(*) FROM visits GROUP BY status", "two things"),
+        ("SELECT username AS status, COUNT(*) FROM visits GROUP BY status, username", "two things"),
+        ("SELECT lower(username) AS status, COUNT(*) FROM visits GROUP BY status, lower(username)", "two things"),
+        ("SELECT MAX(username) AS status, COUNT(*) FROM visits GROUP BY status", "two things"),
+        ("SELECT 1 AS status, COUNT(*) FROM visits GROUP BY status", "two things"),
     ],
 )
 def test_shapes_it_is_not_sure_of_are_refused_with_a_reason(sql, reason):
     with pytest.raises(drill.NotDrillable) as e:
         drill.shape(sql)
     assert reason in str(e.value)
+
+
+def test_a_group_by_a_result_columns_own_name_still_drills():
+    for sql in (
+        "SELECT form_json->'form'->>'@name' AS form, COUNT(*) FROM visits GROUP BY form",
+        "SELECT status AS status, COUNT(*) FROM visits GROUP BY status",
+        "SELECT date(visit_date) AS d, extract(dow from visit_date) AS w, COUNT(*) FROM visits GROUP BY d, w",
+    ):
+        assert drill.shape(sql).kinds[0] == "group"
 
 
 @pytest.fixture

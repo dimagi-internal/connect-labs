@@ -52,6 +52,12 @@ def _sem() -> semantic_relations.SemanticRelations:
     )
 
 
+def _as_a_run():
+    """The registry a run grades from: the documents as they are, not as ``_sem`` settles them.
+    No baby here has two visits on its first or latest day, where the two may rightly differ."""
+    return load_registry("kmc")
+
+
 def _query(sql: str, **kw):
     result = engine.run_query(OPPS, sql, max_rows=5000, semantic=_sem(), as_of=AS_OF, **kw)
     return [dict(zip(result.columns, row)) for row in result.rows]
@@ -72,7 +78,7 @@ def test_one_governed_number_both_ways(visit_cache):  # noqa: F811
         sem.pipeline_config,
         [OPP],
         extra_fields=sem.extra_fields,
-        registry_documents=(sem.props_doc, sem.indicators_doc),
+        registry_documents=_as_a_run(),
         scopes=["programme", "opportunity", "flw"],
         as_of=f"DATE '{AS_OF}'",
         llo_map=sem.llo_map,
@@ -102,6 +108,14 @@ def test_one_governed_number_both_ways(visit_cache):  # noqa: F811
     assert _close(started[0]["denominator"], by_grain[("programme", None)]["started_cases_denominator"])
 
 
+@pytest.mark.parametrize("nulls", ["", " NULLS LAST", " nulls first"])
+@pytest.mark.parametrize("way", ["", " ASC", " DESC"])
+def test_a_tie_is_settled_however_the_order_is_written(way, nulls):
+    settled = semantic_relations._settle_ties(f"(ARRAY_AGG(h ORDER BY visit_date{way}{nulls}))[1]")
+    assert settled == f"(ARRAY_AGG(h ORDER BY visit_date{way}{nulls}, visit_id{way}))[1]"
+    assert semantic_relations._settle_ties(settled) == settled
+
+
 def test_the_entity_relation_is_the_runs_case_list(visit_cache):  # noqa: F811
     """sem_baby holds exactly the cases evaluate_with_cases lists, property for property."""
     sem = _sem()
@@ -111,7 +125,7 @@ def test_the_entity_relation_is_the_runs_case_list(visit_cache):  # noqa: F811
         scopes=["programme"],
         case_fields={"reg_date": "reg_date", "first_visit": "first_visit"},
         extra_fields=sem.extra_fields,
-        registry_documents=(sem.props_doc, sem.indicators_doc),
+        registry_documents=_as_a_run(),
         as_of=f"DATE '{AS_OF}'",
         llo_map=sem.llo_map,
     )

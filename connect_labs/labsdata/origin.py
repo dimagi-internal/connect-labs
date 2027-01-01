@@ -25,6 +25,7 @@ _WHY = {
         "so the visits are used."
     ),
     "unsupported": "Part of this query is only ever worked out from the visits.",
+    "did_not_run": "Something went wrong in Labs reading the pipelines' rows, so this comes from the visits.",
     "differs": (
         "The workflow's pipelines record some values differently from the indicators' definitions ({apart}), "
         "so this comes from the visits."

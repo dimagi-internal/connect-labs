@@ -944,6 +944,10 @@ def _ask_for_check(caller: Caller, space: OpenSpace):
     return lambda src, st: stored_indicators.request_check(src, st, user, space)
 
 
+#: The next way reads more: it would take longer still, or need the same connection.
+_NOT_WORTH_ANOTHER_WAY = frozenset({"timeout", "busy"})
+
+
 def _from_stored_rows(run, decision):
     """``(result, decision)`` read from the pipelines' stored rows, or ``(None, decision)`` to read
     the visits: no plan, the statement did not run, or the rows were replaced while it did."""
@@ -955,11 +959,11 @@ def _from_stored_rows(run, decision):
             return result, decision
         return None, replace(decision, plan=None, reason="checking")
     except engine.QueryError as e:
-        if e.code == "timeout":  # the visits take longer still
+        if e.code in _NOT_WORTH_ANOTHER_WAY:
             raise
         # The visits decide whether the SQL is wrong: its error is the one to report.
         logger.info("labsdata: a query over stored indicators did not run (%s)", e.code)
-        return None, replace(decision, plan=None, reason="unsupported")
+        return None, replace(decision, plan=None, reason="did_not_run")
 
 
 def _run_indicators(run, decision, semantic, sql: str):
@@ -971,12 +975,17 @@ def _run_indicators(run, decision, semantic, sql: str):
             only = stored_indicators.from_visits(semantic, sql)
             result = run(stored=only) if only is not None else None
         except engine.QueryError as e:
-            if e.code == "timeout":
+            if e.code in _NOT_WORTH_ANOTHER_WAY:
                 raise
             logger.info("labsdata: a query over only its own fields did not run (%s)", e.code)
         except Exception:  # noqa: BLE001 -- every field answers
             logger.warning("labsdata: could not cut a query's fields to what it needs", exc_info=True)
-    return (run() if result is None else result), decision
+    if result is None:
+        result = run()
+    if decision is not None and decision.reason == "did_not_run":
+        # The SQL was right, so what labs wrote over the stored rows was not.
+        logger.warning("labsdata: a query over stored indicators did not run, and over the visits it did")
+    return result, decision
 
 
 def add_pipeline_fields(caller: Caller, space: OpenSpace, pipeline_id: int, names: list[str]) -> dict:

@@ -11,19 +11,22 @@ out every per-entity value BOTH ways over the data as it stands and keeps the on
 single entity. Everything above that level -- properties, indicators, grains, suppression -- is the
 same compiled SQL either way, so equal inputs give the same answer.
 
-The record of a check is keyed on exactly what it compared: the registry, each pipeline's
-configuration, and which copy of the visits and of each pipeline's rows was there. When any of them
+The record of a check is keyed on exactly what it compared: the registry, each pipeline's whole
+definition, and which copy of the visits and of each pipeline's rows was there. When any of them
 moves, the record no longer applies and queries read the visits until the next check. A value that
 depends on the report date is never taken from stored rows, and an ``as_of`` before the last visit
 reads the visits, because the stored rows were built from all of them.
 
-What a query needs is read from its SQL (``needs``), always erring towards "everything". If that is
-ever wrong the pruned statement lacks a column and fails, and ``service.query`` runs it live.
+What a query needs is read from its SQL (``needs``). A column it names and is not given makes the
+statement fail, and ``service.query`` then reads every field. One it reads without naming (a star, a
+position) or a row it counts would only change the answer, so whatever ``needs`` cannot follow with
+certainty needs everything.
 """
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import functools
 import hashlib
@@ -42,7 +45,7 @@ from . import engine, pipelines, semantic_relations
 logger = logging.getLogger(__name__)
 
 #: Part of every record's key: raise it when what is compared, or how, changes.
-CHECK_VERSION = 3
+CHECK_VERSION = 4
 CHECK_TIMEOUT_MS = 180_000
 #: A record outlives the longest a pipeline's rows are held (a working day).
 RECORD_SECONDS = 26 * 3600
@@ -135,14 +138,28 @@ class Sources:
     def visit_columns(self) -> dict[str, Any]:
         return {c.name: c for c in self.model.visit_columns}
 
+    @functools.cached_property
+    def lookup_columns(self) -> set[str]:
+        """The visit columns drawn from another pipeline's own rows."""
+        near = {lookup.near_other.name for lookup in self.model.lookups if lookup.near_other}
+        return near.union(*(lookup.fields for lookup in self.model.lookups))
+
+    @functools.cached_property
+    def pipeline_fields(self) -> set[str]:
+        """What the extraction itself makes, before the registry's visit columns are added."""
+        fields = getattr(self.sem.pipeline_config, "fields", None) or []
+        return {f.name for f in fields} | set(self.sem.extra_fields or {}) | set(_VISIT_BASE)
+
     def fields_of(self, columns, _seen: frozenset = frozenset()) -> set[str] | None:
         """The pipeline fields (and base columns) behind some visit columns; None when one is
-        worked out across visits, or joined from another pipeline."""
+        worked out across visits, or joined from another pipeline's rows."""
         from connect_labs.semantic.layer1 import _reads
         from connect_labs.semantic.model import WINDOW_KINDS
 
         out: set[str] = set()
         for name in columns:
+            if name in self.lookup_columns:
+                return None
             col = self.visit_columns.get(name)
             if col is None or name in _seen:
                 out.add(name)
@@ -152,7 +169,8 @@ class Sources:
             below = self.fields_of(_reads(col), _seen | {name})
             if below is None:
                 return None
-            out |= below
+            # A visit column reads the pipeline's own field, even one another visit column hides.
+            out |= below | (_reads(col) & self.pipeline_fields)
         return out
 
     def columns_behind(self, columns) -> set[str]:
@@ -216,6 +234,10 @@ def sources(sem, relations) -> Sources | None:
     if sem is None or not relations or legacy.predates_model(sem.props_doc):
         return None
     model = resolve_model(sem.props_doc)
+    # Rows stored per visit are kept unfiltered: the pipeline's filter is applied when they are read,
+    # and nothing here applies it.
+    if _filtered_when_read(sem.pipeline_config):
+        return None
     entity = next((r for r in relations if r.stage == "entity" and r.alias == model.entity_pipeline), None)
     if entity is not None and getattr(sem.pipeline_config, "linking_field", None) != model.key:
         entity = None
@@ -229,6 +251,12 @@ def sources(sem, relations) -> Sources | None:
     keyed.sort(key=lambda r: r.alias not in named)
     visit = keyed[0] if keyed else None
     return Sources(sem, model, entity, visit) if entity or visit else None
+
+
+def _filtered_when_read(config) -> bool:
+    from connect_labs.labs.analysis.config import CacheStage
+
+    return bool(getattr(config, "filters", None)) and config.terminal_stage != CacheStage.ENTITY
 
 
 # --- the stored rows as Layer 1 and the entity rows ------------------------------------------
@@ -468,10 +496,28 @@ def _served(model, opp_ids, **where) -> dict[int, dict]:
     return out
 
 
+#: Set while a pipeline is read, not part of what its values mean.
+_NOT_DEFINITION = frozenset({"api_key", "bearer_token", "authorization", "resolved_config_hash", "feeds_joins"})
+
+
+def _definition(value):
+    """A pipeline's configuration, whole, as plain data. ``get_config_hash`` leaves out what does not
+    change a pipeline's own stored rows (its row filter), and the visits' answer depends on that too."""
+    from connect_labs.labs.analysis.utils import function_identity
+
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        names = [f.name for f in dataclasses.fields(value) if f.name not in _NOT_DEFINITION]
+        return {n: _definition(getattr(value, n)) for n in names}
+    if isinstance(value, dict):
+        return {str(k): _definition(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_definition(v) for v in value]
+    return function_identity(value) if callable(value) else value
+
+
 def state(src: Sources, opps, now=None) -> State:
     from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
     from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
-    from connect_labs.labs.analysis.utils import get_config_hash
 
     now = now or timezone.now()
     ids = sorted(int(o.id) for o in opps)
@@ -497,11 +543,9 @@ def state(src: Sources, opps, now=None) -> State:
         if rows:
             built_at[rel.name] = min(r["first"] for r in rows.values()).isoformat()
         copies[f"{rel.pipeline_id}:{rel.config_hash}"] = _copies(rows)
-    extra = {
-        k: get_config_hash(c) for k, c in (src.sem.extra_fields or {}).items() if hasattr(c, "fields")
-    }  # a lookup's configurations are not single fields; nothing reading one is taken from stored rows
+    read = [_definition(src.sem.pipeline_config), _definition(src.sem.extra_fields or {})]  # lookups' too
     parts = json.dumps(
-        [CHECK_VERSION, ids, copies, src.sem.props_doc, get_config_hash(src.sem.pipeline_config), extra],
+        [CHECK_VERSION, ids, copies, src.sem.props_doc, read],
         sort_keys=True,
         default=str,
     )
@@ -668,7 +712,8 @@ class Needs:
 
 
 def needs(sql: str, sem) -> Needs:
-    """What ``sql`` reads of ``sem``'s relations. Anything not plainly narrower is everything."""
+    """What ``sql`` reads of ``sem``'s relations. Anything not plainly narrower is everything: a
+    query given too little may run and answer wrongly."""
     import sqlglot
     from sqlglot import exp
 
@@ -681,6 +726,8 @@ def needs(sql: str, sem) -> Needs:
     if any((c.alias or "").lower() in sem.names for c in tree.find_all(exp.CTE)):
         return everything
     if any(str(j.args.get("method") or "").upper() == "NATURAL" for j in tree.find_all(exp.Join)):
+        return everything
+    if not _followed(tree, sem):
         return everything
     measures: frozenset | None = frozenset()
     columns: frozenset | None = frozenset()
@@ -699,6 +746,37 @@ def needs(sql: str, sem) -> Needs:
         elif columns is not None:
             columns = names
     return Needs(measures, columns)
+
+
+def _followed(tree, sem) -> bool:
+    """Whether every read of ``sem``'s relations is by a name this module can match to them."""
+    from sqlglot import exp
+
+    if not isinstance(tree, exp.Query):
+        return False
+    named = {n.lower() for n in sem.names}
+    known = {c["name"].lower() for c in semantic_relations.entity_columns(sem)}
+    entities = {sem.entity.lower()}
+    for i in tree.find_all(exp.Identifier):
+        if i.name.lower() in named and not isinstance(i.parent, exp.Table) and i.arg_key != "table":
+            return False  # neither a relation nor a column's qualifier: ``TABLE sem_baby``
+    for alias in tree.find_all(exp.TableAlias):
+        if isinstance(alias.this, exp.Identifier) and alias.this.quoted:
+            return False  # "I" and i are two relations
+    for sub in tree.find_all(exp.Subquery):
+        if sub.alias and not isinstance(sub.this, exp.Select | exp.SetOperation):
+            return False  # (a JOIN b) x: x.* is their columns
+    for table in tree.find_all(exp.Table):
+        if table.name.lower() in named:
+            if table.args.get("alias") and table.args["alias"].columns:
+                return False  # b(id, x): columns by position
+            if table.name.lower() == sem.entity.lower():
+                entities.add((table.alias or table.name).lower())
+    # b.to_jsonb is to_jsonb(b): the whole row.
+    return not any(
+        c.table.lower() in entities and not isinstance(c.this, exp.Star) and c.name.lower() not in known
+        for c in tree.find_all(exp.Column)
+    )
 
 
 def _whole_row(tree, select, alias: str, name: str) -> bool:
@@ -967,7 +1045,7 @@ class Decision:
 
     plan: Plan | None
     #: stored, or why not: unavailable, not_built, checking, failed, as_of, not_stored, differs,
-    #: unsupported.
+    #: unsupported, did_not_run.
     reason: str
     state: State | None = None
     src: Sources | None = None
@@ -1079,6 +1157,13 @@ def addable(src: Sources) -> set[str]:
 
     config = src.sem.pipeline_config
     return {f.name for f in getattr(config, "fields", None) or [] if field_value_sql(config, f.name) is not None}
+
+
+def suggestible(src: Sources) -> set[str]:
+    """Every field some ``suggestion`` could name: one that, copied across, gives an indicator's value."""
+    offered = addable(src)
+    lacking = [src.visit_fields_missing(leaf) or set() for leaf in src.leaves]
+    return set().union(*(fields for fields in lacking if fields <= offered))
 
 
 def entity_pipeline(src: Sources) -> dict | None:

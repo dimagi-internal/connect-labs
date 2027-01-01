@@ -272,6 +272,84 @@ def test_a_check_counts_only_for_the_copy_it_compared(selection):
     assert stored_indicators.decide(selection, SQL).reason == "checking"
 
 
+def _edited(what: str, sem):
+    """``sem`` before and after one edit to a definition it reads."""
+
+    def field(**change):
+        config = sem.pipeline_config
+        fields = [replace(f, **change) if f.name == "birth_weight_g" else f for f in config.fields]
+        return replace(sem, pipeline_config=replace(config, fields=fields))
+
+    if what == "transform":  # one shape, so one bytecode
+        return field(transform=lambda x: int(float(x)) if x else None), field(
+            transform=lambda x: round(float(x)) if x else None
+        )
+    if what == "a field's own condition":
+        return sem, field(filter_path="form.x", filter_value="yes")
+    if what == "registry":
+        aggregates = [*sem.props_doc["aggregates"], {"name": "any_visit", "sql": "COUNT(*)"}]
+        return sem, replace(sem, props_doc={**sem.props_doc, "aggregates": aggregates})
+    if what == "another pipeline's filter":
+        weights = replace(sem.extra_fields["weight_g"], filters={"status": ["approved"]})
+        return sem, replace(sem, extra_fields={"weight_g": weights})
+    return sem, replace(sem, extra_fields={**sem.extra_fields, "@lookups": {"homes": sem.pipeline_config}})
+
+
+@pytest.mark.parametrize(
+    "what", ["transform", "a field's own condition", "registry", "another pipeline's filter", "lookup"]
+)
+def test_a_check_does_not_count_once_a_definition_is_edited(selection, what):
+    """The pipelines' rows are untouched, so only the definition can say the comparison is old."""
+    selection.semantic, edited = _edited(what, selection.semantic)
+    stored_indicators.run_check(selection)
+    assert stored_indicators.decide(selection, SQL).plan is not None
+    selection.semantic = edited
+    assert stored_indicators.decide(selection, SQL).reason == "checking"
+
+
+def _visit_quality(selection, filters):
+    """A registry whose entity pipeline stores one row per visit."""
+    from connect_labs.semantic.model import resolve_model
+
+    props, inds = load_registry("visit_quality")
+    model = resolve_model(props, inds)
+    weights = replace(selection.semantic.extra_fields["weight_g"], filters=filters)
+    sem = replace(
+        selection.semantic,
+        props_doc=props,
+        indicators_doc=inds,
+        llo_map={},
+        settings={},
+        pipeline_config=weights,
+        extra_fields={},
+        entity=f"sem_{model.entity_name}",
+        entity_label=model.entity_name,
+        row_id=model.row_id,
+        _catalog=None,
+    )
+    relations = [r for r in selection.relations if r.stage == "visit_level"]
+    return SimpleNamespace(**{**vars(selection), "semantic": sem, "relations": relations}), model
+
+
+def test_a_filter_added_after_the_check_is_never_missed(selection):
+    """Rows stored per visit are kept unfiltered, and the pipeline's filter applied when they are
+    read: a check made before the filter must not vouch for them after it."""
+    chosen, model = _visit_quality(selection, {})
+    RawVisitCache.objects.filter(username="ravi").update(status="rejected")
+    stored_indicators.run_check(chosen)
+    sql = f"SELECT COUNT(*) AS n FROM {chosen.semantic.entity}"
+    assert stored_indicators.decide(chosen, sql).plan is not None
+    filtered, _ = _visit_quality(selection, {"status": ["approved"]})
+    assert stored_indicators.decide(filtered, sql).reason == "unavailable"
+
+    def key(c):
+        return stored_indicators.state(
+            stored_indicators.Sources(c.semantic, model, None, c.relations[0]), c.opportunities
+        ).key
+
+    assert key(filtered) != key(chosen)
+
+
 def test_rows_replaced_while_it_runs_are_not_recorded(selection):
     real = stored_indicators.check
 
@@ -306,13 +384,14 @@ def test_a_statement_that_does_not_run_over_stored_rows_runs_over_the_visits(sel
         raise engine.QueryError("invalid_sql", "column does not exist")
 
     result, after = service._from_stored_rows(run, decision)
-    assert result is None and after.plan is None and after.reason == "unsupported"
+    assert result is None and after.plan is None and after.reason == "did_not_run"
+    assert "went wrong" in origin.of(selection, {"sem_baby"}, [], after)["indicators"]["why"]
 
-    def slow(**kw):
-        raise engine.QueryError("timeout", "too long")
-
-    with pytest.raises(engine.QueryError):  # the visits would take longer still
-        service._from_stored_rows(slow, decision)
+    for code in ("timeout", "busy"):  # the visits would take longer still, or find no connection either
+        tried = mock.Mock(side_effect=engine.QueryError(code, "not now"))
+        with pytest.raises(engine.QueryError, match="not now"):
+            service._run_indicators(tried, decision, selection.semantic, SQL)
+        assert tried.call_count == 1
 
 
 def test_rows_just_built_are_never_joined_row_by_row(selection):
@@ -406,6 +485,27 @@ def test_a_query_is_answered_the_quickest_way_that_works(selection):
         assert result == "rows" and tried == ways
 
 
+def test_stored_rows_that_fail_where_the_visits_answer_are_labs_fault_and_logged_so(selection, caplog):
+    stored_indicators.run_check(selection)
+
+    def run(stored=None):
+        if isinstance(stored, stored_indicators.Plan) or wrong_sql:
+            raise engine.QueryError("invalid_sql", "no")
+        return "rows"
+
+    def warned():
+        caplog.clear()
+        return service._run_indicators(run, stored_indicators.decide(selection, SQL), selection.semantic, SQL)
+
+    wrong_sql = False
+    assert warned()[1].reason == "did_not_run"
+    assert [r.name for r in caplog.records if r.levelname == "WARNING"] == [service.__name__]
+    wrong_sql = True  # the person's own mistake: their error, and nothing for labs to fix
+    with pytest.raises(engine.QueryError):
+        warned()
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
 def test_two_visits_on_one_day_are_put_in_visit_id_order(selection):
     """The latest visit's answer, when the latest day has several: the highest visit id's, as a
     pipeline's ``last`` is, whatever else the query reads."""
@@ -432,6 +532,44 @@ def test_a_pipelines_own_row_filter_is_kept(selection):
     assert field in [f.name for f in only.sem.pipeline_config.fields]
     kept = _rows(chosen, SQL + " ORDER BY 1", stored=only)
     assert kept == _rows(chosen, SQL + " ORDER BY 1") and 0 < len(kept) < len(everyone)
+
+
+def test_a_visit_column_named_as_the_field_it_hides_keeps_the_field(selection):
+    """A registry's visit column reads the pipeline's fields, never its other visit columns. Cut, an
+    optional one read NULL for a field that was there under another column's name."""
+    props = selection.semantic.props_doc
+    columns = [
+        {"name": "kmc_hours_total", "sql": "kmc_hours_mean"},
+        {"name": "hours2", "optional": True, "sql": "kmc_hours_total * 2"},
+    ]
+    props = {
+        **props,
+        "visit_columns": [*(props.get("visit_columns") or []), *columns],
+        "aggregates": [*props["aggregates"], {"name": "h2", "sql": "MAX(hours2)"}],
+    }
+    sem = replace(selection.semantic, props_doc=props)
+    chosen = SimpleNamespace(**{**vars(selection), "semantic": sem})
+    sql = "SELECT COUNT(h2) AS n, SUM(h2) AS h FROM sem_baby"
+    whole = _rows(chosen, sql)
+    assert whole[0]["n"] and _rows(chosen, sql, stored=stored_indicators.from_visits(sem, sql)) == whole
+
+
+def test_nothing_drawn_from_a_lookup_is_taken_from_stored_rows(selection):
+    """Its rows are another source's, and which copy of them was compared is not in the record."""
+    sem = selection.semantic
+    lookup = {
+        "pipeline": "children",
+        "on": "baby_case_id",
+        "key": "baby_case_id",
+        "fields": {"home_visits": "home_visits"},
+    }
+    props = {**sem.props_doc, "pipelines": {**sem.props_doc["pipelines"], "lookups": {"homes": lookup}}}
+    props["aggregates"] = [*props["aggregates"], {"name": "homes", "sql": "MAX(home_visits)"}]
+    relations = [replace(r, field_names=(*r.field_names, "home_visits")) for r in selection.relations]
+    src = stored_indicators.sources(replace(sem, props_doc=props), relations)
+    assert "home_visits" in {n for lk in src.model.lookups for n in lk.fields}
+    assert src.fields_of({"home_visits"}) is None
+    assert "homes" not in stored_indicators.candidates(src, {"home_visits": "numeric"}, {"homes": "numeric"})
 
 
 def test_a_query_that_needs_everything_leaves_nothing_out(selection):
@@ -516,9 +654,34 @@ def test_the_person_adds_the_suggested_field_word_for_word(selection, pipelines,
     assert [f["name"] for f in WEIGHT_SERIES_SCHEMA["fields"]] == before
 
 
+def test_adding_a_field_that_is_already_there_writes_and_records_nothing(
+    selection, pipelines, django_user_model, monkeypatch
+):
+    user = django_user_model.objects.create(username="twice")
+    fuller = {**WEIGHT_SERIES_SCHEMA, "fields": [*WEIGHT_SERIES_SCHEMA["fields"], {"name": "death_visits"}]}
+    monkeypatch.setattr(
+        pipelines,
+        "get_definition",
+        lambda self, pid: SimpleNamespace(
+            id=pid, name=str(pid), schema=fuller if pid == WEIGHTS else CASE_PROPERTIES_SCHEMA
+        ),
+    )
+    with mock.patch.object(pipeline_fields, "record") as recorded:
+        assert _add(selection, user, ["death_visits"])["added"] == []
+    assert not pipelines.saved and not recorded.called
+
+
 def test_nothing_else_can_be_added_and_connect_decides_who_may(selection, pipelines, django_user_model):
     user = django_user_model.objects.create(username="reader")
-    for names, pid in ((["made_up"], WEIGHTS), ([], WEIGHTS), (["death_visits"], CHILDREN)):
+    # In the other pipeline, but no indicator would gain by it, so nothing suggests it.
+    src = stored_indicators.sources(selection.semantic, selection.relations)
+    unasked = sorted(stored_indicators.addable(src) - stored_indicators.suggestible(src))[0]
+    for names, pid in (
+        (["made_up"], WEIGHTS),
+        ([], WEIGHTS),
+        (["death_visits"], CHILDREN),
+        (["death_visits", unasked], WEIGHTS),
+    ):
         with pytest.raises(engine.QueryError) as refused:
             _add(selection, user, names, pid)
         assert refused.value.code == "not_offered"
@@ -583,6 +746,25 @@ def test_a_query_that_names_its_indicators_needs_those(sql, sem):
 )
 def test_a_query_that_may_read_a_whole_row_needs_every_column(sql, sem):
     assert stored_indicators.needs(sql, sem).columns is None
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT y, COUNT(*) AS n FROM sem_baby AS b(id, x, y) GROUP BY 1",
+        "SELECT x.* FROM (sem_baby b CROSS JOIN (SELECT 1 AS one) o) x",
+        "SELECT x.n FROM ((SELECT 1 AS n) p JOIN sem_baby b ON TRUE) x",
+        'SELECT "B".* FROM sem_baby "B"',
+        "SELECT b.to_jsonb FROM sem_baby b",
+        "SELECT x FROM (TABLE sem_baby) x",
+        "TABLE sem_baby",
+        "SELECT COUNT(*) FROM sem_indicators \"I\" CROSS JOIN sem_indicators i WHERE i.indicator = 'X'",
+        "SELECT v FROM sem_indicators AS i(indicator, v) WHERE indicator = 'X'",
+    ],
+)
+def test_a_query_that_cannot_be_followed_needs_everything(sql, sem):
+    """Each ran over a cut relation without an error, and gave another answer."""
+    assert stored_indicators.needs(sql, sem) == stored_indicators.Needs(None, None)
 
 
 def test_a_query_that_names_its_columns_needs_those(sem):
