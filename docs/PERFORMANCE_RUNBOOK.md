@@ -910,8 +910,22 @@ use the same `labs-jj-postgres`. So answer "which service?" from metrics before 
     --query 'services[0].events[0:8].[createdAt,message]' --output text
   ```
 
-  The stop **reason** (`describe-tasks`, exit code 137 + `OutOfMemoryError`) needs `labs` SSO and
-  ages out about an hour after the stop, so start that login as soon as a death shows up.
+  The stop **reason** is kept in `/labs-jj/observe/ecs-events` (no SSO, and it does not age out
+  after an hour as `describe-tasks` does). Logs Insights, over the page and the days before it:
+
+  ```
+  filter @message like /task_stopped/ and @message like /service:<svc>/
+    and @message not like /ServiceSchedulerInitiated/
+  | fields time, task_definition, stop_code, containers.0.exit_code, containers.0.reason
+  | sort time desc | limit 20
+  ```
+
+  `ServiceSchedulerInitiated` is a deploy or a replacement, not a crash. Exit code 137 with
+  `OutOfMemoryError` is a task that ran out of memory: read `MemoryUtilization` (Maximum, 60 s) for
+  the minute it stepped up, then the requests of that minute in `/labs-jj/observe/alb-requests`, by
+  `received_bytes` and `sent_bytes` as well as time. The requests answered 502 on the dead `target`
+  start with the one it was serving when it died. (2027-01-01: canopy-web, twice in six minutes; large uploads, each
+  one fast, so a search for slow requests shows nothing.)
 
 - **canopy-web slow** (`labs-jj-canopy-web-p95-slow`): name the route. Logs Insights on
   `/labs-jj/observe/alb-requests` (`labs-observe`, no SSO) over the page's 15 minutes:
