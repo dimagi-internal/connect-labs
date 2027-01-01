@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-
 from django.utils import timezone
 
 from connect_labs.labsdata import engine, semantic_relations
