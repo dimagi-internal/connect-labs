@@ -35,6 +35,11 @@ eligible-FLW and mother-registration pipelines (cchq_cases) are NOT cut off
 -- registration happens once, so there is no "recent window" to apply there,
 and case-type queries are small regardless.
 
+The live dashboard (workflow 28590 on opp 765) is edited in labs; this
+template was last synced from it on 2026-12-14 (render code version 229 and
+all 17 of its pipelines). Re-sync before changing either here, or a new
+instance seeded from this file will lack the live work.
+
 Other derived columns computed client-side because the pipeline engine's
 window_fields can't express expanding-window computations today (only
 "lag_haversine" is implemented -- see
@@ -306,6 +311,86 @@ _VISIT_FIELDS = [
         ],
         "aggregation": "first",
     },
+    # Build 30+ document block: one document photo per visit, the FLW picks
+    # which document it is (ANC card, immunization card, birth certificate,
+    # other). Earlier builds had separate ANC-card / birth-certificate photos
+    # in additional_visit_verification_block (the two fields above).
+    {
+        "name": "document_provided",
+        "path": "form.documents_verification.document_provided_verification",
+        "aggregation": "first",
+    },
+    {"name": "document_selection", "path": "form.documents_verification.document_selection", "aggregation": "first"},
+    {
+        "name": "document_other_specify",
+        "path": "form.documents_verification.specify_the_other_document",
+        "aggregation": "first",
+    },
+    {
+        # The form's own photo outcome ('Pending' once a photo is taken),
+        # whichever document was chosen; build 30+ paths first, then the
+        # earlier builds' separate ANC-card / birth-certificate fields.
+        "name": "document_photo_outcome",
+        "paths": [
+            "form.documents_verification.capture_anc_card_visit_verification",
+            "form.documents_verification.capture_immunization_card_visit_verification",
+            "form.documents_verification.capture_other_document_visit_verification",
+            "form.documents_verification.capture_birth_certificate_visit_verification",
+            "form.additional_visit_verification_block.capture_anc_card_visit_verification",
+            "form.additional_visit_verification_block.capture_birth_certificate_visit_verification",
+        ],
+        "aggregation": "first",
+    },
+    {
+        "name": "reg_date_equal_to_anc_date",
+        "path": "form.show_verification_based_on_form_linking.reg_date_equal_to_anc_date",
+        "aggregation": "first",
+    },
+    {
+        "name": "hide_verification",
+        "path": "form.show_verification_based_on_flw_home_gps.hide_verification",
+        "aggregation": "first",
+    },
+    {
+        "name": "gps_fail_category",
+        "path": "form.gps_verification.location_check.gps_fail_category",
+        "aggregation": "first",
+    },
+    {
+        "name": "home_gps_within_range",
+        "path": "form.gps_verification.location_check.home_gps_within_range",
+        "aggregation": "first",
+    },
+    {
+        "name": "flw_home_gps_within_range",
+        "path": "form.gps_verification.location_check.flw_home_gps_within_range",
+        "aggregation": "first",
+    },
+    {
+        "name": "gps_far_reason",
+        "path": "form.gps_verification.location_check.select_the_reason_for_location_mismatch_far_from_flw_home",
+        "aggregation": "first",
+    },
+    {
+        "name": "gps_near_reason",
+        "path": (
+            "form.gps_verification.location_check."
+            "why_are_you_within_20_m_of_your_own_home_location_during_this_visit"
+        ),
+        "aggregation": "first",
+    },
+    {
+        "name": "reported_app_gps_issue",
+        "path": "form.calibration_properties.reported_app_gps_issue",
+        "aggregation": "first",
+    },
+    {
+        "name": "count_times_gps_failed",
+        "path": "form.calibration_properties.count_times_gps_failed",
+        "aggregation": "first",
+        "transform": "int",
+    },
+    {"name": "calib_status", "path": "form.calibration_properties.calib_status", "aggregation": "first"},
 ]
 
 _VISIT_FORM_NAMES = [
@@ -474,6 +559,187 @@ PROD_MOTHER_REGISTRATION_SCHEMA = {
     ],
 }
 
+# ---------------------------------------------------------------------------
+# Photo audits, GPS calibration, limits, pay status and relearn tasks
+# ---------------------------------------------------------------------------
+
+# Human photo-review counts per audited visit, from Labs image audits of this
+# opportunity; xform_id is matched to a visit's form_instance_id. Applied in
+# the render code's applyPhotoAudit(): a decided audit changes a visit's Final
+# verification outcome only when the form left it at Pending Audit.
+PHOTO_AUDITS_SCHEMA = {
+    "data_source": {"type": "labs_audits"},
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "n_pass", "path": "audit.n_pass", "transform": "int", "aggregation": "sum"},
+        {"name": "n_fail", "path": "audit.n_fail", "transform": "int", "aggregation": "sum"},
+        {"name": "n_duplicate_fake", "path": "audit.n_duplicate_fake", "transform": "int", "aggregation": "sum"},
+        {"name": "n_pending", "path": "audit.n_pending", "transform": "int", "aggregation": "sum"},
+        {"name": "n_decided", "path": "audit.n_decided", "transform": "int", "aggregation": "sum"},
+        {"name": "xform_id", "path": "audit.xform_id", "aggregation": "first"},
+    ],
+}
+
+# The FLW Home GPS Recording form: each FLW's own home GPS point and the
+# calibration round counters (blank on the initial capture).
+FLW_CALIBRATION_SCHEMA = {
+    "data_source": {"type": "cchq_forms", "form_name": "FLW Home GPS Recording", "app_id_source": "opportunity"},
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "form_instance_id", "path": "form.meta.instanceID", "aggregation": "first"},
+        {"name": "submitted_at", "path": "form.meta.timeEnd", "aggregation": "first"},
+        {
+            "name": "app_build_version",
+            "path": "form.meta.app_build_version",
+            "transform": "int",
+            "aggregation": "first",
+        },
+        {
+            "name": "at_own_home",
+            "path": "form.gps_capture.confirm_that_you_are_at_your_own_home",
+            "aggregation": "first",
+        },
+        {
+            "name": "home_gps_point",
+            "paths": ["form.gps_capture.normalized_location", "form.gps_properties.flw_home_gps_location"],
+            "aggregation": "first",
+        },
+        {
+            "name": "gps_accuracy_m",
+            "path": "form.gps_capture.current_accuracy",
+            "transform": "float",
+            "aggregation": "first",
+        },
+        {"name": "round_number_optional", "path": "form.capture_count.round_number_optional", "aggregation": "first"},
+        {"name": "round_number_required", "path": "form.capture_count.round_number_required", "aggregation": "first"},
+        {
+            "name": "total_location_captures",
+            "path": "form.capture_count.count_of_total_location_captures",
+            "aggregation": "first",
+        },
+    ],
+}
+
+# Visits that count toward each FLW's Connect visit limit (every status except
+# over_limit): MBW visits are deliver unit 1707, bonus visits 1708.
+FLW_VISITS_USED_SCHEMA = {
+    "data_source": {"type": "connect_csv"},
+    "grouping_key": "username",
+    "linking_field": "flw",
+    "terminal_stage": "entity",
+    "filters": {"status": ["approved", "rejected", "pending", "duplicate"]},
+    "fields": [
+        {"name": "flw", "path": "username", "aggregation": "first"},
+        {
+            "name": "mbw_visits_used",
+            "path": "deliver_unit_id",
+            "aggregation": "count",
+            "filter_path": "deliver_unit_id",
+            "filter_value": "1707",
+        },
+        {
+            "name": "bonus_visits_used",
+            "path": "deliver_unit_id",
+            "aggregation": "count",
+            "filter_path": "deliver_unit_id",
+            "filter_value": "1708",
+        },
+    ],
+}
+
+# Each FLW's own Connect visit limit for payment unit 994 (MBW visit) and 995
+# (bonus). Shared with the MBW V1 semantic layer.
+FLW_LIMITS_SCHEMA = {
+    "data_source": {"type": "connect_export", "endpoint": "user_data"},
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "flw_username", "path": "user_data.username", "aggregation": "first"},
+        {
+            "name": "limit_994",
+            "path": "user_data.claim_limits[payment_unit=994].max_visits",
+            "transform": "int",
+            "aggregation": "first",
+        },
+        {
+            "name": "limit_995",
+            "path": "user_data.claim_limits[payment_unit=995].max_visits",
+            "transform": "int",
+            "aggregation": "first",
+        },
+    ],
+}
+
+# Each FLW's mother registration limit, from their commcare-user case.
+FLW_REG_LIMITS_SCHEMA = {
+    "data_source": {"type": "cchq_cases", "case_type": "commcare-user"},
+    "grouping_key": "entity_id",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "flw_username", "path": "case.case_name", "aggregation": "first"},
+        {"name": "reg_limit", "path": "case.properties.mother_reg_limit", "transform": "int", "aggregation": "first"},
+        {"name": "reg_count", "path": "case.properties.count_reg_after_28_june", "aggregation": "first"},
+        {"name": "reg_count_raw", "path": "properties.count_reg_after_28_june", "aggregation": "first"},
+        {"name": "flw_owner_id", "path": "case.owner_id", "aggregation": "first"},
+        {"name": "flw_hq_user_id", "path": "case.properties.hq_user_id", "aggregation": "first"},
+    ],
+}
+
+# Mother cases' owner and registration date, to count each FLW's registrations
+# on or after 28 June 2026 (count_reg_after_28_june does not reach Labs).
+MOTHER_REGS_BY_FLW_SCHEMA = {
+    "data_source": {"type": "cchq_cases", "case_type": "mother"},
+    "grouping_key": "entity_id",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "mother_owner_id", "path": "case.owner_id", "aggregation": "first"},
+        {"name": "mother_opened_by", "path": "case.opened_by", "aggregation": "first"},
+        {"name": "registration_datetime", "path": "case.date_opened", "aggregation": "first"},
+    ],
+}
+
+# Which Labs audit sessions each audited visit is in (Audit Queue tab).
+AUDIT_SESSIONS_BY_VISIT_SCHEMA = {
+    "data_source": {"type": "labs_audits"},
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "xform_id", "path": "audit.xform_id", "aggregation": "first"},
+        {"name": "session_ids", "path": "audit.session_ids", "aggregation": "first"},
+        {"name": "audited_visit_date", "path": "visit_date", "aggregation": "first"},
+        {"name": "n_images", "path": "audit.n_images", "transform": "int", "aggregation": "first"},
+    ],
+}
+
+# The app's own Pay/Reject per verification visit, beside its Connect status.
+PAY_STATUS_BY_VISIT_SCHEMA = {
+    "data_source": {"type": "connect_csv"},
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "filters": {"app_pay_status": ["Pay", "Reject"]},
+    "fields": [
+        {"name": "xform_id", "path": "form.meta.instanceID", "aggregation": "first"},
+        {"name": "app_pay_status", "path": "form.verification_properties.visit_pay_status", "aggregation": "first"},
+    ],
+}
+
+# Tasks assigned to FLWs in Connect (GPS relearn, document photo relearn...).
+RELEARN_TASKS_SCHEMA = {
+    "data_source": {"type": "connect_export", "endpoint": "assigned_tasks"},
+    "grouping_key": "assigned_task.id",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "username", "path": "assigned_task.username", "aggregation": "first"},
+        {"name": "task_name", "path": "assigned_task.task_type_name", "aggregation": "first"},
+        {"name": "status", "path": "assigned_task.status", "aggregation": "first"},
+        {"name": "due_date", "path": "assigned_task.due_date", "aggregation": "first"},
+        {"name": "date_created", "path": "assigned_task.date_created", "aggregation": "first"},
+        {"name": "completed_at", "path": "assigned_task.completed_at", "aggregation": "first"},
+    ],
+}
+
 # Alias names are read directly by RENDER_CODE (VISIT_PIPELINE_ALIASES and the
 # eligible_flws_prod pair) to merge the six visit pipelines and the
 # FLW-eligibility gate -- keep them in sync. Aliases keep their historical
@@ -545,6 +811,60 @@ PIPELINE_SCHEMAS = [
         ),
         "schema": PROD_MOTHER_REGISTRATION_SCHEMA,
     },
+    {
+        "alias": "photo_audits_prod",
+        "name": "MBW Visit Verification — Photo audit results (production)",
+        "description": "One row per audited visit with its human photo-review counts and CommCare form id.",
+        "schema": PHOTO_AUDITS_SCHEMA,
+    },
+    {
+        "alias": "flw_calibration_prod",
+        "name": "MBW Visit Verification — FLW home GPS calibration (production)",
+        "description": "FLW Home GPS Recording submissions: each FLW's home GPS point, accuracy, calibration rounds.",
+        "schema": FLW_CALIBRATION_SCHEMA,
+    },
+    {
+        "alias": "flw_visits_used",
+        "name": "MBW Visit Verification — FLW visits used (Connect)",
+        "description": "One row per FLW: MBW and bonus visits that count toward the Connect visit limit.",
+        "schema": FLW_VISITS_USED_SCHEMA,
+    },
+    {
+        "alias": "flw_limits",
+        "name": "MBW V1 FLW visit limits (Connect)",
+        "description": "One row per FLW with their Connect visit limits for payment units 994 (MBW) and 995 (bonus).",
+        "schema": FLW_LIMITS_SCHEMA,
+    },
+    {
+        "alias": "flw_reg_limits",
+        "name": "MBW Visit Verification — FLW registration limits (HQ)",
+        "description": "One row per FLW from HQ commcare-user cases: mother registration limit and count.",
+        "schema": FLW_REG_LIMITS_SCHEMA,
+    },
+    {
+        "alias": "mother_regs_by_flw",
+        "name": "MBW Visit Verification — mother registrations by FLW (HQ)",
+        "description": "Mother cases with owner and registration date, to count each FLW's registrations.",
+        "schema": MOTHER_REGS_BY_FLW_SCHEMA,
+    },
+    {
+        "alias": "audit_sessions_by_visit",
+        "name": "MBW Visit Verification — audited visits with audit IDs",
+        "description": "One row per audited visit: the audit sessions it is in and its visit date (Audit Queue tab).",
+        "schema": AUDIT_SESSIONS_BY_VISIT_SCHEMA,
+    },
+    {
+        "alias": "pay_status_by_visit",
+        "name": "MBW Visit Verification — app pay status vs Connect status",
+        "description": "One row per verification visit: the app's Pay/Reject beside the visit's Connect status.",
+        "schema": PAY_STATUS_BY_VISIT_SCHEMA,
+    },
+    {
+        "alias": "relearn_tasks",
+        "name": "MBW Connect assigned tasks (relearn)",
+        "description": "One row per task assigned to an FLW in Connect (GPS relearn, document photo relearn, OCS).",
+        "schema": RELEARN_TASKS_SCHEMA,
+    },
 ]
 
 # ---------------------------------------------------------------------------
@@ -569,6 +889,9 @@ DEFINITION = {
         "auth_requires": ["connect", "commcare_hq"],
         "showSummaryCards": False,
         "showFilters": True,
+        # The render code runs in the sandboxed frame (workflow/sandbox.py),
+        # as the live workflow does.
+        "sandbox": True,
     },
     "pipeline_sources": [],
 }
