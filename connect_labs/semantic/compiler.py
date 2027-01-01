@@ -861,6 +861,10 @@ def _lookup_problems(lookups: Any, *, seen_columns: set[str]) -> list[str]:
             problems.append(f"{label}: must be a mapping of pipeline, on, key, fields and pick")
             continue
         for key in ("pipeline", "on", "key"):
+            if key == "on" and "on" not in spec and (True in spec or "true" in spec):
+                # As "true" once it has been through JSON.
+                problems.append(f'{label}.on: missing. YAML reads a bare on as true: write "on" in quotes')
+                continue
             problems += _identifier_problem(spec.get(key), f"{label}.{key}")
         fields = spec.get("fields")
         if not isinstance(fields, dict) or not fields:

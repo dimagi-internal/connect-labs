@@ -19,8 +19,10 @@ not the text.
 from __future__ import annotations
 
 import datetime as dt
+import json
 
 import pytest
+import yaml
 from canopy_sdk.testing.built_once import built_once
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT, AnalysisPipelineConfig, DataSourceConfig
@@ -328,6 +330,16 @@ def test_a_malformed_lookup_or_window_is_refused(mutate, message):
 
 
 # ── end to end: the compiler reads lookup and window columns ───────────────────
+
+
+@pytest.mark.parametrize("sent", ["yaml", "json"])
+def test_a_lookup_whose_on_yaml_read_as_true_says_to_quote_it(sent):
+    """Bare `on` is YAML for true, so the key never arrives; as JSON it arrives as "true"."""
+    spec = yaml.safe_load("{pipeline: registrations, on: mother_case_id, key: mother_case_id, fields: {reg: reg}}")
+    if sent == "json":
+        spec = json.loads(json.dumps(spec))
+    props = {**PROPS, "pipelines": {**PROPS["pipelines"], "lookups": {"registration": spec}}}
+    assert any("registration.on" in p and "in quotes" in p for p in model_problems(props)), model_problems(props)
 
 
 def test_indicators_over_lookup_and_window_columns_run(mbw_cache):

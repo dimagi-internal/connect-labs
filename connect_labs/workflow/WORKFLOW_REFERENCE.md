@@ -309,7 +309,7 @@ local records backend, like every other LabsRecord. It takes no other `data_sour
 It yields **one row per audited visit**: every visit with at least one image that has an
 assessment in any audit session of the opportunity. The row's `visit_id` is the Connect visit id,
 the same value the visits pipeline's rows carry, so a semantic registry joins it with a lookup
-`{on: visit_id, key: visit_id}` (see `user_docs/semantic-layer.md`, "Photo review results").
+`{"on": visit_id, key: visit_id}` (see `user_docs/semantic-layer.md`, "Photo review results").
 Base columns: `visit_id`, `username` (the worker who **made the visit** -- who took the photos --
 as the session stored it on the visit's images; not the auditor, not the session's first worker),
 `visit_date` (the visit's local date), `opportunity_id`. Under `audit.` (declare the fields you
@@ -2323,7 +2323,7 @@ pipelines:
   lookups: # another SOURCE's own rows (CommCare HQ forms), joined per opportunity on a key
     reg:
       pipeline: registrations
-      on: entity_id
+      'on': entity_id # in quotes: YAML reads a bare on as true
       key: case_id
       fields: { eligible: eligible_flag }
       pick: latest

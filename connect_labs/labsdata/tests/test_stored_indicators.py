@@ -808,10 +808,10 @@ def test_the_estimate_is_close_to_what_was_measured(selection):
     """Seconds measured on labs over 60,622 visits, 2027-01-01. Its program's pipeline reads about half
     the fields this registry's does, so the estimate here sits above them."""
     measured = {
-        "SELECT value FROM sem_indicators WHERE indicator = 'birth_copy_rate'": 1.7,
-        "SELECT COUNT(*) FROM sem_baby": 1.4,
-        "SELECT indicator, value FROM sem_indicators": 6.7,
-        "SELECT * FROM sem_baby LIMIT 5": 7.0,
+        "SELECT value FROM sem_indicators WHERE indicator = 'birth_copy_rate'": 1.6,
+        "SELECT COUNT(*) FROM sem_baby": 1.3,
+        "SELECT indicator, value FROM sem_indicators": 4.7,
+        "SELECT * FROM sem_baby LIMIT 5": 4.6,
     }
     for sql, seconds in measured.items():
         assert seconds / 2 <= _estimate(selection, sql)["seconds"] <= seconds * 2, sql

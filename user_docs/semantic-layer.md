@@ -136,17 +136,19 @@ pipelines:
   lookups:
     registration:                  # a name for the lookup
       pipeline: registrations      # the report's pipeline to read (an HQ form pipeline here)
-      on: mother_case_id           # the visit column to match...
+      "on": mother_case_id         # the visit column to match...
       key: mother_case_id          # ...against this field of the lookup pipeline (or `username`)
       fields: { eligible_at_reg: eligible_full_intervention_bonus }   # new column: its field
       pick: latest                 # several rows per key: latest | earliest | max | min | count
     gs:
       pipeline: gs_forms
-      on: username                 # one Gold Standard score per worker
+      "on": username               # one Gold Standard score per worker
       key: username
       fields: { gs_score: gs_score }
       pick: max                    # compares numbers, so "100" beats "90"; non-numbers are ignored
 ```
+
+Keep the quotes on `"on"`: YAML reads a bare `on` as *true*.
 
 Each lookup matches within one opportunity. A visit with no matching row keeps its place, with NULLs, and a
 lookup never duplicates a visit. `latest` and `earliest` go by the row's date (for an HQ form, when HQ
@@ -175,7 +177,7 @@ pipelines:
   lookups:
     photo_audit:
       pipeline: photo_audits       # the report's labs_audits pipeline
-      on: visit_id
+      "on": visit_id
       key: visit_id
       pick: latest                 # one row per visit, so any pick gives the same value
       fields: { photos_pass: n_pass, photos_decided: n_decided }
@@ -240,7 +242,7 @@ A lookup can ask the same of its own rows, such as homes registered close togeth
 lookups:
   reg:
     pipeline: registrations
-    on: mother_case_id
+    "on": mother_case_id
     key: mother_case_id
     fields: { home_lat: reg_lat, home_lon: reg_lon, reg_place: place }
     near_other: { name: near_home_since, lat: home_lat, lon: home_lon, within_m: 20, where: { reg_place: home } }
@@ -558,7 +560,7 @@ pipelines:
   lookups:
     photo_audit:
       pipeline: photo_audits       # the report's labs_audits pipeline
-      on: visit_id
+      "on": visit_id
       key: visit_id
       pick: latest
       fields: { photos_pass: n_pass, photos_decided: n_decided }

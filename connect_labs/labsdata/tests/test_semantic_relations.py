@@ -244,6 +244,16 @@ def test_a_workflow_not_graded_by_a_registry_gets_none():
     assert _bind({}, semantic_report=False) is None
 
 
+def test_a_workflow_that_names_a_registry_but_is_no_indicator_report_says_why():
+    """It looks wired up to whoever built it, so its missing indicators need a reason."""
+    definition = SimpleNamespace(**{**vars(_definition()), "registry_source": {"registry_id": 5}})
+    with (
+        mock.patch("connect_labs.workflow.run_grading.is_semantic_report", return_value=False),
+        pytest.raises(semantic_relations.NotOffered, match="semantic_snapshot"),
+    ):
+        semantic_relations.bind(definition, "token", {"opportunity_id": OPP}, {})
+
+
 def test_bind_uses_the_pipelines_already_read():
     configs = {
         "children": ({"visits_source": True, "pipeline_id": 1}, _config(ENTITY_SCHEMA, ENTITY_PIPELINE)),
