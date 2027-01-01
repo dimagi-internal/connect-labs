@@ -752,8 +752,7 @@ def in_data_query(record, asked: list[str], scope: str) -> dict:
         "pipeline rows, is a named placeholder -- read that schema with pipeline_get). To RUN "
         "it, use `in_data_query`: a SELECT over the sem_indicators relation that runs as-is in "
         "data_query in a space whose workflow is graded by this registry. Pass "
-        "an indicator id (mortality, pct_impossible_weight_changes, Q02), a measure name "
-        "(q02), or several. This is how a second engine reproduces a number instead of "
+        "an indicator id, a measure name, or several. This is how a second engine reproduces a number instead of "
         "trusting its label. Omit `indicators` "
         "for an INDEX of every top-level indicator -- id, title and one-line definition -- "
         "then ask again by id for the ones you want; the "
@@ -767,7 +766,7 @@ def in_data_query(record, asked: list[str], scope: str) -> dict:
                 "type": "array",
                 "items": {"type": "string"},
                 "description": (
-                    "Indicator ids or measure names, e.g. ['mortality', 'pct_impossible_weight_changes']. "
+                    "Indicator ids or measure names, as the index lists them. "
                     "Omit for an index of every top-level indicator (id, title, one-line definition) "
                     "rather than their full chains."
                 ),

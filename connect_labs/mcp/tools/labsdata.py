@@ -153,7 +153,7 @@ DESCRIBE = dict(
         "what is loaded (cached visits, freshness), the `visits` relation and its columns, an index of the "
         "submitted form fields (path, fill rate, type, the SQL that reads it, and the values of categorical "
         "fields), the semantic registries that cover these opportunities, and the rules for answering. "
-        "Use `field_search` to find a field ('birth', 'delivery', 'weight'). Set `load_missing` to fetch "
+        "Use `field_search` to find a field by a word from its question or path. Set `load_missing` to fetch "
         "opportunities that have nothing cached and, with a `workflow`, to rebuild its "
         "pipelines' stored output where it has expired (a pipeline relation with no rows says why in "
         "`why_no_rows`). It answers within about 25 seconds of loading: what is not done is `pending` in `loaded` / "
@@ -358,11 +358,11 @@ QUERY_SELECTION = (
     " Instead of `opportunity_ids` you may pass `program_ids` (every opportunity of each program the person "
     "holds) or a `workflow` -- then its pipelines are relations too, `p_<alias>`: the stored rows the workflow "
     "draws, one per visit, worker or case, each pipeline field a typed column (data_describe lists them). "
-    "A workflow graded by a semantic registry also brings its governed measures: `sem_<entity>` (e.g. "
-    "sem_baby: one row per entity, every registry property a column) and `sem_indicators` (every indicator "
-    "by name and grain: WHERE indicator = 'C09' AND grain = 'opportunity'), the numbers workflow_run_indicators "
-    "reports -- start from them rather than rebuilding a measure from form_json; `as_of` grades them as of a "
-    "date (a saved run's period end)."
+    "A workflow graded by a semantic registry also brings its governed measures: `sem_<entity>` "
+    "(one row per entity, every registry property a column) and `sem_indicators` (every indicator "
+    "by name and grain: WHERE indicator = '<indicator id>' AND grain = 'opportunity'), the numbers "
+    "workflow_run_indicators reports -- start from them rather than rebuilding a measure from form_json; "
+    "`as_of` grades them as of a date (a saved run's period end)."
 )
 
 
