@@ -31,6 +31,11 @@
   const $ = (id) => document.getElementById(id);
   let lastResult = null;
   let lastSql = '';
+  // What it was run over: the selection on screen may have changed since.
+  let lastSelection = null;
+  // Runs and estimates share the result box, and answers can come back out of order: only
+  // the latest one asked for is shown.
+  let resultSeq = 0;
   let described = null;
   // Clicking a cell opens the rows behind it; ``trail`` is how to get back. Each
   // entry is a result as it was shown: its SQL, its rows, and the line above it.
@@ -149,7 +154,19 @@
 
   // How a result is shown: the labels a result card (or a saved query) brought with it
   // (`labsdata/display.py`). The raw column name stays on hover.
+  // It belongs to the SQL it came with: another query's columns can share a name and mean
+  // something else, so an edited or replaced query is shown without it.
   let display = null;
+  let displaySql = '';
+  // As the editor holds it: a textarea turns \r\n into \n.
+  const asEdited = (sql) => sql.replace(/\r\n?/g, '\n').trim();
+  function setDisplay(shown, sql) {
+    display = shown || null;
+    displaySql = asEdited(sql);
+  }
+  function displayFor(sql) {
+    return asEdited(sql) === displaySql ? display : null;
+  }
 
   async function post(url, body) {
     const res = await fetch(url, {
@@ -212,24 +229,59 @@
       GESTURES.has(e.type)
     );
   }
-  let reported = '';
+  let reported = ''; // the last selection labs confirmed
+  let toReport = null; // the latest one it has not been told
+  let reporting = false;
+  let reportSeq = 0;
   function reportSelection(gesture) {
     if (!isGesture(gesture))
       throw new Error(
         'The selection changes only by the person’s own click; it reports nothing otherwise.',
       );
     if (space || !cfg.pageHoldsUrl || !cfg.panelPageToken) return;
-    const body = {
+    toReport = {
       page_token: cfg.panelPageToken,
       page_holds: cfg.panelHolds,
       ...selectionBody(),
     };
-    const key = JSON.stringify(body);
-    if (key === reported) return;
-    reported = key;
-    post(cfg.pageHoldsUrl, body).catch(() => {
-      reported = '';
-    });
+    if (!reporting) sendReports();
+  }
+
+  // One report at a time, the latest last, tried three times. Until labs confirms one the
+  // agent can still read what was chosen before, so a report that keeps failing is said.
+  const REPORT_TRIES = 3;
+  const REPORT_WAIT_MS = 15000;
+  async function sendReports() {
+    reporting = true;
+    for (let tries = 0; toReport;) {
+      const body = toReport;
+      const key = JSON.stringify(body);
+      if (key === reported) {
+        toReport = null;
+        break;
+      }
+      // Rises across reloads of one drawing too, so labs can tell an older report
+      // (page_holds.update_from_page).
+      reportSeq = Math.max(reportSeq + 1, Date.now());
+      try {
+        // One that never answers must not hold back the next, which may read less.
+        await Promise.race([
+          post(cfg.pageHoldsUrl, { ...body, seq: reportSeq }),
+          new Promise((_, reject) => setTimeout(reject, REPORT_WAIT_MS)),
+        ]);
+        reported = key;
+        tries = 0;
+      } catch (e) {
+        reported = ''; // labs may have taken it all the same
+        if (toReport !== body) tries = 0;
+        else if (++tries >= REPORT_TRIES) break;
+        else await new Promise((resolve) => setTimeout(resolve, 1000 * tries));
+        continue;
+      }
+      if (toReport === body) toReport = null;
+    }
+    reporting = false;
+    show('ex-hold-error', !!toReport);
   }
 
   // The panel's page state: what the person is looking at, as ids. On a space's page
@@ -819,6 +871,14 @@
     replacedByOffer = before;
   }
 
+  // The person takes a query's own sources as the page's selection (`gesture`: their click).
+  function takeSelection(sel, gesture) {
+    state.workflow = sel.workflow || null;
+    state.opps = state.workflow ? [] : [...(sel.opportunity_ids || [])];
+    state.programs = state.workflow ? [] : [...(sel.program_ids || [])];
+    changed(gesture);
+  }
+
   // The person changed the selection (`gesture`: their click). On a space's page while
   // its sources are edited nothing is reported: the space's agent is held to the space.
   function changed(gesture) {
@@ -1390,6 +1450,8 @@
   async function describe(loadMissing, note = '') {
     syncUrlAndPanel();
     if (!loadMissing) offerIndicators();
+    // Taken even with nothing chosen, so a read still under way cannot fill the rail.
+    const seq = ++describeSeq;
     if (!hasSelection()) {
       $('ex-cache').textContent =
         'Choose programs, opportunities or a workflow.';
@@ -1399,7 +1461,6 @@
       $('ex-origin-card').hidden = true;
       return;
     }
-    const seq = ++describeSeq;
     const missing = described
       ? described.opportunities.filter((o) => !o.cached_visits).length
       : 0;
@@ -1439,8 +1500,18 @@
         $('ex-cache').replaceChildren(
           el(
             'div',
-            { class: 'ex-error' },
+            { class: 'ex-error', role: 'alert' },
             e.message || 'Could not read this selection.',
+            ' ',
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'ex-link',
+                onclick: () => describe(loadMissing),
+              },
+              'Try again',
+            ),
           ),
         );
       return;
@@ -1489,7 +1560,7 @@
   // Opening a space loads what its sources have not loaded yet, as the person, once: a
   // teammate following a link should see real numbers, not zeros. It never holds the page
   // up -- the rail says it is loading, and a result run meanwhile says it is not a real
-  // zero. A load that fails leaves the rail's "Load from Connect" to try again.
+  // zero. A load that fails says so in the rail, with "Try again".
   let loadedOnOpen = false;
   async function loadMissingOnOpen() {
     if (!inSpace() || loadedOnOpen || !described) return;
@@ -1502,16 +1573,19 @@
     const box = $('ex-result');
     box.replaceChildren();
     const drillable = (data.drill && data.drill.columns) || [];
+    const shown = displayFor(lastSql);
     const table = resultTable(data, {
       drillable,
       onDrill: drillInto,
-      labels: display,
+      labels: shown,
     });
     appendResultCard(box, data, table, {
       trail: renderTrail(),
       drillable,
-      shown: display,
-      rerun: () => run({ keepTrail: true }),
+      shown,
+      // Rows behind a cell are read again from where the cell was, not from the chips.
+      rerun: () =>
+        run({ keepTrail: true, over: trail.length ? lastSelection : null }),
     });
     $('ex-csv').disabled = !data.rows.length;
   }
@@ -1578,7 +1652,13 @@
     box,
     data,
     table,
-    { trail: trailEl, drillable, shown = null, rerun = null },
+    {
+      trail: trailEl,
+      drillable,
+      shown = null,
+      rerun = null,
+      ownSources = false,
+    },
   ) {
     const n = data.opportunities.length;
     const opps = data.workflow
@@ -1607,7 +1687,14 @@
               (d) => d.opportunity_id === o.id && d.cached_visits > 0,
             ),
           );
-        if (loading)
+        // The page loads its own sources, not another query's.
+        if (ownSources)
+          action.replaceChildren(
+            space
+              ? 'Open this query on the Data page to load them.'
+              : 'Open it in the editor to load them.',
+          );
+        else if (loading)
           action.replaceChildren('They are loading from Connect now…');
         else if (loaded && rerun)
           action.replaceChildren(
@@ -1660,7 +1747,7 @@
           { class: 'ex-status' },
           el('b', {}, `${data.row_count.toLocaleString()} rows`),
           data.truncated ? ' (truncated — raise max rows or aggregate)' : '',
-          ` · ${data.elapsed_ms} ms · over ${space ? space.name + ': ' : ''}${opps}`,
+          ` · ${data.elapsed_ms} ms · over ${space && !ownSources ? space.name + ': ' : ''}${opps}`,
           (drillable || []).some(Boolean)
             ? ' · click a number to see the rows behind it'
             : '',
@@ -1717,7 +1804,7 @@
   // only); a visit_id opens the visit in a tab. `labels` is the result's display.
   function resultTable(
     data,
-    { drillable = [], onDrill = null, labels = null },
+    { drillable = [], onDrill = null, labels = null, ownSources = false },
   ) {
     const label = (c) => {
       const spec = labels && labels.columns && labels.columns[c];
@@ -1754,22 +1841,9 @@
         el(
           'tr',
           {},
-          r.map((v, i) =>
-            el(
-              'td',
-              onDrill && drillable[i] && i !== visitCol
-                ? {
-                    class: 'ex-drill',
-                    title:
-                      'See the rows behind this, and the SQL that selects them',
-                    onclick: () => onDrill(r, i, data.columns[i]),
-                  }
-                : {
-                    title:
-                      typeof v === 'object' && v !== null
-                        ? JSON.stringify(v)
-                        : String(v ?? ''),
-                  },
+          r.map((v, i) => {
+            const drill = onDrill && drillable[i] && i !== visitCol;
+            const shown =
               v === null
                 ? el('span', { class: 'ex-muted' }, 'null')
                 : i === visitCol
@@ -1782,15 +1856,41 @@
                           openVisit(
                             String(v),
                             (data.opportunities || []).map((o) => o.id),
+                            ownSources,
                           ),
                       },
                       String(v),
                     )
                   : typeof v === 'object'
                     ? JSON.stringify(v)
-                    : formatValue(v, formats[i], currency),
-            ),
-          ),
+                    : formatValue(v, formats[i], currency);
+            // A button fills the cell, so the rows behind it open from the keyboard too.
+            return drill
+              ? el(
+                  'td',
+                  { class: 'ex-drill' },
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      title:
+                        'See the rows behind this, and the SQL that selects them',
+                      onclick: () => onDrill(r, i, data.columns[i]),
+                    },
+                    shown,
+                  ),
+                )
+              : el(
+                  'td',
+                  {
+                    title:
+                      typeof v === 'object' && v !== null
+                        ? JSON.stringify(v)
+                        : String(v ?? ''),
+                  },
+                  shown,
+                );
+          }),
         ),
       ),
     );
@@ -1845,18 +1945,26 @@
   }
 
   async function drillInto(row, column, columnName) {
+    const seq = resultSeq;
     try {
       const d = await post(cfg.drillUrl, {
-        ...selectionBody(),
+        ...lastSelection,
         sql: lastSql,
         row,
         column,
       });
+      // Something else was run meanwhile: it owns the editor and the result.
+      if (seq !== resultSeq) return;
       const groupCols = (lastResult.drill.kinds || [])
         .map((kind, i) => (kind === 'group' && i !== column ? i : -1))
         .filter((i) => i >= 0)
         .map((i) => `${lastResult.columns[i]} = ${formatCell(row[i])}`);
-      trail.push({ sql: lastSql, result: lastResult, banner });
+      trail.push({
+        sql: lastSql,
+        selection: lastSelection,
+        result: lastResult,
+        banner,
+      });
       banner = {
         column: columnName,
         value: row[column],
@@ -1866,8 +1974,9 @@
         description: d.description,
       };
       $('ex-sql').value = d.sql;
-      await run({ keepTrail: true });
+      await run({ keepTrail: true, over: lastSelection });
     } catch (e) {
+      if (seq !== resultSeq) return;
       $('ex-result').prepend(
         el(
           'div',
@@ -1881,8 +1990,10 @@
   function back() {
     const prev = trail.pop();
     if (!prev) return;
+    resultSeq += 1;
     banner = prev.banner;
     lastSql = prev.sql;
+    lastSelection = prev.selection;
     lastResult = prev.result;
     $('ex-sql').value = prev.sql;
     renderResult(prev.result);
@@ -1893,15 +2004,14 @@
   function renderTabs() {
     const strip = $('ex-tabs');
     if (!strip) return;
+    const focused = strip.contains(document.activeElement);
     strip.replaceChildren(
       ...tabs.map((t) =>
         el(
           'div',
           {
-            class: 'ex-tab',
-            role: 'tab',
+            class: `ex-tab${t.id === activeTab ? ' on' : ''}`,
             'data-tab': t.id,
-            'aria-selected': String(t.id === activeTab),
           },
           t.kind === 'editor' ? '' : el('span', { class: 'kind' }, t.kind),
           el(
@@ -1910,6 +2020,7 @@
               type: 'button',
               class: 'ex-tab-open',
               title: t.title,
+              ...(t.id === activeTab ? { 'aria-current': 'true' } : {}),
               onclick: () => showTab(t.id),
             },
             el('span', {}, t.title),
@@ -1930,6 +2041,9 @@
         ),
       ),
     );
+    // Drawing the strip again must not drop the keyboard's place in it.
+    const now = strip.querySelector('[aria-current]');
+    if (focused && now) now.focus();
   }
 
   function showTab(id) {
@@ -2027,22 +2141,34 @@
               type: 'button',
               class: 'ex-btn ghost',
               // The editor reads the page's selection, which lacks a `through` workflow's
-              // tables: opening it there takes the workflow. A space's sources are fixed.
-              ...(through && inSpace() ? { hidden: '' } : {}),
+              // tables, or is not the query's own `selection`: opening it there takes
+              // those sources. A space's sources are fixed.
+              ...(space && (through || selection) ? { hidden: '' } : {}),
               onclick: (e) => {
                 if (through) {
                   const { id, ...scope } = through;
                   takeWorkflow({ id, name: '', scope }, e);
-                }
+                } else if (selection) takeSelection(selection, e);
                 $('ex-sql').value = sql;
                 $('ex-max').value = rows;
-                display = shown;
+                setDisplay(shown, sql);
                 showTab('editor');
                 run();
               },
             },
-            through ? 'Use its workflow and open in editor' : 'Open in editor',
+            through
+              ? 'Use its workflow and open in editor'
+              : selection
+                ? 'Use its sources and open in editor'
+                : 'Open in editor',
           ),
+          space && selection
+            ? el(
+                'span',
+                { class: 'text-xs ex-muted' },
+                'Reads its own sources, not this space’s, so it can’t open in the editor here.',
+              )
+            : '',
           el(
             'button',
             {
@@ -2055,6 +2181,7 @@
                   sql,
                   display: shown,
                   max_rows: rows,
+                  selection,
                 }),
             },
             'Save…',
@@ -2070,24 +2197,27 @@
       out,
     );
     revealCanvas();
-    const ran = await runInto(out, body, shown);
+    const ran = await runInto(out, body, shown, !!selection);
     // Layout above the canvas can still move while the query runs; look again.
     if (ran.ok) revealCanvas();
     return { ...ran, tab: tab.id };
   }
 
-  // A tab's query, run (again) into its result box.
-  async function runInto(out, body, shown) {
+  // A tab's query, run (again) into its result box. `ownSources`: it reads its own, not
+  // the page's.
+  async function runInto(out, body, shown, ownSources) {
     try {
       const data = await post(cfg.queryUrl, body);
       out.replaceChildren();
-      appendResultCard(out, data, resultTable(data, { labels: shown }), {
+      const table = resultTable(data, { labels: shown, ownSources });
+      appendResultCard(out, data, table, {
         shown,
+        ownSources,
         rerun: () => {
           out.replaceChildren(
             el('p', { class: 'text-sm ex-muted' }, 'Running…'),
           );
-          runInto(out, body, shown);
+          runInto(out, body, shown, ownSources);
         },
       });
       return { ok: true };
@@ -2198,21 +2328,22 @@
 
   // Row level: the whole visit -- every column and the full submitted form -- in a tab,
   // so a number can be checked against the visits behind it.
-  async function openVisit(visitId, opportunityIds) {
+  async function openVisit(visitId, opportunityIds, ownSources = false) {
     const tab = openTab('visit', `Visit ${visitId}`);
     tab.pane.append(el('p', { class: 'text-sm ex-muted' }, 'Loading visit…'));
-    const scopeOf = inSpace()
-      ? { space_id: space.id }
-      : {
-          // The opportunities the shown result came from, not the current ticks: the
-          // person may have changed the selection since running it.
-          opportunity_ids:
-            opportunityIds && opportunityIds.length
-              ? opportunityIds
-              : lastResult && lastResult.opportunities
-                ? lastResult.opportunities.map((o) => o.id)
-                : selected(),
-        };
+    const scopeOf =
+      inSpace() && !ownSources
+        ? { space_id: space.id }
+        : {
+            // The opportunities the shown result came from, not the current ticks: the
+            // person may have changed the selection since running it.
+            opportunity_ids:
+              opportunityIds && opportunityIds.length
+                ? opportunityIds
+                : lastResult && lastResult.opportunities
+                  ? lastResult.opportunities.map((o) => o.id)
+                  : selected(),
+          };
     try {
       const data = await post(cfg.visitsUrl, {
         ...scopeOf,
@@ -2246,13 +2377,17 @@
     }
   }
 
-  async function run({ keepTrail = false } = {}) {
+  // Runs the editor's query over the page's selection, or `over` the given one. Answers
+  // whether its result is the one now shown.
+  let runSeq = 0;
+  async function run({ keepTrail = false, over = null } = {}) {
+    const seq = ++resultSeq;
     if (!keepTrail) {
       // A query of the person's own starts a new trail.
       trail.length = 0;
       banner = null;
     }
-    if (!hasSelection()) {
+    if (!over && !hasSelection()) {
       $('ex-result').replaceChildren(
         el(
           'div',
@@ -2260,29 +2395,37 @@
           'Choose a program, an opportunity or a workflow.',
         ),
       );
-      return;
+      return false;
     }
+    runSeq = seq;
     $('ex-run').disabled = true;
     $('ex-result').replaceChildren(
       el('p', { class: 'text-sm ex-muted' }, 'Running…'),
     );
     try {
       const sql = $('ex-sql').value;
-      lastResult = await post(cfg.queryUrl, {
-        ...selectionBody(),
+      const selection = over || selectionBody();
+      const data = await post(cfg.queryUrl, {
+        ...selection,
         sql,
         max_rows: Number($('ex-max').value) || 500,
       });
+      if (seq !== resultSeq) return false;
+      lastResult = data;
       lastSql = sql;
+      lastSelection = selection;
       renderResult(lastResult);
+      return true;
     } catch (e) {
+      if (seq !== resultSeq) return false;
       lastResult = null;
       $('ex-csv').disabled = true;
       $('ex-result').replaceChildren(
         el('div', { class: 'ex-error' }, e.message || 'The query failed.'),
       );
+      return false;
     } finally {
-      $('ex-run').disabled = false;
+      if (seq === runSeq) $('ex-run').disabled = false;
     }
   }
 
@@ -2327,19 +2470,20 @@
   }
   async function estimate() {
     if (!hasSelection()) return run();
+    const seq = ++resultSeq;
     $('ex-explain').disabled = true;
     $('ex-result').replaceChildren(
       el('p', { class: 'text-sm ex-muted' }, 'Estimating…'),
     );
     try {
-      renderExplain(
-        await post(cfg.explainUrl, {
-          ...selectionBody(),
-          sql: $('ex-sql').value,
-          max_rows: Number($('ex-max').value) || 500,
-        }),
-      );
+      const out = await post(cfg.explainUrl, {
+        ...selectionBody(),
+        sql: $('ex-sql').value,
+        max_rows: Number($('ex-max').value) || 500,
+      });
+      if (seq === resultSeq) renderExplain(out);
     } catch (e) {
+      if (seq !== resultSeq) return;
       $('ex-result').replaceChildren(
         el(
           'div',
@@ -2531,27 +2675,36 @@
       throw new Error(
         'Only the person’s own click opens a saved query as the page’s selection.',
       );
-    state.workflow = sel.workflow || null;
-    state.opps = state.workflow ? [] : [...(sel.opportunity_ids || [])];
-    state.programs = state.workflow ? [] : [...(sel.program_ids || [])];
     $('ex-sql').value = q.sql;
     $('ex-max').value = q.max_rows;
-    display = q.display || null;
-    described = null;
-    renderChips();
-    reportSelection(gesture);
+    setDisplay(q.display, q.sql);
+    takeSelection(sel, gesture);
     showTab('editor');
-    await describe(false);
-    await run();
-    return { ok: !!lastResult };
+    return { ok: await run() };
   }
   async function deleteSaved(q) {
     if (!window.confirm(`Delete the saved query “${q.name}”?`)) return;
+    await changeList('ex-saved', loadSaved, `${cfg.savedUrl}${q.id}/delete/`);
+  }
+
+  // Change something a rail list shows, then read the list again. A refusal is said above
+  // the list until the next change: nothing else on the page would show it.
+  async function changeList(listId, reload, url) {
+    const list = $(listId);
+    const said = list.previousElementSibling;
+    if (said && said.classList.contains('ex-error')) said.remove();
     try {
-      await post(`${cfg.savedUrl}${q.id}/delete/`, {});
-    } finally {
-      loadSaved();
+      await post(url, {});
+    } catch (e) {
+      list.before(
+        el(
+          'div',
+          { class: 'ex-error mx-3 mb-2', role: 'alert' },
+          e.message || 'That did not work. Try again.',
+        ),
+      );
     }
+    reload();
   }
 
   function spaceApi(id, suffix) {
@@ -2914,11 +3067,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `artifacts/${a.id}/delete/`), {});
-    } finally {
-      loadSpaceArtifacts();
-    }
+    await changeList(
+      'ex-artifacts',
+      loadSpaceArtifacts,
+      spaceApi(space.id, `artifacts/${a.id}/delete/`),
+    );
   }
 
   // ---- saved dataspace tables: a query's rows the space keeps, read as t_<name> ------------
@@ -3028,11 +3181,11 @@
   }
 
   async function rebuildKeptTable(t) {
-    try {
-      await post(spaceApi(space.id, `tables/${t.id}/rebuild/`), {});
-    } finally {
-      loadKeptTables();
-    }
+    await changeList(
+      'ex-kept-tables',
+      loadKeptTables,
+      spaceApi(space.id, `tables/${t.id}/rebuild/`),
+    );
   }
 
   async function deleteKeptTable(t) {
@@ -3042,11 +3195,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `tables/${t.id}/delete/`), {});
-    } finally {
-      loadKeptTables();
-    }
+    await changeList(
+      'ex-kept-tables',
+      loadKeptTables,
+      spaceApi(space.id, `tables/${t.id}/delete/`),
+    );
   }
 
   // ---- saved conversations: pointers to canopy chat sessions -------------------
@@ -3258,11 +3411,11 @@
       )
     )
       return;
-    try {
-      await post(spaceApi(space.id, `items/${q.id}/delete/`), {});
-    } finally {
-      loadSpaceItems();
-    }
+    await changeList(
+      'ex-space-items',
+      loadSpaceItems,
+      spaceApi(space.id, `items/${q.id}/delete/`),
+    );
   }
 
   // ---- spaces: the switcher, a new space, Update sources, archive -------------
@@ -3607,17 +3760,28 @@
     const select = $('ex-save-target');
     if (!select) return;
     const current = select.value;
+    // A query with sources of its own is not offered the spaces: saved in one, it would
+    // read that space's sources instead.
+    const own = !!(pendingSave && pendingSave.selection);
     select.replaceChildren(
       el('option', { value: '' }, 'My queries (only you)'),
-      ...openable.map((s) =>
+      ...(own ? [] : openable).map((s) =>
         el('option', { value: String(s.id) }, `Space: ${s.name}`),
       ),
       // Off a space's page: a space made from this selection, then the query saved in it.
       ...(space
         ? []
-        : [el('option', { value: 'new' }, 'A new space from this selection…')]),
+        : [
+            el(
+              'option',
+              { value: 'new' },
+              own
+                ? 'A new space from its sources…'
+                : 'A new space from this selection…',
+            ),
+          ]),
     );
-    if (space && !openable.some((s) => s.id === space.id))
+    if (space && !own && !openable.some((s) => s.id === space.id))
       select.append(
         el('option', { value: String(space.id) }, `Space: ${space.name}`),
       );
@@ -3633,15 +3797,23 @@
     if (box) box.hidden = $('ex-save-target').value !== 'new';
   }
 
-  function openSaveDialog({ name = '', sql, display: shown = null, max_rows }) {
+  // `selection`: the query's own sources, when they are not the page's; it is saved with them.
+  function openSaveDialog({
+    name = '',
+    sql,
+    display: shown = null,
+    max_rows,
+    selection = null,
+  }) {
     pendingSave = {
       sql,
       display: shown,
       max_rows: Number(max_rows) || Number($('ex-max').value) || 500,
+      ...(selection ? { selection } : {}),
     };
     renderSaveTargets();
     saveDialogFor('query');
-    const target = matchingSpace();
+    const target = selection ? null : matchingSpace();
     // A card's "Save to a space" with no space holding its selection: offer to make one.
     $('ex-save-target').value = target
       ? String(target.id)
@@ -3653,15 +3825,37 @@
     if ($('ex-save-space-name')) $('ex-save-space-name').value = '';
     $('ex-save-sql').textContent = sql;
     $('ex-save-error').hidden = true;
+    showSaveDialog();
+    return target;
+  }
+
+  // Focus stays in the dialog while it is open, and goes back where it was after.
+  let beforeSave = null;
+  function showSaveDialog() {
+    if ($('ex-save-dialog').hidden) beforeSave = document.activeElement;
     $('ex-save-dialog').hidden = false;
     $('ex-save-name').focus();
-    return target;
   }
 
   function closeSaveDialog() {
     $('ex-save-dialog').hidden = true;
     pendingSave = null;
     saveDialogFor('query');
+    if (beforeSave && beforeSave.isConnected) beforeSave.focus();
+    beforeSave = null;
+  }
+
+  function saveDialogKeys(e) {
+    if (e.key === 'Escape') cancelSave();
+    if (e.key !== 'Tab') return;
+    const stops = [
+      ...$('ex-save-dialog').querySelectorAll('input, select, button'),
+    ].filter((n) => !n.disabled && !n.closest('[hidden]'));
+    const [first, last] = [stops[0], stops[stops.length - 1]];
+    if (!first || document.activeElement !== (e.shiftKey ? first : last))
+      return;
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
   }
 
   // The dialog's words: a query's (most of the time) or an artifact's.
@@ -3684,9 +3878,10 @@
           ? 'Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _.'
           : SAVE_QUERY_HINT;
     $('ex-save-target').disabled = artifact || table;
-    // "Keep as a table" is offered for a query on a space's page.
+    // "Keep as a table" is offered for a query on a space's page, over the space's sources.
     const opt = $('ex-save-table-opt');
-    if (opt) opt.hidden = artifact || !space;
+    const own = !!(pendingSave && pendingSave.selection);
+    if (opt) opt.hidden = artifact || !space || own;
     if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
   }
 
@@ -3700,8 +3895,7 @@
     $('ex-save-name').value = name;
     $('ex-save-sql').textContent = sql;
     $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    showSaveDialog();
     return space;
   }
 
@@ -3730,8 +3924,7 @@
       queries.map((q) => `-- ${q.name}\n${q.sql}`).join('\n\n') +
       `\n\n// code\n${code}`;
     $('ex-save-error').hidden = true;
-    $('ex-save-dialog').hidden = false;
-    $('ex-save-name').focus();
+    showSaveDialog();
     return space;
   }
 
@@ -3746,8 +3939,21 @@
     };
   }
 
+  // One save at a time: a second Enter would save twice, and a save that finished after its
+  // dialog was closed would close whatever dialog came next.
+  let saving = false;
+  function setSaving(on) {
+    saving = on;
+    $('ex-save-confirm').disabled = on;
+    $('ex-save-cancel').disabled = on;
+  }
+
+  function cancelSave() {
+    if (!saving) closeSaveDialog();
+  }
+
   async function confirmSave() {
-    if (!pendingSave) return;
+    if (!pendingSave || saving) return;
     const name = $('ex-save-name').value.trim();
     if (!name) {
       $('ex-save-error').textContent =
@@ -3759,8 +3965,20 @@
       $('ex-save-error').hidden = false;
       return;
     }
+    setSaving(true);
+    try {
+      await sendSave(name);
+    } finally {
+      setSaving(false);
+      // The button pressed was off while it saved, which drops the focus on it.
+      const dialog = $('ex-save-dialog');
+      if (!dialog.hidden && !dialog.contains(document.activeElement))
+        $('ex-save-confirm').focus();
+    }
+  }
+
+  async function sendSave(name) {
     const target = $('ex-save-target').value;
-    $('ex-save-confirm').disabled = true;
     if (pendingSave.kind === 'table') {
       try {
         await post(spaceApi(space.id, 'tables/'), {
@@ -3773,8 +3991,6 @@
         $('ex-save-error').textContent =
           e.message || 'Could not save the table.';
         $('ex-save-error').hidden = false;
-      } finally {
-        $('ex-save-confirm').disabled = false;
       }
       return;
     }
@@ -3788,13 +4004,12 @@
         $('ex-save-error').textContent =
           e.message || 'Could not save the artifact.';
         $('ex-save-error').hidden = false;
-      } finally {
-        $('ex-save-confirm').disabled = false;
       }
       return;
     }
     try {
-      const body = { name, ...pendingSave };
+      const { selection: own, ...query } = pendingSave;
+      const body = { name, ...query };
       if (target === 'new') {
         // The person's own two writes: the space from this selection, then the query in it.
         const spaceName = (
@@ -3804,7 +4019,7 @@
         if (!spaceName) throw { message: 'Name the new space.' };
         const made = await post(cfg.spacesUrl, {
           name: spaceName,
-          ...selectionBody(),
+          ...(own || selectionBody()),
         });
         // The space exists now: a retry saves into it, never makes a second one.
         openable.push({ id: made.space.id, name: spaceName });
@@ -3818,7 +4033,10 @@
       }
       const out = target
         ? await post(spaceApi(target, 'items/'), body)
-        : await post(cfg.savedUrl, { ...body, ...personalSelection() });
+        : await post(cfg.savedUrl, {
+            ...body,
+            ...(own || personalSelection()),
+          });
       closeSaveDialog();
       $('ex-save').classList.remove('ready');
       $('ex-save').textContent =
@@ -3829,8 +4047,6 @@
     } catch (e) {
       $('ex-save-error').textContent = e.message || 'Could not save the query.';
       $('ex-save-error').hidden = false;
-    } finally {
-      $('ex-save-confirm').disabled = false;
     }
   }
 
@@ -3847,7 +4063,7 @@
     }
     openSaveDialog({
       sql: $('ex-sql').value,
-      display,
+      display: displayFor($('ex-sql').value),
       max_rows: Number($('ex-max').value) || 500,
     });
   }
@@ -3861,13 +4077,13 @@
 
   on('ex-save', 'click', save);
   on('ex-save-confirm', 'click', confirmSave);
-  on('ex-save-cancel', 'click', closeSaveDialog);
+  on('ex-save-cancel', 'click', cancelSave);
   on('ex-save-target', 'change', showNewSpaceName);
   on('ex-save-as-table', 'change', toggleSaveAsTable);
   on('ex-save-name', 'keydown', (e) => {
     if (e.key === 'Enter') confirmSave();
-    if (e.key === 'Escape') closeSaveDialog();
   });
+  on('ex-save-dialog', 'keydown', saveDialogKeys);
   on('ex-space-switch', 'change', (e) => goToSpace(e.target.value));
   on('ex-space-new', 'click', newSpace);
   on('ex-space-archive', 'click', archiveSpace);
@@ -3902,6 +4118,7 @@
     if (!e.target.closest('.ex-picker')) $('ex-add-results').hidden = true;
     if (!e.target.closest('.ex-more')) closeMore();
   });
+  on('ex-hold-retry', 'click', reportSelection);
   $('ex-wf-btn').addEventListener('click', showWorkflows);
   $('ex-run').addEventListener('click', () => run());
   if ($('ex-explain')) $('ex-explain').addEventListener('click', estimate);
@@ -3934,7 +4151,7 @@
       return {};
     }
   })();
-  display = intent.display || null;
+  setDisplay(intent.display, $('ex-sql').value);
   const describedReady = hasSelection() ? describe(false) : Promise.resolve();
   describedReady.then(loadMissingOnOpen);
   loadSaved();
@@ -3954,7 +4171,7 @@
         describedReady.then(() =>
           openSaveDialog({
             sql: $('ex-sql').value,
-            display,
+            display: displayFor($('ex-sql').value),
             max_rows: Number($('ex-max').value) || 500,
           }),
         ),
@@ -4325,6 +4542,10 @@
       } = {}) => {
         if (!['query', 'artifact', 'table'].includes(kind))
           throw new Error('kind must be "query", "artifact" or "table"');
+        if (saving)
+          throw new Error(
+            'The person is saving something now; propose this again in a moment.',
+          );
         if (kind === 'table') {
           if (!space)
             throw new Error(
@@ -4511,12 +4732,12 @@
         $('ex-sql').value = sql;
         $('ex-sql').focus();
         if (!runIt) return { ok: true, placed: true, ran: false };
-        await run();
+        const shown = await run();
         return {
           ok: true,
           placed: true,
           ran: true,
-          outcome: lastResult ? 'shown_to_person' : 'error_shown_to_person',
+          outcome: shown ? 'shown_to_person' : 'error_shown_to_person',
         };
       },
       {

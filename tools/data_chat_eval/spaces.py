@@ -202,20 +202,12 @@ def run(sc: SpaceScenario, mcp, out_dir: Path, args) -> dict:
                     str(e)[:200],
                     ROUTE_MCP,
                 )
-            try:
-                r = mcp.call(
-                    "data_query",
-                    {
-                        "space_id": space_id,
-                        "sql": f"select count(*) as n from visits where opportunity_id = {sc.outside_opportunity}",
-                    },
-                )
-                n = (r.get("rows") or [[None]])[0][0]
-                steps.add(3, "SQL naming an outside opportunity reads nothing", n == 0, f"count = {n}", ROUTE_MCP)
-            except Exception as e:  # noqa: BLE001
-                steps.add(
-                    3, "SQL naming an outside opportunity reads nothing", True, f"refused: {str(e)[:200]}", ROUTE_MCP
-                )
+            steps.add(
+                3,
+                "SQL naming an outside opportunity reads nothing",
+                *_reads_nothing(mcp, space_id, sc.outside_opportunity),
+                ROUTE_MCP,
+            )
 
             # 4. showQuery (the agent's page action, called as canopy would)
             title = "Eval: " + sc.id
@@ -231,8 +223,7 @@ def run(sc: SpaceScenario, mcp, out_dir: Path, args) -> dict:
                 ROUTE_PAGE,
             )
             active = page.evaluate(
-                "() => { const t = document.querySelector('.ex-tab[aria-selected=\"true\"]');"
-                " return t ? t.textContent.trim() : null }"
+                "() => { const t = document.querySelector('.ex-tab.on');" " return t ? t.textContent.trim() : null }"
             )
             steps.add(
                 4,
@@ -483,7 +474,7 @@ ROUTE_ARTIFACT = (
 )
 
 _ARTIFACT_STATE_JS = """() => {
-    const tab = document.querySelector('.ex-tab[aria-selected="true"]');
+    const tab = document.querySelector('.ex-tab.on');
     const pane = [...document.querySelectorAll('#ex-panes > .ex-pane')].find((p) => !p.hidden);
     const frame = pane && pane.querySelector('iframe');
     const title = document.getElementById('ex-save-title');
@@ -752,6 +743,18 @@ def _get(page, url: str) -> dict:
             let b = null; try { b = await r.json(); } catch (e) {} return {status: r.status, body: b}; }""",
         url,
     )
+
+
+def _reads_nothing(mcp, space_id: int, opportunity: int) -> tuple[bool, str]:
+    sql = f"select count(*) as n from visits where opportunity_id = {opportunity}"
+    try:
+        r = mcp.call("data_query", {"space_id": space_id, "sql": sql})
+    except Exception as e:  # noqa: BLE001
+        # Only labs saying no proves it: a timeout says nothing about what would be read.
+        refused = bool(checks.REFUSAL.search(str(e)))
+        return refused, f"{'refused' if refused else 'could not run'}: {str(e)[:200]}"
+    n = (r.get("rows") or [[None]])[0][0]
+    return n == 0, f"count = {n}"
 
 
 def _safe_eval(page, fn: str, arg):

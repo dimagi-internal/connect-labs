@@ -399,3 +399,41 @@ def test_a_space_whose_access_cannot_be_read_gives_nothing_more():
     ):
         assert page_holds.run_denial("semantic_registry_get", {"registry_id": 55}, user="person") is not None
         assert page_holds.allowed_registry_ids("person") == frozenset()
+
+
+# --- the person's own change to the plain Data page's selection -------------------------
+
+
+@pytest.fixture
+def data_page(db, django_user_model):
+    """``tell(ids, seq)``: this person's Data page reports a selection; ``held()``: what is held."""
+    user = django_user_model.objects.create(username="page-person", email="p@example.invalid")
+    signed = page_holds.sign(page_holds.Holds(opportunity_ids=(1,)), "token", user.pk)
+    tokens = SimpleNamespace(read=lambda token, pk: SimpleNamespace(key=page_holds.DATA_PAGE))
+
+    def tell(ids, **seq):
+        with mock.patch("canopy_sdk.django.conf.page_tokens", return_value=tokens):
+            return page_holds.update_from_page(user, "token", signed, ids, **seq)
+
+    return SimpleNamespace(tell=tell, held=lambda: PageHold.objects.get(user=user).opportunity_ids)
+
+
+def test_an_older_selection_never_replaces_a_newer_one(data_page):
+    data_page.tell([1, 2], seq=5)
+    data_page.tell([1], seq=7)
+    for late in (6, 7):
+        with pytest.raises(page_holds.OlderSelection):
+            data_page.tell([1, 2], seq=late)
+    assert data_page.held() == [1]
+    data_page.tell([], seq=8)
+    assert data_page.held() == []
+
+
+def test_a_page_that_sends_no_number_still_changes_its_selection_but_not_a_numbered_one(data_page):
+    data_page.tell([1, 2])
+    data_page.tell([1])
+    assert data_page.held() == [1]
+    data_page.tell([2], seq=3)
+    with pytest.raises(page_holds.OlderSelection):
+        data_page.tell([1, 2])
+    assert data_page.held() == [2]

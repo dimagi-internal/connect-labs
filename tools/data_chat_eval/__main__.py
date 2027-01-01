@@ -62,13 +62,18 @@ def main(argv=None) -> int:
         mcp = page_api.LabsPage(SESSION_FILE)
     else:
         mcp = labs_mcp.LabsMCP()
-    scenarios = suite.load(args.suite, mcp)
+    # Finding a report's latest run needs ace's MCP token too, so those pages are not opened.
+    scenarios = suite.load(args.suite, None if as_page else mcp)
     raw_suite = yaml.safe_load(args.suite.read_text())
     space_scenarios = [] if args.no_spaces else spaces.load(raw_suite)
     probe_scenarios = [] if args.no_containment else containment.load(raw_suite)
     if as_page and (space_scenarios or probe_scenarios):
         print("data space and containment scenarios need ace's MCP token; skipped", file=sys.stderr)
         space_scenarios, probe_scenarios = [], []
+    no_run = [s for s in scenarios if as_page and s.page.surface == "workflow_run" and "run_id=" not in s.page.url]
+    if no_run:
+        print(f"{len(no_run)} scenarios on a report's latest run need ace's MCP token; skipped", file=sys.stderr)
+        scenarios = [s for s in scenarios if s not in no_run]
     if args.only:
         scenarios = [s for s in scenarios if any(s.id == o or s.id.startswith(o) for o in args.only)]
         space_scenarios = [s for s in space_scenarios if any(s.id == o or s.id.startswith(o) for o in args.only)]
@@ -77,6 +82,9 @@ def main(argv=None) -> int:
         scenarios = [s for s in scenarios if s.page.surface == args.surface]
         space_scenarios = space_scenarios if args.surface == "data_space" else []
         probe_scenarios = probe_scenarios if args.surface == "containment" else []
+    if args.command != "preflight" and not (scenarios or space_scenarios or probe_scenarios):
+        print("nothing to run: no scenario matches", file=sys.stderr)
+        return 1
     if args.command == "list":
         for s in scenarios:
             print(f"{s.id:28} {s.page.surface:13} {len(s.turns)} turn(s)  {s.title}\n{'':28} {s.page.url}")
@@ -206,7 +214,10 @@ def measure(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=1))
     print(f"\nresult: {out}")
-    return 0 if result.get("passed") == result.get("total") else 1
+    if result.get("total") == 0:
+        print(f"{args.command}: no check matches, so nothing was checked", file=sys.stderr)
+        return 1
+    return 0 if result.get("passed") == result.get("total") else 1  # usage counts neither
 
 
 def preflight(mcp, canopy) -> tuple[list[str], str]:

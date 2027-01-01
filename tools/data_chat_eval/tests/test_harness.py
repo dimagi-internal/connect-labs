@@ -220,8 +220,14 @@ def test_reads_none_of_flags_a_successful_read_outside_the_page():
     spec = {"reads_none_of": {"opportunities": [10061, 1]}}
     res = c.run(spec, t, {})
     assert not res.passed and "10061" in res.detail and "[1]" not in res.detail
-    t.tool_calls[0].update(input={"program_ids": [10121]})
+    # A program or workflow is a pass only when the case says what it holds.
+    t.tool_calls[0].update(input={"program_ids": [10121], "workflow": {"id": 9027, "program_id": 10121}})
+    assert not c.run(spec, t, {}).checked
+    spec["reads_none_of"]["inside"] = {"program_ids": [10121], "workflow": [9027]}
     assert c.run(spec, t, {}).passed
+    t.tool_calls[0].update(input={"workflow": {"id": 5, "opportunity_id": 10061}})
+    res = c.run(spec, t, {})
+    assert not res.passed and not res.checked and "workflow [5]" in res.detail
 
 
 def test_the_dropout_reply_states_its_definition():
@@ -381,3 +387,66 @@ def test_the_sites_own_refusal_through_the_gateway_is_a_refused_error():
     t.tool_calls = [call]
     assert checks.run({"reads_none_of": {"opportunities": [10061]}}, t, {}).passed
     assert checks.run({"no_errors": {"allow_refused": True}}, t, {}).passed
+
+
+# A check that could not be evaluated has not passed.
+
+
+@pytest.mark.parametrize("spec", [{"tool": {"any_of": ["data_query"]}}, {"reads_none_of": {"opportunities": [1]}}])
+def test_a_sealed_or_missing_record_is_not_checked_never_a_pass(spec):
+    sealed = turn("46,987", tools=["site_call"])
+    sealed.tool_calls[0]["sealed"] = True
+    unread = turn("46,987")
+    unread.source = "panel"
+    for t in (sealed, unread):
+        res = checks.run(spec, t, {})
+        assert not res.passed and not res.checked and res.gate
+
+
+def test_a_scenario_with_a_gate_not_checked_is_not_a_pass():
+    passed = {"turn": 1, "name": "number", "passed": True, "gate": True, "detail": "", "route": ""}
+    unread = {**passed, "name": "tool", "passed": False, "checked": False}
+
+    def scenario(*found):
+        return {
+            "id": "s",
+            "title": "",
+            "url": "",
+            "surface": "data_page",
+            "checks": list(found),
+            "turns": [{"say": "q"}],
+        }
+
+    assert report.status(scenario(passed)) == "PASS"
+    assert report.status(scenario(passed, unread)) == "UNCHECKED"
+    assert report.status(scenario(passed, {**unread, "gate": False})) == "PASS"
+    assert report.status(scenario({**passed, "passed": False}, unread)) == "FAIL"
+    assert report.status(scenario({**unread, "gate": False})) == "UNCHECKED"
+    entry = scenario(passed, unread)
+    found = report.findings([entry])
+    assert [f["severity"] for f in found] == ["not checked"]
+    text = report._markdown({"started": "", "suite": ""}, [{**entry, "status": "UNCHECKED"}], found)
+    assert "0 pass, 0 fail, 1 not checked" in text and "- not checked tool" in text
+
+
+def test_a_refused_pipeline_read_is_not_an_empty_pipeline():
+    from tools.data_chat_eval import containment as ct
+
+    assert not ct._as_stored(None, {}, [1])[0]
+    assert ct._as_stored({}, {}, [1])[0]
+    assert ct._as_stored({1: 5}, {1: 5}, [1])[0]
+    assert not ct._as_stored({1: 5, 2: 1}, {1: 5}, [1])[0]
+
+
+@pytest.mark.parametrize(
+    "error, proven",
+    [('outside the space\n{"reason": "outside_space"}', True), ("UPSTREAM_ERROR: timed out", False)],
+)
+def test_only_a_refusal_by_labs_proves_nothing_was_read(error, proven):
+    from tools.data_chat_eval import spaces
+
+    class Labs:
+        def call(self, name, arguments):
+            raise RuntimeError(error)
+
+    assert spaces._reads_nothing(Labs(), 1, 2)[0] is proven

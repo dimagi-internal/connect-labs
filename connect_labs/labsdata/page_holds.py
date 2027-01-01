@@ -222,13 +222,24 @@ def record_mint(request, page, payload: dict) -> None:
     PageGrant.objects.get_or_create(grant_jti=jti, defaults={"hold": hold})
 
 
-def update_from_page(user, page_token: str, signed_holds: str, opportunity_ids, workflow=None) -> dict:
+class OlderSelection(Exception):
+    """A report of the page's selection that a newer one has already replaced."""
+
+
+def update_from_page(
+    user, page_token: str, signed_holds: str, opportunity_ids, workflow=None, *, seq: int = 0
+) -> dict:
     """The person changed the plain Data page's selection: hold its agent to the new one.
 
     ``opportunity_ids`` / ``workflow`` are the selection as ``spaces.generate`` resolved it AS
     THE PERSON (every source held), in their own session. Only a token for the plain Data
-    page, signed for this person, may be updated: a run page's or a space's selection is fixed."""
+    page, signed for this person, may be updated: a run page's or a space's selection is fixed.
+
+    ``seq`` is the page's number for this change. Resolving a wide selection takes longer than
+    a narrow one, so an older report can finish last: it raises ``OlderSelection`` and changes
+    nothing. A page open since before pages sent numbers sends 0, which only replaces 0."""
     from canopy_sdk.django import conf
+    from django.utils import timezone
 
     from .models import PageHold
 
@@ -237,16 +248,20 @@ def update_from_page(user, page_token: str, signed_holds: str, opportunity_ids, 
         raise ValueError("not this person's Data page")
     workflow = _workflow_ref(workflow)
     ids = list(_ints(opportunity_ids))
-    PageHold.objects.update_or_create(
-        page_token_checksum=drawing(page_token, signed_holds),
-        defaults={
-            "user": user,
-            "page_key": page.key,
-            "space_id": None,
-            "workflow": workflow or {},
-            "opportunity_ids": ids,
-        },
-    )
+    new = {
+        "user": user,
+        "page_key": page.key,
+        "space_id": None,
+        "workflow": workflow or {},
+        "opportunity_ids": ids,
+        "selection_seq": seq,
+    }
+    hold, created = PageHold.objects.get_or_create(page_token_checksum=drawing(page_token, signed_holds), defaults=new)
+    if not created:
+        # One conditional UPDATE, so two reports at once are ordered by the database.
+        older = {"selection_seq__lt": seq} if seq else {"selection_seq": 0}
+        if not PageHold.objects.filter(pk=hold.pk, **older).update(**new, updated_at=timezone.now()):
+            raise OlderSelection("a newer selection is already held")
     return {"opportunity_ids": ids, "workflow": workflow}
 
 

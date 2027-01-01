@@ -146,28 +146,37 @@ def test_the_person_widens_the_data_page_and_its_agent_follows(labsdata, canopy_
     token = _grant(canopy_redeem, visitor, panel)
     assert not _query(labsdata, token, [OTHER.id])[0]
 
-    request = RequestFactory().post(
-        "/labs/data/api/page-holds/",
-        data=json.dumps(
-            {
-                "page_token": panel["page_token"],
-                "page_holds": panel["page_holds"],
-                "opportunity_ids": [REAL.id, OTHER.id],
-            }
-        ),
-        content_type="application/json",
-    )
-    request.user = visitor
-    request.session = {}
+    def tell(ids, seq):
+        request = RequestFactory().post(
+            "/labs/data/api/page-holds/",
+            data=json.dumps(
+                {
+                    "page_token": panel["page_token"],
+                    "page_holds": panel["page_holds"],
+                    "opportunity_ids": ids,
+                    "seq": seq,
+                }
+            ),
+            content_type="application/json",
+        )
+        request.user = visitor
+        request.session = {}
+        return PageHoldsView.as_view()(request)
+
     with (
         mock.patch.object(scope, "resolve", side_effect=_resolve),
         mock.patch.object(scope, "directory", return_value=HELD),
     ):
-        response = PageHoldsView.as_view()(request)
-    assert response.status_code == 200, response.content
-    assert json.loads(response.content)["opportunity_ids"] == [REAL.id, OTHER.id]
-    ok, text = _query(labsdata, token, [OTHER.id])
-    assert ok, text
+        response = tell([REAL.id, OTHER.id], seq=5)
+        assert response.status_code == 200, response.content
+        assert json.loads(response.content)["opportunity_ids"] == [REAL.id, OTHER.id]
+        ok, text = _query(labsdata, token, [OTHER.id])
+        assert ok, text
+        # They take it out again. The wider report, arriving late, does not bring it back.
+        assert tell([REAL.id], seq=7).status_code == 200
+        assert tell([REAL.id, OTHER.id], seq=6).status_code == 409
+        assert not _query(labsdata, token, [OTHER.id])[0]
+        assert tell([REAL.id], seq="8").status_code == 400
 
 
 @pytest.mark.django_db(transaction=True)

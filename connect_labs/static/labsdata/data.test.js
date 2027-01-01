@@ -112,7 +112,7 @@ function mount({
     <details id="ex-space-more" class="ex-more" hidden><summary>More</summary>
       <button id="ex-sources-edit">Update</button><button id="ex-space-archive">Archive</button></details>
     <div id="ex-space-notice"></div>
-    <div id="ex-chips"></div><div class="ex-picker"><input id="ex-add"><div id="ex-add-results"></div></div>
+    <div id="ex-chips"></div><div id="ex-hold-error" hidden><button id="ex-hold-retry">Try again</button></div><div class="ex-picker"><input id="ex-add"><div id="ex-add-results"></div></div>
     <button id="ex-wf-btn">Workflow</button><span id="ex-wf-hint"></span><div id="ex-wf-list"></div>
     <div id="ex-indicator-offer" hidden></div>
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
@@ -673,7 +673,51 @@ describe("the page's agent reads what is on screen", () => {
       page_holds: 'signed',
       opportunity_ids: [],
       program_ids: [],
+      seq: expect.any(Number),
     });
+  });
+
+  it('tells labs one change at a time, the latest last and numbered higher', async () => {
+    const { window, document } = mount({ panel: true, saved: [MINE] });
+    await settle();
+    const asked = [];
+    const answers = [];
+    answering(window, '/ph', (body) => {
+      asked.push(body);
+      return new Promise((resolve) => answers.push(() => resolve(json({}))));
+    });
+    document.querySelector('#ex-saved button.open').click();
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    // The narrower choice waits for the first report: sent beside it, it could be undone.
+    expect(asked.map((b) => b.opportunity_ids)).toEqual([[9]]);
+    answers[0]();
+    await settle();
+    expect(asked.map((b) => b.opportunity_ids)).toEqual([[9], []]);
+    expect(asked[1].seq).toBeGreaterThan(asked[0].seq);
+  });
+
+  it('tries a refused change again, then says the assistant still reads the old choice', async () => {
+    const { window, document } = mount({ panel: true });
+    await settle();
+    const later = window.setTimeout;
+    window.setTimeout = (fn, ms) => later(fn, ms < 5000 ? 0 : ms);
+    let refuse = true;
+    let asked = 0;
+    answering(window, '/ph', () => {
+      asked += 1;
+      return refuse ? json({}, 500) : json({});
+    });
+    const error = document.getElementById('ex-hold-error');
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    expect(asked).toBe(3);
+    expect(error.hidden).toBe(false);
+    refuse = false;
+    document.getElementById('ex-hold-retry').click();
+    await settle();
+    expect(asked).toBe(4);
+    expect(error.hidden).toBe(true);
   });
 
   it("the person's click on one of their saved queries makes it the page's selection", async () => {
@@ -752,6 +796,8 @@ describe("the page's agent reads what is on screen", () => {
       'reportSelection(',
       'changed(',
       'openSaved(',
+      'takeSelection(',
+      'takeWorkflow(',
       'state.opps =',
       'state.programs =',
       'state.workflow =',
@@ -1023,7 +1069,7 @@ describe('page actions (the agent switching the canvas)', () => {
     expect(document.getElementById('ex-sql').value).toBe('SELECT 1');
     const tabs = document.querySelectorAll('#ex-tabs .ex-tab');
     expect(tabs).toHaveLength(2);
-    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(tabs[1].classList.contains('on')).toBe(true);
     expect(document.getElementById('ex-pane-editor').hidden).toBe(true);
     const pane = document.querySelector(`#ex-panes [data-tab="${ack.tab}"]`);
     expect(pane.querySelectorAll('th')[1].textContent).toBe('Visits');
@@ -1662,8 +1708,7 @@ describe('artifacts', () => {
     ).toBe(false);
     expect(posts.filter((p) => p.url.endsWith('/artifacts/'))).toHaveLength(0);
     expect(
-      document.querySelector('[data-tab].ex-tab[aria-selected="true"]')
-        .textContent,
+      document.querySelector('[data-tab].ex-tab.on').textContent,
     ).toContain('Visits per month');
   });
 
@@ -1949,7 +1994,7 @@ describe('artifacts over data that is not synthetic', () => {
       code: CODE,
       queries: QUERIES,
     });
-    document.querySelector('.ex-tab[aria-selected="true"] button.x').click();
+    document.querySelector('.ex-tab.on button.x').click();
     expect(destroyed).toBe(1);
   });
 });
@@ -2305,5 +2350,379 @@ describe('where the data comes from', () => {
     document.getElementById('ex-run').click();
     await settle();
     expect(document.querySelector('.ex-origin-line')).toBeNull();
+  });
+});
+
+// Answer one URL differently from here on: `answer` gets the posted body.
+const json = (body, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
+function answering(window, url, answer) {
+  const before = window.fetch;
+  window.fetch = async (asked, init) =>
+    asked === url && init && init.body
+      ? answer(JSON.parse(init.body))
+      : before(asked, init);
+}
+const named = (root, text) =>
+  [...root.querySelectorAll('button')].find((b) => b.textContent === text);
+const toEditor = (pane) =>
+  [...pane.querySelectorAll('button')].find((b) =>
+    /open in editor$/i.test(b.textContent),
+  );
+const sent = (posts, url) => posts.filter((p) => p.url === url).pop().body;
+
+describe('a query with sources of its own', () => {
+  const ELSEWHERE = {
+    id: 3,
+    name: 'Elsewhere',
+    sql: 'SELECT 3',
+    selection: { opportunity_ids: [9], program_ids: [], workflow: null },
+    max_rows: 50,
+    display: null,
+    version: 1,
+  };
+  const OVER_9 = {
+    ...RESULT,
+    columns: ['visit_id'],
+    rows: [['v1']],
+    opportunities: [{ id: 9, name: 'Other' }],
+  };
+
+  it('on a space page keeps them: saved with them, its visits read from them, never moved to the space', async () => {
+    const { document, posts } = mount({
+      space: SPACE,
+      saved: [ELSEWHERE],
+      result: OVER_9,
+    });
+    await settle();
+    document.querySelector('#ex-saved button.open').click();
+    await settle();
+    const pane = document.querySelector('.ex-pane[data-tab="t1"]');
+    expect(toEditor(pane).hidden).toBe(true);
+    expect(pane.textContent).toContain('can’t open in the editor here');
+    expect(pane.textContent).not.toContain('Team space: ');
+
+    named(pane, 'Save…').click();
+    // Saved in a space it would read that space's sources, so none is offered.
+    const targets = [...document.querySelectorAll('#ex-save-target option')];
+    expect(targets.map((o) => o.value)).toEqual(['']);
+    document.getElementById('ex-save-name').value = 'Mine';
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    expect(sent(posts, '/s/')).toMatchObject({ opportunity_ids: [9] });
+    expect(sent(posts, '/s/')).not.toHaveProperty('selection');
+
+    named(pane, 'v1').click();
+    await settle();
+    expect(sent(posts, '/v')).toEqual({
+      opportunity_ids: [9],
+      visit_ids: ['v1'],
+    });
+  });
+
+  it('off a space, opening it in the editor takes its sources', async () => {
+    const { window, document, posts } = mount({ saved: [ELSEWHERE] });
+    await settle();
+    await window.LABSDATA_ACTIONS.openItem({ kind: 'query', id: 3 });
+    const pane = document.querySelector('.ex-pane[data-tab="t1"]');
+    toEditor(pane).click();
+    await settle();
+    expect(sent(posts, '/q')).toMatchObject({
+      opportunity_ids: [9],
+      sql: 'SELECT 3',
+    });
+    expect(document.getElementById('ex-chips').textContent).toContain('#9');
+  });
+});
+
+describe("a query's labels", () => {
+  const RATE = {
+    id: 3,
+    name: 'Rate',
+    sql: 'SELECT 3',
+    selection: { opportunity_ids: [7], program_ids: [], workflow: null },
+    max_rows: 50,
+    display: {
+      columns: { n: { label: 'Approval rate', format: 'percent_0' } },
+    },
+    version: 1,
+  };
+
+  it('stay with the SQL they came with: another query is neither shown nor saved with them', async () => {
+    const { window, document, posts } = mount({
+      saved: [RATE],
+      result: { ...RESULT, rows: [['a', 12]] },
+    });
+    const shown = () => document.querySelector('#ex-result table').textContent;
+    await settle();
+    document.querySelector('#ex-saved button.open').click();
+    await settle();
+    expect(shown()).toBe('nameApproval ratea1,200%');
+
+    await window.LABSDATA_ACTIONS.data_set_query({
+      sql: 'SELECT 4',
+      run: true,
+    });
+    expect(shown()).toBe('namena12');
+    document.getElementById('ex-save').click();
+    document.getElementById('ex-save-name').value = 'Count';
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    expect(sent(posts, '/s/')).toMatchObject({
+      sql: 'SELECT 4',
+      display: null,
+    });
+  });
+});
+
+describe('answers that come back late', () => {
+  const drillable = (sql) => ({
+    ...RESULT,
+    columns: ['q', 'n'],
+    rows: [[sql, 5]],
+    drill: { columns: [false, true], kinds: ['group', 'agg'] },
+  });
+
+  it('only the last run is shown, whichever answers first', async () => {
+    const { window, document } = mount();
+    await settle();
+    const waiting = {};
+    answering(window, '/q', ({ sql }) =>
+      new Promise((resolve) => (waiting[sql] = resolve)).then(() =>
+        json(drillable(sql)),
+      ),
+    );
+    const editor = document.getElementById('ex-sql');
+    for (const sql of ['OLD', 'NEW']) {
+      editor.value = sql;
+      editor.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }),
+      );
+    }
+    waiting.OLD();
+    await settle();
+    // The run still wanted has not answered: Run stays off, and nothing old is shown.
+    expect(document.getElementById('ex-run').disabled).toBe(true);
+    expect(document.getElementById('ex-result').textContent).toBe('Running…');
+    waiting.NEW();
+    await settle();
+    expect(document.querySelector('#ex-result td').textContent).toBe('NEW');
+    expect(document.getElementById('ex-run').disabled).toBe(false);
+  });
+
+  it('a cell opens its rows from what the result was run over, not from the chips now', async () => {
+    const { window, document, posts } = mount({ result: drillable('a') });
+    await settle();
+    window.LABSDATA.drillUrl = '/dr';
+    const drilled = [];
+    answering(window, '/dr', (body) => {
+      drilled.push(body);
+      return json({ sql: 'ROWS', rows_behind: 5, matches: true });
+    });
+    document.getElementById('ex-run').click();
+    await settle();
+    document.querySelector('#ex-chips button').click();
+    await settle();
+    document.querySelector('#ex-result .ex-drill button').click();
+    await settle();
+    expect(drilled[0].opportunity_ids).toEqual([7]);
+    expect(sent(posts, '/q')).toMatchObject({
+      opportunity_ids: [7],
+      sql: 'ROWS',
+    });
+  });
+
+  it('a load under way when the last source is removed leaves the rail empty', async () => {
+    const { document, releaseLoad } = mount({
+      cached: 0,
+      cachedAfterLoad: 40,
+      holdLoad: true,
+    });
+    await settle();
+    document.querySelector('#ex-cache button').click();
+    await settle();
+    document.querySelector('#ex-chips button').click();
+    releaseLoad();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toBe(
+      'Nothing chosen yet.',
+    );
+    expect(document.getElementById('ex-cache').textContent).toBe(
+      'Choose programs, opportunities or a workflow.',
+    );
+  });
+});
+
+describe('a save under way', () => {
+  it('is sent once, however often Enter is pressed, and its dialog waits for it', async () => {
+    const { window, document } = mount({ space: SPACE });
+    await settle();
+    let release;
+    let saves = 0;
+    answering(window, '/sp/42/items/', () => {
+      saves += 1;
+      return new Promise((resolve) => {
+        release = () => resolve(json({ saved: { id: 1, version: 1 } }));
+      });
+    });
+    const dialog = document.getElementById('ex-save-dialog');
+    const name = document.getElementById('ex-save-name');
+    const press = (key) =>
+      name.dispatchEvent(new window.KeyboardEvent('keydown', { key }));
+    document.getElementById('ex-save').click();
+    name.value = 'Mine';
+    press('Enter');
+    press('Enter');
+    press('Escape');
+    expect(saves).toBe(1);
+    expect(dialog.hidden).toBe(false);
+    // The assistant's proposal would be closed by the save that is finishing.
+    await expect(
+      window.LABSDATA_ACTIONS.proposeSave({ name: 'Other', sql: 'SELECT 2' }),
+    ).rejects.toThrow('saving something now');
+    release();
+    await settle();
+    expect(dialog.hidden).toBe(true);
+    expect(document.getElementById('ex-save-confirm').disabled).toBe(false);
+  });
+});
+
+describe('what labs refuses', () => {
+  const item = { id: 5, name: 'Kept', sql: 'S', version: 1, versions: [] };
+  const table = { id: 6, name: 't_a', status: 'ready', can_change: true };
+
+  it.each([
+    ['ex-space-items', '.del', '/sp/42/items/5/delete/'],
+    ['ex-artifacts', '.del', '/sp/42/artifacts/5/delete/'],
+    ['ex-saved', '.del', '/s/5/delete/'],
+    ['ex-kept-tables', '.del', '/sp/42/tables/6/delete/'],
+    ['ex-kept-tables', '.ex-btn', '/sp/42/tables/6/rebuild/'],
+  ])('is said by its list (%s %s)', async (id, button, url) => {
+    const { window, document } = mount({
+      space: SPACE,
+      items: [item],
+      artifacts: [item],
+      saved: [item],
+      tables: [table],
+    });
+    await settle();
+    window.confirm = () => true;
+    let refused = true;
+    answering(window, url, () =>
+      refused ? json({ message: 'Not yours to change.' }, 403) : json({}),
+    );
+    const errors = () =>
+      [...document.querySelectorAll('.ex-error[role="alert"]')].map(
+        (e) => e.textContent,
+      );
+    document.querySelector(`#${id} ${button}`).click();
+    await settle();
+    expect(errors()).toEqual(['Not yours to change.']);
+    expect(document.getElementById(id).textContent).not.toBe('');
+    refused = false;
+    document.querySelector(`#${id} ${button}`).click();
+    await settle();
+    expect(errors()).toEqual([]);
+  });
+
+  it('a load that fails can be tried again', async () => {
+    const { window, document } = mount({ cached: 0, cachedAfterLoad: 40 });
+    await settle();
+    const rail = document.getElementById('ex-cache');
+    const answer = window.fetch;
+    answering(window, '/d', () => json({ message: 'Took too long.' }, 504));
+    rail.querySelector('button').click();
+    await settle();
+    expect(rail.textContent).toBe('Took too long. Try again');
+    window.fetch = answer;
+    named(rail, 'Try again').click();
+    await settle();
+    expect(rail.textContent).toContain('40 visits');
+  });
+});
+
+describe('without a mouse', () => {
+  const press = (window, node, key, shiftKey = false) =>
+    node.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+  it('a cell opens its rows from a real button', async () => {
+    const { window, document, posts } = mount({
+      result: {
+        ...RESULT,
+        drill: { columns: [false, true], kinds: ['group', 'agg'] },
+      },
+    });
+    await settle();
+    window.LABSDATA.drillUrl = '/dr';
+    answering(window, '/dr', () =>
+      json({ sql: 'ROWS', rows_behind: 1, matches: true }),
+    );
+    document.getElementById('ex-run').click();
+    await settle();
+    const button = document.querySelector('#ex-result td.ex-drill > button');
+    expect(button.type).toBe('button');
+    expect(button.textContent).toBe('1');
+    button.click();
+    await settle();
+    expect(sent(posts, '/q').sql).toBe('ROWS');
+  });
+
+  it('the canvas tabs say which is open and keep the focus', async () => {
+    const { window, document } = mount({ space: SPACE });
+    await settle();
+    await window.LABSDATA_ACTIONS.showQuery({ sql: 'SELECT 2' });
+    const editor = document.querySelector('.ex-tab[data-tab="editor"] button');
+    editor.focus();
+    editor.click();
+    const open = document.querySelectorAll('#ex-tabs [aria-current="true"]');
+    expect(open).toHaveLength(1);
+    expect(open[0].closest('.ex-tab').dataset.tab).toBe('editor');
+    expect(document.activeElement).toBe(open[0]);
+  });
+
+  it('the save box holds the focus, closes on Escape and gives it back', async () => {
+    const { document, window } = mount();
+    await settle();
+    const save = document.getElementById('ex-save');
+    save.focus();
+    save.click();
+    const name = document.getElementById('ex-save-name');
+    const confirm = document.getElementById('ex-save-confirm');
+    expect(document.activeElement).toBe(name);
+    press(window, name, 'Tab', true);
+    expect(document.activeElement).toBe(confirm);
+    press(window, confirm, 'Tab');
+    expect(document.activeElement).toBe(name);
+    press(window, confirm, 'Escape');
+    expect(document.getElementById('ex-save-dialog').hidden).toBe(true);
+    expect(document.activeElement).toBe(save);
+  });
+
+  it('every field on the page has a name', () => {
+    const page = readFileSync(
+      new URL('../../templates/labsdata/index.html', import.meta.url),
+      'utf8',
+    );
+    const { document } = new Window();
+    document.body.innerHTML = page.slice(page.indexOf('{% block content %}'));
+    const unnamed = [...document.querySelectorAll('input, select, textarea')]
+      .filter(
+        (n) =>
+          !n.hasAttribute('aria-label') &&
+          !n.closest('label') &&
+          !document.querySelector(`label[for="${n.id}"]`),
+      )
+      .map((n) => n.id);
+    expect(unnamed).toEqual([]);
   });
 });

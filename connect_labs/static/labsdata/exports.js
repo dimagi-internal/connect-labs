@@ -54,11 +54,85 @@
     return data;
   }
 
-  function showError(where, err) {
-    $(where).innerHTML = err
-      ? `<div class="dx-error">${esc(err.message || err)}</div>`
-      : '';
+  // A box keeps one message per cause (an action, a load, the last scan), so the reload
+  // after a refused save does not wipe the reason off the screen.
+  const errors = {};
+  function showError(where, cause, err) {
+    const causes = (errors[where] = { ...errors[where], [cause]: err });
+    $(where).innerHTML = ['action', 'load', 'scan']
+      .filter((c) => causes[c])
+      .map(
+        (c) =>
+          `<div class="dx-error" role="alert">${esc(causes[c].message || causes[c])}${c === 'load' ? ' <button type="button" class="dx-btn ghost" data-again>Try again</button>' : ''}</div>`,
+      )
+      .join('');
   }
+
+  // Something the person asked for: a refusal stays until they ask for something else.
+  async function doing(where, work) {
+    showError(where, 'action', null);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      showError(where, 'action', e);
+      return false;
+    }
+  }
+
+  // --- lists that refresh themselves ------------------------------------------------
+
+  // One look to come per list, however often the list is read or drawn.
+  const nextLook = {};
+  function lookAgain(list, load) {
+    clearTimeout(nextLook[list]);
+    nextLook[list] = load && setTimeout(() => load(true), 4000);
+  }
+
+  // Draw a list again without taking away what someone is typing in it: the draw waits
+  // until they leave the field (or, when nobody asked for it, an open select), and text
+  // not saved yet is carried over.
+  const TYPING = 'textarea, input[type="text"]';
+  const UNSAVED = '[data-act="meaning"], [data-note], [data-ack]';
+  const held = new Map();
+  function redraw(list, html, unasked) {
+    const box = $(list);
+    const now = box.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    held.delete(list);
+    if (now && now.matches(unasked ? `${TYPING}, select` : TYPING)) {
+      held.set(list, html);
+      return;
+    }
+    const kept = [...box.querySelectorAll(UNSAVED)].filter(
+      (n) => n.value !== n.defaultValue || n.checked !== n.defaultChecked,
+    );
+    box.innerHTML = html();
+    const same = (old) =>
+      [...box.querySelectorAll(old.tagName)].find(
+        (n) =>
+          Object.keys(old.dataset).length &&
+          JSON.stringify({ ...n.dataset }) ===
+            JSON.stringify({ ...old.dataset }),
+      );
+    kept.forEach((old) => {
+      const n = same(old);
+      if (!n) return;
+      n.value = old.value;
+      n.checked = old.checked;
+    });
+    const back = now && same(now);
+    if (back) back.focus();
+  }
+  for (const list of ['dx-rows', 'dx-export-rows'])
+    $(list).addEventListener('focusout', () =>
+      // Not at once: the click that took the focus must still find its button.
+      setTimeout(
+        () => held.has(list) && redraw(list, held.get(list), true),
+        500,
+      ),
+    );
 
   // --- fields ---------------------------------------------------------------------
 
@@ -97,9 +171,9 @@
     const param = PARAMS[e.setting];
     const pv = param ? ((e.params || {})[param[0]] ?? param[1]) : '';
     return (
-      `<select data-act="setting" data-key="${esc(e.key)}">${opts}</select>` +
+      `<select aria-label="Setting for ${esc(e.label)}" data-act="setting" data-key="${esc(e.key)}">${opts}</select>` +
       (param
-        ? ` <input class="param" type="text" data-act="param" data-key="${esc(e.key)}" title="${param[0]}" value="${esc(pv)}">`
+        ? ` <input class="param" type="text" data-act="param" data-key="${esc(e.key)}" title="${param[0]}" aria-label="${param[0].replace('_', ' ')} for ${esc(e.label)}" value="${esc(pv)}">`
         : '') +
       (e.reviewed
         ? ''
@@ -143,47 +217,53 @@
     return `${extra}<small>${n} form${n === 1 ? '' : 's'} · ${range} · ${visits} visits</small>`;
   }
 
-  function drawFields() {
+  const scanGoesOn = () =>
+    !!state.dict && ['queued', 'running'].includes(state.dict.scan_status);
+
+  function drawFields(unasked) {
     const d = state.dict;
     $('dx-counts').textContent =
       `${d.counts.entries} · ${d.counts.reviewed} reviewed · ${d.counts.exported} exported`;
     // A scan runs on the worker: while it is queued or running, say so and look again.
-    const scanning = d.scan_status === 'queued' || d.scan_status === 'running';
+    const scanning = scanGoesOn();
     $('dx-scan').disabled = scanning;
     $('dx-scanned').textContent = scanning
       ? `Scanning (${d.scan_status})… this page updates when it is done`
       : d.scanned_at
         ? `Scanned ${new Date(d.scanned_at).toLocaleString()} (${d.scanned_visits} visits)`
         : 'Never scanned';
-    if (scanning) setTimeout(loadDictionary, 4000);
-    if (d.scan_status === 'failed')
-      showError(
-        'dx-fields-error',
-        new Error(
-          `The last scan failed (${d.scan_error || 'error'}). Scan again.`,
-        ),
-      );
+
+    showError(
+      'dx-fields-error',
+      'scan',
+      d.scan_status === 'failed' &&
+        `The last scan failed (${d.scan_error || 'error'}). Scan again.`,
+    );
+    redraw('dx-rows', fieldRows, unasked);
+    drawFlags();
+    drawChanges();
+    syncSelection();
+  }
+
+  function fieldRows() {
     const flagged = flaggedKeys();
-    const rows = d.entries.filter((e) => shown(e, flagged));
-    $('dx-rows').innerHTML = rows.length
+    const rows = state.dict.entries.filter((e) => shown(e, flagged));
+    return rows.length
       ? rows
           .map(
             (e) => `
       <tr>
-        <td>${cfg.isManager ? `<input type="checkbox" data-act="select" data-key="${esc(e.key)}" ${state.selected.has(e.key) ? 'checked' : ''}>` : ''}</td>
+        <td>${cfg.isManager ? `<input type="checkbox" aria-label="Select ${esc(e.label)}" data-act="select" data-key="${esc(e.key)}" ${state.selected.has(e.key) ? 'checked' : ''}>` : ''}</td>
         <td class="path">${esc(e.label)}${flagged.has(e.key) ? ' <span class="dx-pill warn">flag</span>' : ''}${e.quasi ? ' <span class="dx-pill drop" title="Can single someone out together with other fields">combination</span>' : ''}${sourcesText(e)}</td>
         <td><span class="dx-kind ${SENSITIVE.has(e.kind) ? 'sens' : ''}">${esc(e.kind.replace('_', ' '))}</span></td>
-        <td>${cfg.isManager ? `<textarea data-act="meaning" data-key="${esc(e.key)}" placeholder="What the question asks, per app version">${esc(e.meaning)}</textarea>` : esc(e.meaning)}</td>
-        <td>${cfg.isManager ? `<select data-act="level" data-key="${esc(e.key)}"><option value="visit" ${e.level === 'visit' ? 'selected' : ''}>Visit</option><option value="case" ${e.level === 'case' ? 'selected' : ''}>Case</option></select>` : esc(e.level)}</td>
+        <td>${cfg.isManager ? `<textarea aria-label="Meaning of ${esc(e.label)}" data-act="meaning" data-key="${esc(e.key)}" placeholder="What the question asks, per app version">${esc(e.meaning)}</textarea>` : esc(e.meaning)}</td>
+        <td>${cfg.isManager ? `<select aria-label="Level of ${esc(e.label)}" data-act="level" data-key="${esc(e.key)}"><option value="visit" ${e.level === 'visit' ? 'selected' : ''}>Visit</option><option value="case" ${e.level === 'case' ? 'selected' : ''}>Case</option></select>` : esc(e.level)}</td>
         <td>${settingCell(e)}</td>
         <td>${exportPill(e)}${e.reviewed_by ? `<div class="dx-muted">${esc(e.reviewed_by)}</div>` : ''}</td>
       </tr>`,
           )
           .join('')
       : '<tr><td colspan="7" class="dx-muted">No fields to show. Scan the space to find what its forms carry.</td></tr>';
-    drawFlags();
-    drawChanges();
-    syncSelection();
   }
 
   function drawFlags() {
@@ -243,42 +323,53 @@
     $('dx-merge').disabled = state.selected.size !== 2;
   }
 
-  async function loadDictionary() {
+  let dictSeq = 0;
+  async function loadDictionary(unasked) {
+    const seq = ++dictSeq;
+    lookAgain('fields', null);
     try {
-      state.dict = await call(cfg.dictionaryUrl);
-      if (cfg.isManager && state.dict.registry_id)
-        $('dx-registry').value = state.dict.registry_id;
-      drawFields();
-      showError('dx-fields-error', null);
+      const dict = await call(cfg.dictionaryUrl);
+      if (seq !== dictSeq) return; // a later read answers for this one
+      const before = state.dict;
+      state.dict = dict;
+      if (
+        cfg.isManager &&
+        dict.registry_id &&
+        dict.registry_id !== (before || {}).registry_id
+      )
+        $('dx-registry').value = dict.registry_id;
+      if (!unasked || JSON.stringify(dict) !== JSON.stringify(before))
+        drawFields(unasked);
+      showError('dx-fields-error', 'load', null);
     } catch (e) {
-      showError('dx-fields-error', e);
+      if (seq !== dictSeq) return;
+      showError('dx-fields-error', 'load', e);
     }
+    // After a look that failed too: the scan is still going on.
+    if (scanGoesOn()) lookAgain('fields', loadDictionary);
   }
 
   function entryOf(key) {
     return state.dict.entries.find((e) => e.key === key);
   }
 
-  async function saveEntry(key, change) {
-    try {
+  async function saveEntry(key, change, saved) {
+    await doing('dx-fields-error', async () => {
       const res = await call(cfg.entryUrl, { key, ...change });
       const i = state.dict.entries.findIndex((e) => e.key === key);
       state.dict.entries[i] = res.entry;
-      await loadDictionary();
-    } catch (e) {
-      showError('dx-fields-error', e);
-      await loadDictionary();
-    }
+      if (saved) saved();
+    });
+    // Refused or not: the row goes back to what is saved (a refused meaning stays typed).
+    await loadDictionary();
   }
 
-  function paramsFor(key, setting) {
+  // A setting's own number; without one given, where that setting starts.
+  function paramsFor(setting, raw) {
     const p = PARAMS[setting];
     if (!p) return {};
-    const input = document.querySelector(
-      `input[data-act="param"][data-key="${CSS.escape(key)}"]`,
-    );
-    const raw = input ? input.value : p[1];
-    return { [p[0]]: typeof p[1] === 'number' ? Number(raw) : raw };
+    const value = raw ?? p[1];
+    return { [p[0]]: typeof p[1] === 'number' ? Number(value) : value };
   }
 
   $('dx-rows').addEventListener('change', (ev) => {
@@ -291,16 +382,20 @@
       return;
     }
     if (act === 'setting') {
-      saveEntry(key, { setting: t.value, params: paramsFor(key, t.value) });
+      saveEntry(key, { setting: t.value, params: paramsFor(t.value) });
       return;
     }
     if (act === 'param') {
       const e = entryOf(key);
-      saveEntry(key, { setting: e.setting, params: paramsFor(key, e.setting) });
+      saveEntry(key, {
+        setting: e.setting,
+        params: paramsFor(e.setting, t.value),
+      });
       return;
     }
     if (act === 'meaning') {
-      saveEntry(key, { meaning: t.value });
+      const meaning = t.value;
+      saveEntry(key, { meaning }, () => (t.defaultValue = meaning));
       return;
     }
     if (act === 'level') {
@@ -317,15 +412,13 @@
   $('dx-flags').addEventListener('click', async (ev) => {
     const id = ev.target.dataset.flag;
     if (!id) return;
-    try {
+    await doing('dx-fields-error', async () => {
       await call(
         cfg.flagResolveUrl.replace(/\/0\/resolve\/$/, `/${id}/resolve/`),
         {},
       );
       await loadDictionary();
-    } catch (e) {
-      showError('dx-fields-error', e);
-    }
+    });
   });
   document.querySelectorAll('.dx-filter button').forEach((b) =>
     b.addEventListener('click', () => {
@@ -342,13 +435,10 @@
   });
   $('dx-scan').addEventListener('click', async () => {
     $('dx-scan').disabled = true;
-    try {
-      await call(cfg.scanUrl, {});
+    const asked = await doing('dx-fields-error', () => call(cfg.scanUrl, {}));
+    if (asked)
       await loadDictionary(); // shows "Scanning…" and looks again until it is done
-    } catch (e) {
-      showError('dx-fields-error', e);
-      $('dx-scan').disabled = false;
-    }
+    else $('dx-scan').disabled = false;
   });
   if (cfg.isManager) {
     $('dx-all').addEventListener('change', (ev) => {
@@ -369,13 +459,11 @@
         )
       )
         return;
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.acceptUrl, { keys: [...state.selected] });
         state.selected.clear();
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
     $('dx-merge').addEventListener('click', async () => {
       const [a, b] = [...state.selected];
@@ -387,23 +475,19 @@
         )
       )
         return;
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.mergeUrl, { into: a, other: b });
         state.selected.clear();
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
     $('dx-registry-save').addEventListener('click', async () => {
-      try {
+      await doing('dx-fields-error', async () => {
         await call(cfg.registryUrl, {
           registry_id: $('dx-registry').value.trim(),
         });
         await loadDictionary();
-      } catch (e) {
-        showError('dx-fields-error', e);
-      }
+      });
     });
   }
 
@@ -501,7 +585,7 @@
       const warned = ((x.checks && x.checks.checks) || []).some(
         (c) => c.status === 'warn',
       );
-      out.push(`<div class="dx-row-actions"><input type="text" data-note="${x.id}" placeholder="Who it is for, and why" size="28">
+      out.push(`<div class="dx-row-actions"><input type="text" data-note="${x.id}" aria-label="Who the export is for, and why" placeholder="Who it is for, and why" size="28">
         ${warned ? `<label class="dx-muted"><input type="checkbox" data-ack="${x.id}"> I have read the warnings</label>` : ''}
         <button class="dx-btn" data-signoff="${x.id}">Sign off</button></div>`);
     }
@@ -524,59 +608,78 @@
     return out.join(' ');
   }
 
-  async function loadExports() {
+  let exports = null;
+  let exportsSeq = 0;
+  async function loadExports(unasked) {
+    const seq = ++exportsSeq;
+    lookAgain('exports', null);
     try {
       const res = await call(cfg.exportsUrl);
-      $('dx-export-rows').innerHTML = res.exports.length
-        ? res.exports
-            .map(
-              (x) => `<tr>
+      if (seq !== exportsSeq) return;
+      const before = exports;
+      exports = res.exports;
+      if (!unasked || JSON.stringify(exports) !== JSON.stringify(before))
+        redraw('dx-export-rows', exportRows, unasked);
+      showError('dx-exports-error', 'load', null);
+    } catch (e) {
+      if (seq !== exportsSeq) return;
+      showError('dx-exports-error', 'load', e);
+    }
+    if ((exports || []).some((x) => ['queued', 'building'].includes(x.status)))
+      lookAgain('exports', loadExports);
+  }
+
+  function exportRows() {
+    return exports.length
+      ? exports
+          .map(
+            (x) => `<tr>
         <td>${x.id}</td><td>${esc(x.requested_by || '')}<div class="dx-muted">${esc(new Date(x.created_at).toLocaleString())}</div></td>
         <td class="dx-muted">${esc(x.date_from || 'start')} → ${esc(x.date_to || 'latest')}</td>
         <td>${x.rows || ''}${x.source_rows ? `<div class="dx-muted">of ${x.source_rows} visits · ${x.fields} columns</div>` : ''}</td>
         <td>${esc(x.status_label)}</td><td>${notesOf(x)}${checksList(x)}</td><td>${actions(x)}</td></tr>`,
-            )
-            .join('')
-        : '<tr><td colspan="7" class="dx-muted">No exports yet.</td></tr>';
-      showError('dx-exports-error', null);
-      if (res.exports.some((x) => ['queued', 'building'].includes(x.status)))
-        setTimeout(loadExports, 4000);
-    } catch (e) {
-      showError('dx-exports-error', e);
-    }
+          )
+          .join('')
+      : '<tr><td colspan="7" class="dx-muted">No exports yet.</td></tr>';
   }
 
+  // A list that could not be read is read again.
+  const again = (where, load) =>
+    $(where).addEventListener('click', (ev) => {
+      if ('again' in ev.target.dataset) load();
+    });
+  again('dx-fields-error', () => loadDictionary());
+  again('dx-exports-error', () => loadExports());
+
   $('dx-request').addEventListener('click', async () => {
-    try {
+    await doing('dx-exports-error', async () => {
       await call(cfg.exportsUrl, {
         date_from: $('dx-from').value || null,
         date_to: $('dx-to').value || null,
       });
       await loadExports();
-    } catch (e) {
-      showError('dx-exports-error', e);
-    }
+    });
   });
   $('dx-export-rows').addEventListener('click', async (ev) => {
     const t = ev.target;
-    try {
-      if (t.dataset.signoff) {
-        const id = t.dataset.signoff;
-        const note = document.querySelector(`[data-note="${id}"]`).value;
-        const ack = document.querySelector(`[data-ack="${id}"]`);
+    if (t.dataset.signoff) {
+      const id = t.dataset.signoff;
+      const note = document.querySelector(`[data-note="${id}"]`).value;
+      const ack = document.querySelector(`[data-ack="${id}"]`);
+      await doing('dx-exports-error', async () => {
         await call(`${cfg.exportBase}${id}/sign-off/`, {
           note,
           acknowledge_warnings: ack ? ack.checked : false,
         });
         await loadExports();
-      } else if (t.dataset.reject) {
-        const note = window.prompt('Why is this export rejected?');
-        if (note === null) return;
+      });
+    } else if (t.dataset.reject) {
+      const note = window.prompt('Why is this export rejected?');
+      if (note === null) return;
+      await doing('dx-exports-error', async () => {
         await call(`${cfg.exportBase}${t.dataset.reject}/reject/`, { note });
         await loadExports();
-      }
-    } catch (e) {
-      showError('dx-exports-error', e);
+      });
     }
   });
 

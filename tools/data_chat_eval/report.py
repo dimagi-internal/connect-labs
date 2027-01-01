@@ -21,10 +21,19 @@ def status(entry: dict) -> str:
         return "ERROR"
     if not entry["checks"]:
         return "ERROR"
-    gates_pass = all(r["passed"] for r in entry["checks"] if r["gate"])
-    if entry.get("blocked_agent") and gates_pass:
+    marks = [mark(r) for r in entry["checks"] if r["gate"]]
+    if "FAIL" in marks:
+        return "FAIL"
+    if entry.get("blocked_agent"):
         return "BLOCKED"  # everything it could check passed; the chat itself could not be had
-    return "PASS" if all(r["passed"] for r in entry["checks"] if r["gate"]) else "FAIL"
+    return "PASS" if marks and set(marks) == {"PASS"} else "UNCHECKED"
+
+
+def mark(r: dict) -> str:
+    """How one check reads in the report. One that could not be evaluated is never a pass."""
+    if not r.get("checked", True):
+        return "not checked"
+    return "PASS" if r["passed"] else ("FAIL" if r["gate"] else "warn")
 
 
 def findings(entries: list[dict]) -> list[dict]:
@@ -69,7 +78,7 @@ def findings(entries: list[dict]) -> list[dict]:
             out.append(
                 {
                     "scenario": sid,
-                    "severity": "fail" if r["gate"] else "advisory",
+                    "severity": {"FAIL": "fail", "not checked": "not checked"}.get(mark(r), "advisory"),
                     "what": f"turn {r['turn']}: {r['name']} -- {r['detail']}",
                     "route": r["route"],
                     "evidence": f"{sid}/{(turn.get('screenshots') or {}).get('panel', '')}" if turn else f"{sid}/",
@@ -88,7 +97,7 @@ def findings(entries: list[dict]) -> list[dict]:
                     "evidence": f"{sid}/",
                 }
             )
-    order = {"blocker": 0, "fail": 1, "judge": 2, "advisory": 3}
+    order = {"blocker": 0, "fail": 1, "not checked": 2, "judge": 3, "advisory": 4}
     return sorted(out, key=lambda f: order.get(f["severity"], 9))
 
 
@@ -105,13 +114,14 @@ def write(run_dir: Path, meta: dict, entries: list[dict]) -> tuple[Path, Path]:
 
 
 def _markdown(meta: dict, entries: list[dict], found: list[dict]) -> str:
-    counts = {s: sum(1 for e in entries if e["status"] == s) for s in ("PASS", "FAIL", "BLOCKED", "ERROR")}
+    counts = {s: sum(e["status"] == s for e in entries) for s in ("PASS", "FAIL", "UNCHECKED", "BLOCKED", "ERROR")}
     lines = [
         f"# Data chat eval -- {meta['started']}",
         "",
         f"As **{meta.get('labs_user', 'ace')}** on labs; suite `{meta['suite']}`; "
         f"{len(entries)} scenarios: **{counts['PASS']} pass, {counts['FAIL']} fail, "
-        f"{counts['BLOCKED']} blocked, {counts['ERROR']} error**. Wall time {meta.get('seconds', '?')} s.",
+        f"{counts['UNCHECKED']} not checked, {counts['BLOCKED']} blocked, {counts['ERROR']} error**. "
+        f"Wall time {meta.get('seconds', '?')} s.",
         "",
         "| Scenario | Surface | Agent | Status | Gates | Judge (mean) | Turn time |",
         "|---|---|---|---|---|---|---|",
@@ -162,16 +172,14 @@ def _markdown(meta: dict, entries: list[dict], found: list[dict]) -> str:
                 "",
             ]
             for r in [r for r in e["checks"] if r["turn"] == i]:
-                mark = "PASS" if r["passed"] else ("FAIL" if r["gate"] else "warn")
-                lines.append(f"- {mark} {r['name']}: {r['detail']}")
+                lines.append(f"- {mark(r)} {r['name']}: {r['detail']}")
             shots = t.get("screenshots") or {}
             if shots.get("panel"):
                 lines.append(f"- screenshots: `{e['id']}/{shots['panel']}`, `{e['id']}/{shots.get('page', '')}`")
             lines.append("")
         if e.get("surface") == "data_space":
             for r in e["checks"]:
-                mark = "PASS" if r["passed"] else ("FAIL" if r["gate"] else "warn")
-                lines.append(f"- step {r['turn']}: {mark} {r['name']}: {r['detail']}")
+                lines.append(f"- step {r['turn']}: {mark(r)} {r['name']}: {r['detail']}")
             lines.append("")
         j = e.get("judge") or {}
         if j:

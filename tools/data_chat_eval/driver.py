@@ -385,7 +385,7 @@ def _canvas(page) -> dict:
         _safe(
             lambda: page.evaluate("""() => {
                     const st = window.canopyHost ? window.canopyHost.pageState() : null;
-                    const tab = document.querySelector('.ex-tab[aria-selected="true"]');
+                    const tab = document.querySelector('.ex-tab.on');
                     const dlg = document.querySelector('#ex-save-dialog');
                     const name = document.querySelector('#ex-save-name');
                     // The dialog is position: fixed, so its offsetParent is always null: read

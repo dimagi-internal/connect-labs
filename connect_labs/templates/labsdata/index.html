@@ -35,6 +35,7 @@
     .ex-menu-inline { position: static; box-shadow: none; }
     .ex-option { display: block; width: 100%; text-align: left; padding: 6px 10px; font-size: 13px; color: #1c1917; }
     .ex-option:hover, .ex-option:focus { background: #eef2ff; outline: none; }
+    .ex-option:focus-visible, .ex-editor:focus-visible, .ex-drill button:focus-visible { outline: 2px solid #16006d; outline-offset: -2px; }
     .ex-option small { display: block; color: #78716c; font-size: 11px; }
     .ex-option .kind { font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #78716c; margin-right: 6px; }
     .ex-tables { max-height: 460px; overflow: auto; }
@@ -46,7 +47,6 @@
     .ex-name { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #16006d; border-radius: 4px; padding: 0 2px; }
     .ex-warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 4px 8px; font-size: 11px; margin-top: 4px; }
     .ex-editor { width: 100%; min-height: 170px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 0; padding: 12px 14px; resize: vertical; border-radius: 10px 10px 0 0; }
-    .ex-editor:focus { outline: none; }
     .ex-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-top: 1px solid #f5f5f4; font-size: 13px; color: #57534e; }
     .ex-btn { white-space: nowrap; background: #16006d; color: #fff; font-weight: 600; font-size: 13px; padding: 6px 14px; border-radius: 6px; }
     .ex-btn:disabled { opacity: .5; }
@@ -55,13 +55,14 @@
     table.ex-table { border-collapse: collapse; width: 100%; font-size: 13px; }
     .ex-table th { position: sticky; top: 0; background: #fafaf9; text-align: left; font-weight: 600; color: #44403c; padding: 6px 10px; border-bottom: 1px solid #e7e5e4; white-space: nowrap; }
     .ex-table td { padding: 5px 10px; border-bottom: 1px solid #f5f5f4; font-variant-numeric: tabular-nums; vertical-align: top; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ex-table td.ex-drill { cursor: pointer; }
+    .ex-table td.ex-drill { padding: 0; }
+    .ex-drill button { display: block; width: 100%; padding: 5px 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; }
     .ex-table td.ex-drill:hover { background: #eef2ff; color: #16006d; text-decoration: underline; text-underline-offset: 2px; }
     .ex-trail { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; padding: 8px 12px; font-size: 13px; color: #1c1917; background: #eef2ff; border-bottom: 1px solid #e0e7ff; border-radius: 10px 10px 0 0; }
     .ex-trail .ok { color: #166534; font-weight: 600; }
     .ex-trail .off { color: #991b1b; font-weight: 600; }
     .ex-error { color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
-    .ex-muted { color: #a8a29e; }
+    .ex-muted { color: #78716c; }
     .ex-status { font-size: 12px; color: #57534e; padding: 8px 12px; border-top: 1px solid #f5f5f4; }
     .ex-status b { color: #1c1917; }
     .ex-origin-list { display: flex; flex-direction: column; gap: 8px; }
@@ -91,7 +92,7 @@
     .ex-saved-row { display: flex; gap: 6px; align-items: baseline; padding: 5px 12px; border-top: 1px solid #f5f5f4; font-size: 13px; }
     .ex-saved-row button.open { flex: 1; text-align: left; color: #16006d; }
     .ex-saved-row small { color: #78716c; font-size: 11px; }
-    .ex-saved-row button.del { color: #a8a29e; font-size: 12px; }
+    .ex-saved-row button.del { color: #78716c; font-size: 12px; }
     .ex-search { box-sizing: border-box; width: 100%; font-size: 13px; border: 1px solid #d6d3d1; border-radius: 6px; padding: 5px 8px; }
     .ex-chip.locked { padding-right: 8px; }
     .ex-notice { color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 6px 8px; font-size: 12px; margin-top: 6px; }
@@ -100,8 +101,8 @@
     .ex-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #e7e5e4; scroll-margin-top: 80px; }
     .ex-tab { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: #57534e; max-width: 260px; }
     .ex-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ex-tab[aria-selected="true"] { background: #fff; border-color: #e7e5e4; color: #16006d; font-weight: 600; margin-bottom: -1px; }
-    .ex-tab .x { color: #a8a29e; font-weight: 400; }
+    .ex-tab.on { background: #fff; border-color: #e7e5e4; color: #16006d; font-weight: 600; margin-bottom: -1px; }
+    .ex-tab .x { color: #78716c; font-weight: 400; }
     .ex-tab .kind { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: #78716c; font-weight: 600; }
     .ex-pane-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #f5f5f4; }
     .ex-pane-head h2 { font-size: 14px; font-weight: 600; color: #1c1917; margin-right: auto; }
@@ -241,11 +242,11 @@
           <div class="ex-label mt-1">Managers</div>
           <div id="ex-managers" class="flex flex-col gap-1 text-sm"></div>
           <div id="ex-manager-add" class="flex gap-2" hidden>
-            <input id="ex-manager-person" class="ex-search" placeholder="username or email" autocomplete="off">
+            <input id="ex-manager-person" class="ex-search" aria-label="Add a manager" placeholder="username or email" autocomplete="off">
             <button class="ex-btn ghost" id="ex-manager-add-btn" type="button">Add</button>
           </div>
           <div id="ex-manager-admin" class="flex gap-2" hidden>
-            <input id="ex-manager-admin-person" class="ex-search" placeholder="labs admin: make a manager" autocomplete="off">
+            <input id="ex-manager-admin-person" class="ex-search" aria-label="Make someone a manager" placeholder="labs admin: make a manager" autocomplete="off">
             <button class="ex-btn ghost" id="ex-manager-admin-btn" type="button">Assign</button>
           </div>
           <div class="ex-error" id="ex-access-error" hidden></div>
@@ -257,8 +258,10 @@
         <div class="px-3 pt-3 pb-2">
           <div class="ex-label mb-2" id="ex-sources-label">{% if space %}Sources{% else %}Querying{% endif %}</div>
           <div id="ex-chips" class="flex flex-wrap gap-1"></div>
+          {# A change labs did not confirm (data.js sendReports). #}
+          <div id="ex-hold-error" class="ex-error mt-2" role="alert" hidden>The assistant can still read what you chose before. <button type="button" class="ex-link" id="ex-hold-retry">Try again</button>, or reload the page before you ask it anything.</div>
           <div class="ex-picker mt-2">
-            <input id="ex-add" class="ex-search" placeholder="add a program or opportunity…" autocomplete="off">
+            <input id="ex-add" class="ex-search" aria-label="Add a source" placeholder="add a program or opportunity…" autocomplete="off">
             <div id="ex-add-results" class="ex-menu" hidden></div>
           </div>
           <div class="mt-2 flex items-center gap-2">
@@ -298,11 +301,11 @@
     </aside>
 
     <section class="flex flex-col gap-3" id="ex-canvas">
-      <div id="ex-tabs" class="ex-tabs" role="tablist" aria-label="Canvas"></div>
+      <div id="ex-tabs" class="ex-tabs" role="group" aria-label="Canvas"></div>
       <div id="ex-panes">
         <div class="ex-pane flex flex-col gap-4" data-tab="editor" id="ex-pane-editor">
           <div class="ex-card">
-            <textarea id="ex-sql" class="ex-editor" spellcheck="false">{{ example_sql }}</textarea>
+            <textarea id="ex-sql" class="ex-editor" aria-label="SQL query" spellcheck="false">{{ example_sql }}</textarea>
             <div class="ex-bar">
               <button class="ex-btn" id="ex-run">Run ⌘↵</button>
               <button class="ex-btn ghost" id="ex-explain" title="Estimate what this query reads and whether it fits the time limit, without running it">Estimate</button>
@@ -329,7 +332,7 @@
       <label class="text-sm text-stone-600" id="ex-save-space" hidden>Name the new space <input id="ex-save-space-name" class="ex-search mt-1" maxlength="200" autocomplete="off" placeholder="e.g. KMC programme"><small class="block ex-muted mt-1">Everyone who holds every one of these sources will see it and what is saved in it.</small></label>
       <p class="text-xs ex-muted" id="ex-save-hint">The query is saved, never its rows: opening it runs it again, as whoever opens it.</p>
       <pre class="ex-pane-sql" id="ex-save-sql"></pre>
-      <div class="ex-error" id="ex-save-error" hidden></div>
+      <div class="ex-error" id="ex-save-error" role="alert" hidden></div>
       <div class="flex justify-end gap-2">
         <button class="ex-btn ghost" id="ex-save-cancel" type="button">Cancel</button>
         <button class="ex-btn" id="ex-save-confirm" type="button">Save</button>
