@@ -212,8 +212,8 @@ class KeptTable(models.Model):
 
     ``sources`` is the freshness the rows were built from (``kept.snapshot``): per opportunity the
     visit generation ``visits`` served, per pipeline relation it named the configuration and
-    generation, per kept table it named that table's ``built_at``. A query over a table whose
-    sources have moved on says so (``kept.stale_reasons``)."""
+    generation, per kept table it named that table's ``built_at``, and a hash of the SQL built. A
+    query over a table whose sources have moved on says so (``kept.stale_reasons``)."""
 
     QUEUED = "queued"
     BUILDING = "building"
@@ -577,7 +577,8 @@ class SpaceExport(models.Model):
     date_from = models.DateField(null=True, blank=True)
     date_to = models.DateField(null=True, blank=True)
     #: The opportunities the requester held when they asked (the space's sources then), as
-    #: ``{id, name, llo}``: exactly what the build reads, checked as them when they asked.
+    #: ``{id, name, llo, visits}``: exactly what the build reads, checked as them when they
+    #: asked, and how many visits of each were in the window then.
     opportunities = models.JSONField(default=list)
     #: The dictionary's entries as they stood when asked for: what this export applies.
     entries = models.JSONField(default=list)

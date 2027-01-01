@@ -187,3 +187,59 @@ def test_a_possessive_or_hyphenated_name_is_still_found_and_scrubbed():
     assert "known_name" in scan.scan("Amina-Wanjiru came")
     assert "Amina" not in transforms.scrub("Visited Amina's house", frozenset(scan.words))
     assert "Wanjiru" not in transforms.scrub("Amina-Wanjiru came", frozenset(scan.words))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "call 0801 234 5678",
+        "0801-234-5678",
+        "0801.234.5678",
+        "(0801) 234-5678",
+        "+234 801 234 5678",
+        "234 801 234 5678",
+        "555-123-4567",
+        "12345 67890",
+    ],
+)
+def test_a_phone_is_found_and_scrubbed_however_it_is_spaced(text):
+    assert "phone" in leaks.LeakScanner().scan(text)
+    assert leaks.LeakScanner().scan(transforms.scrub(text)) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026-09-01",
+        "2026-09-01 10:20:30",
+        "01-09-2026 10:20",
+        "01/09/2026",
+        "2400 2450",
+        "36.5 120 80 72",
+        "120/80",
+        "0 1 0 1 1 0 0 1 0 1",
+        "2.53.1",
+        "ANC-0012-2026",
+        "weeks 12, 24, 36",
+        "9.08 7.49",
+        "1234.5678",
+        "12345.67890",
+    ],
+)
+def test_dates_measurements_and_versions_are_not_phones(text):
+    assert "phone" not in leaks.LeakScanner().scan(text)
+
+
+def test_moving_dates_moves_every_date_by_the_same_days_and_nothing_exact_is_left():
+    move = transforms.move_dates
+    assert move("2026-09-01", 3) == "2026-09-04"
+    assert move("seen 2026-09-01T08:15:00Z, due 2026-09-29", 3) == "seen 2026-09-04T08:15:00Z, due 2026-10-02"
+    assert move("2026-09", 20) == "2026-10"  # a month moves from its middle
+    assert move("2026-09-01-2026-09-05", 3) == "2026-09-04-2026-09-08" and move("2026-9-1", 3) is transforms.DROP
+    assert move("2500", 3) == "2500" and move(12, 3) == 12
+    # Not a date this can move: it does not leave.
+    assert move("01/09/2026", 3) is move("1/9/26", 3) is transforms.DROP
+    assert transforms.scrub("seen 01/09/2026 and 2026-09-02") == "seen [date] and [number]"
+    # No case to move by: the month, or nothing.
+    assert move("2026-09-01", None) == "2026-09"
+    assert move("seen 2026-09-01", None) is transforms.DROP

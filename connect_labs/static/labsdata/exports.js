@@ -453,6 +453,14 @@
 
   // --- exports ---------------------------------------------------------------------
 
+  // What to know before asking someone to sign it, until its own checks say so.
+  function notesOf(x) {
+    if (x.checks && x.checks.checks) return '';
+    return (x.notes || [])
+      .map((n) => `<div class="dx-muted">${esc(n)}</div>`)
+      .join('');
+  }
+
   function checksList(x) {
     const checks = (x.checks && x.checks.checks) || [];
     if (!checks.length)
@@ -526,7 +534,7 @@
         <td>${x.id}</td><td>${esc(x.requested_by || '')}<div class="dx-muted">${esc(new Date(x.created_at).toLocaleString())}</div></td>
         <td class="dx-muted">${esc(x.date_from || 'start')} → ${esc(x.date_to || 'latest')}</td>
         <td>${x.rows || ''}${x.source_rows ? `<div class="dx-muted">of ${x.source_rows} visits · ${x.fields} columns</div>` : ''}</td>
-        <td>${esc(x.status_label)}</td><td>${checksList(x)}</td><td>${actions(x)}</td></tr>`,
+        <td>${esc(x.status_label)}</td><td>${notesOf(x)}${checksList(x)}</td><td>${actions(x)}</td></tr>`,
             )
             .join('')
         : '<tr><td colspan="7" class="dx-muted">No exports yet.</td></tr>';

@@ -474,3 +474,67 @@ def test_the_page_lists_tables_after_rebuilding_expired_ones(people, cache):
     assert resp.status_code == 200, resp.content[:300]
     row = resp.json()["tables"][0]
     assert row["name"] == "t_base" and row["expired"] is True and row["status"] == KeptTable.QUEUED
+
+
+def test_a_table_over_visits_the_space_no_longer_reads_is_not_an_empty_answer(people, cache):
+    alice = people["alice"]
+    opened = _space(people)
+    item = _keep(opened, alice, "t_base", "SELECT visit_id FROM visits")
+    spaces.update_sources(opened, spaces.generate(_caller(alice), [O1.id]))
+    with pytest.raises(engine.QueryError) as e:
+        _q(opened, alice, "SELECT COUNT(*) FROM t_base")
+    assert e.value.code == "table_not_ready" and "Rebuild" in e.value.message
+    now = spaces.open(_caller(alice), opened.id)
+    assert any(str(O2.id) in r for r in kept.stale_reasons(now, KeptTable.objects.get(pk=item.pk)))
+    kept.request_rebuild(now, alice, KeptTable.objects.get(pk=item.pk))
+    kept.run_build(item.pk)
+    assert _q(opened, alice, "SELECT COUNT(*) FROM t_base")["rows"] == [[9]]
+    # And one the space has since grown past says so.
+    spaces.update_sources(now, spaces.generate(_caller(alice), [O1.id, O2.id]))
+    wider = _q(opened, alice, "SELECT COUNT(*) FROM t_base")
+    assert wider["rows"] == [[9]] and any(str(O2.id) in r for r in wider["stale_tables"]["t_base"])
+
+
+def test_rows_built_from_an_older_definition_say_so(people, cache):
+    alice = people["alice"]
+    opened = _space(people)
+    _keep(opened, alice, "t_base", "SELECT visit_id FROM visits WHERE opportunity_id = 9812")
+    item = kept.request_save(opened, alice, "t_base", "SELECT visit_id FROM visits")
+    out = _q(opened, alice, "SELECT COUNT(*) FROM t_base")
+    assert out["rows"] == [[4]] and "definition" in out["stale_tables"]["t_base"][0]
+    kept.run_build(item.pk)
+    assert "stale_tables" not in _q(opened, alice, "SELECT COUNT(*) FROM t_base")
+
+
+def test_a_failing_build_does_not_cancel_the_definition_saved_while_it_ran(people, cache, monkeypatch):
+    alice = people["alice"]
+    opened = _space(people)
+    item = kept.request_save(opened, alice, "t_base", "SELECT visit_id FROM visits")
+    real = engine.run_query
+
+    def redefined_meanwhile(*a, **k):
+        monkeypatch.setattr(engine, "run_query", real)
+        kept.request_save(opened, alice, "t_base", "SELECT visit_id FROM visits LIMIT 2")
+        raise engine.QueryError("timeout", "ran too long")
+
+    monkeypatch.setattr(engine, "run_query", redefined_meanwhile)
+    kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.QUEUED and not item.error
+    kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.READY and item.row_count == 2
+
+
+def test_a_build_that_breaks_is_marked_failed_and_still_raises(people, cache, monkeypatch):
+    opened = _space(people)
+    item = kept.request_save(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+
+    def broken(*a, **k):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(spaces, "open", broken)
+    with pytest.raises(RuntimeError):
+        kept.run_build(item.pk)
+    item.refresh_from_db()
+    assert item.status == KeptTable.FAILED and "RuntimeError" in item.error and "secret" not in item.error

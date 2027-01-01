@@ -20,6 +20,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 
 from .classify import parse_iso_date
+from .leaks import SPACED_PHONE
 
 KEEP = "keep"
 DROP_SETTING = "drop"
@@ -108,6 +109,38 @@ def shift(value, days: int) -> str | _Drop:
     return (date + dt.timedelta(days=days)).isoformat() if date else DROP
 
 
+#: A day or a month inside a value, and a date written in a way ``move_dates`` cannot move.
+_DAY_OR_MONTH = re.compile(r"(?<!\d)(\d{4}-(?:0[1-9]|1[0-2]))(?:(-\d{2})(?!\d)|(?![\d-]))")
+_OTHER_DATE = re.compile(
+    r"(?<!\d)(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{1,2}/\d{1,2}/\d{2}|\d{4}[/.]\d{1,2}[/.]\d{1,2}"
+    r"|\d{4}-(?:\d-\d{1,2}|\d{2}-\d))(?!\d)"
+)
+
+
+def move_dates(value, days: int | None):
+    """``value`` with every date in it moved by ``days``, as the case's shifted dates are, so
+    the days between them stay true and no calendar date is left. A time of day stays; a month
+    moves from its middle. ``days`` None (no case to move by) leaves a date's month. ``DROP``
+    for a date it can neither move nor cut."""
+    text = str(value)
+    if _OTHER_DATE.search(_DAY_OR_MONTH.sub(" ", text)):
+        return DROP
+    found = _DAY_OR_MONTH.search(text)
+    if found is None:
+        return value
+    if days is None:
+        return text if found.group(0) == text and not found.group(2) else month(text)
+
+    def moved(m) -> str:
+        date = parse_iso_date(m.group(1) + (m.group(2) or "-15"))
+        if date is None:
+            return ""
+        out = (date + dt.timedelta(days=days)).isoformat()
+        return out if m.group(2) else out[:7]
+
+    return _DAY_OR_MONTH.sub(moved, text)
+
+
 def coarsen(value, decimals: int = 2) -> str | _Drop:
     """``lat lon [alt acc]`` to ``lat lon`` at ``decimals`` places (2 is about 1 km);
     altitude and accuracy are dropped."""
@@ -126,11 +159,12 @@ _LONG_NUMBER = re.compile(r"\+?\d[\d\s-]{4,}\d")
 
 
 def scrub(text, terms: frozenset[str] = frozenset()) -> str:
-    """Free text with emails, runs of five or more digits and every known identifying
+    """Free text with emails, dates, runs of five or more digits and every known identifying
     word (``terms``: lower-case) replaced. Best effort: a note can still name someone
     in a way no list knows."""
     out = _EMAIL.sub("[email]", str(text))
-    out = _LONG_NUMBER.sub("[number]", out)
+    out = _LONG_NUMBER.sub("[number]", SPACED_PHONE.sub("[number]", out))
+    out = _OTHER_DATE.sub("[date]", out)
     if terms:
         # Letters only, so "Amina's" and "Amina-Wanjiru" are matched part by part.
         out = re.sub(r"[^\W\d_]+", lambda m: "[name]" if m.group(0).lower() in terms else m.group(0), out)
@@ -168,11 +202,42 @@ def stricter(a: str, b: str) -> str:
     return a if rank.get(a, 0) <= rank.get(b, 0) else b
 
 
+#: For the settings that take a size: params -> how coarse they make a value (more is stricter).
+_COARSENESS = {
+    ROUND: lambda p: float(p.get("step", 1)),
+    SHIFT: lambda p: int(p.get("max_days", 30)),
+    COARSEN: lambda p: -int(p.get("decimals", 2)),
+}
+
+
+def stricter_of(a: tuple[str, dict], b: tuple[str, dict]) -> tuple[str, dict]:
+    """The stricter of two ``(setting, params)``; ``a`` when neither is."""
+    if a[0] != b[0]:
+        return a if stricter(a[0], b[0]) == a[0] else b
+    size = _COARSENESS.get(a[0])
+    return b if size and size(b[1] or {}) > size(a[1] or {}) else a
+
+
 def _int(value, name: str) -> int:
     try:
         return int(value)
     except (TypeError, ValueError) as e:
         raise ValueError(f"{name} must be a whole number") from e
+
+
+#: The finest a location may leave: two decimals, about 1 km.
+LOCATION_DECIMALS = 2
+
+
+def exact_location(setting: str, params: dict | None) -> bool:
+    """Whether ``setting`` would let a location out finer than ``LOCATION_DECIMALS``. A form
+    can hold latitude and longitude as two numbers, so a rounded number is judged too."""
+    params = params or {}
+    if setting == ROUND:
+        return Decimal(str(params.get("step", 1))) < Decimal(1).scaleb(-LOCATION_DECIMALS)
+    if setting == COARSEN:
+        return int(params.get("decimals", LOCATION_DECIMALS)) > LOCATION_DECIMALS
+    return setting not in (DROP_SETTING, PSEUDONYMISE)
 
 
 def validate_params(setting: str, params: dict | None) -> dict:

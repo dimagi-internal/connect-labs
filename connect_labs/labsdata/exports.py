@@ -10,7 +10,8 @@ The whole life of one, and who may do each step:
    page's locked reader (``engine``), so there is no row cap. First it refuses any field
    the dictionary does not know ("refuse untagged"): someone must scan and review it.
    Then every value goes through its entry's setting (``labs.deid.transforms``), and an
-   entry nobody reviewed is dropped ("drop unless allowed").
+   entry nobody reviewed is dropped ("drop unless allowed"). When any date is shifted per
+   case, every date in the export moves with it (``_shift_days``).
 3. **Check** (during the build): rows out equal visits in, a leak scan of every cell
    against the source's own names, usernames, phones, ids and GPS points, value ranges,
    duplicates, visits with no case, and how many rows sit in a small group of cases on
@@ -35,6 +36,8 @@ import statistics
 import tempfile
 import zipfile
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from functools import cached_property
 
 from django.core.files import File
 from django.core.files.storage import default_storage
@@ -46,7 +49,7 @@ from connect_labs.labs.deid import classify, fieldscan, leaks, transforms
 
 from . import cases
 from . import dictionary as dictionary_mod
-from . import engine, fields, spaces
+from . import engine, fields, lineage, spaces
 from .models import SpaceExport
 from .scope import Opportunity
 
@@ -99,7 +102,8 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
     if start and end and start > end:
         raise ExportError("bad_dates", "The start date is after the end date.")
     entries = dictionary_mod.snapshot(dictionary)
-    if not any(dictionary_mod.effective(e) != transforms.DROP_SETTING for e in entries):
+    allowed = [e for e in entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
+    if not allowed:
         raise ExportError(
             "nothing_allowed",
             "No field of this dictionary has been reviewed and allowed yet, so an export would be empty.",
@@ -108,6 +112,8 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
         raise ExportError(
             "not_scanned", "Scan the space's fields first, so the dictionary knows what its forms carry."
         )
+    for e in allowed:  # one allowed before a rule existed is refused here, by name
+        dictionary_mod.refuse_too_loose(e, e["setting"], e["params"])
     opps = opened.selection.opportunities
     unloaded = [s["opportunity_id"] for s in fields.cache_status(opps) if not s["cached_visits"] or not s["complete"]]
     if unloaded:
@@ -117,19 +123,26 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
             status=409,
         )
     case_query = {}
-    if any(cases.is_case_entry(e) and dictionary_mod.effective(e) != transforms.DROP_SETTING for e in entries):
+    case_fields = [e for e in allowed if cases.is_case_entry(e)]
+    if case_fields:
         try:
+            _hold_to_sources(case_fields, lineage.for_space(caller, opened))
             case_query = cases.compile_sql(caller, opened, as_of=end)
-        except dictionary_mod.DictionaryError:
+        except (dictionary_mod.DictionaryError, ExportError):
             raise
         except Exception as e:  # noqa: BLE001 -- said as itself: the case fields cannot be computed
             raise ExportError("cases_unavailable", f"The case fields could not be computed: {str(e)[:300]}") from e
+    try:
+        visits = _count(opps, start, end)
+    except engine.QueryError as e:
+        raise ExportError("not_counted", f"The space's visits could not be counted: {e.message}", status=503) from e
     export = SpaceExport.objects.create(
         space=opened.space,
         requested_by=user,
         date_from=start,
         date_to=end,
-        opportunities=[{"id": o.id, "name": o.name, "llo": o.llo} for o in opps],
+        # With the visits each had: the build fails if any have left the cache by then.
+        opportunities=[{"id": o.id, "name": o.name, "llo": o.llo, "visits": visits[o.id]} for o in opps],
         entries=entries,
         case_query=case_query,
     )
@@ -139,16 +152,53 @@ def request(opened: spaces.OpenSpace, *, user, caller=None, date_from=None, date
     return export
 
 
+def _hold_to_sources(case_fields: list[dict], now: dict) -> None:
+    """Refuse a case field looser than what its form fields, the pipelines and the registry
+    say NOW (``lineage``): what its entry inherits was read when someone last added the
+    case fields. Freezes the current answer into each entry."""
+    if not now.get("available"):
+        raise ExportError("cases_unavailable", f"The case fields could not be checked: {now.get('reason') or ''}")
+    inherits = {n["name"]: n["inherits"] for n in [*now["columns"], *now["properties"]]}
+    for e in case_fields:
+        e["inherits"] = inherits.get(e["key"][len(cases.PREFIX) :], lineage.UNSET)
+    loose = [e["label"] for e in case_fields if not cases.allowed(e["setting"], e["inherits"])]
+    if loose:
+        raise ExportError(
+            "looser_than_sources",
+            f"The form fields behind {', '.join(loose)} are stricter now than these case fields are. "
+            "Add the case fields again, review them, then ask again.",
+            status=409,
+        )
+
+
+def _shift_days(entries: list[dict]) -> int | None:
+    """The one range every date of this export is moved within, when any date is shifted: a
+    case's dates then all move by the same days, so its intervals survive and no column says
+    where they were. None when no date is shifted."""
+    days = [int(e["params"].get("max_days", 30)) for e in entries if dictionary_mod.effective(e) == transforms.SHIFT]
+    return max(days, default=None)
+
+
+DATES_MOVE = (
+    "Every date in this export, the visit date included, is moved by a number of days that is the same for all "
+    "of one case's dates: the days between them are real, the calendar dates are not. A month is the month of the "
+    "moved date. On a row with no case a date is cut to its month, or left out."
+)
+
+
 def for_space(opened: spaces.OpenSpace):
     return SpaceExport.objects.filter(space=opened.space).select_related("requested_by", "signed_off_by")
 
 
-def _get(opened: spaces.OpenSpace, export_id) -> SpaceExport:
+def _get(opened: spaces.OpenSpace, export_id, *, lock: bool = False) -> SpaceExport:
+    """The space's export; ``lock`` (inside a transaction) before changing its status, so two
+    people deciding at once are decided one after the other."""
     try:
         pk = int(export_id)
     except (TypeError, ValueError) as e:
         raise ExportError("not_found", "There is no such export.", status=404) from e
-    export = for_space(opened).filter(pk=pk).first()
+    exports = for_space(opened).filter(pk=pk)
+    export = (exports.select_for_update(of=("self",)) if lock else exports).first()
     if export is None:
         raise ExportError("not_found", "There is no such export.", status=404)
     return export
@@ -170,6 +220,7 @@ def describe(export: SpaceExport, opened: spaces.OpenSpace) -> dict:
         "source_rows": export.source_rows,
         "rows": export.rows,
         "checks": export.checks,
+        "notes": [DATES_MOVE] if _shift_days(export.entries) else [],
         "error": export.error,
         "built_at": export.built_at.isoformat() if export.built_at else None,
         "signed_off_by": getattr(export.signed_off_by, "username", None),
@@ -211,14 +262,18 @@ def _pages(opps: list[Opportunity], date_from, date_to):
             return
 
 
-def _count(opps: list[Opportunity], date_from, date_to) -> int:
-    """The visits in the window, counted in one statement: what the pages must add up to."""
+def _count(opps: list[Opportunity], date_from, date_to) -> dict[int, int]:
+    """The visits in the window per opportunity, counted in one statement: what the pages must
+    add up to, and what an export asked for earlier must still find."""
     cte_sql, params = engine.visits_cte(opps)
     where, extra = _window(date_from, date_to)
     _cols, rows = engine._execute(
-        f"WITH {cte_sql}\nSELECT COUNT(*) FROM visits WHERE {where}", params + extra, engine.visit_grants(opps)
+        f"WITH {cte_sql}\nSELECT opportunity_id, COUNT(*) FROM visits WHERE {where} GROUP BY 1",
+        params + extra,
+        engine.visit_grants(opps),
     )
-    return int(rows[0][0])
+    counts = {int(oid): int(n) for oid, n in rows}
+    return {o.id: counts.get(o.id, 0) for o in opps}
 
 
 def _window(date_from, date_to) -> tuple[str, list]:
@@ -273,6 +328,8 @@ class _Checks:
         self.exported = exported
         self.leak_hits: dict[str, Counter] = defaultdict(Counter)
         self.unreadable: Counter = Counter()
+        #: Columns whose dates were moved along with the shifted ones.
+        self.moved: set[str] = set()
         self.numbers: dict[str, list[float]] = defaultdict(list)
         self.blank: Counter = Counter()
         self.row_hashes: set[int] = set()
@@ -303,154 +360,258 @@ def build(export_id: int) -> None:
         logger.exception("labsdata export %s failed", export.pk)
         _delete_file(export)
         export.status, export.error = SpaceExport.FAILED, f"{type(e).__name__}: {str(e)[:500]}"
-        export.save(update_fields=["status", "error", "file_name"])
+        _record(export, ["status", "error", "file_name"])
+
+
+def _record(export: SpaceExport, fields: list[str]) -> None:
+    """Save how a build ended -- unless it was already given up on (``sweep``) or its space
+    deleted: then it stays so, and the file it just wrote goes."""
+    with transaction.atomic():
+        now = SpaceExport.objects.select_for_update().filter(pk=export.pk).first()
+        if now is not None and now.status == SpaceExport.BUILDING:
+            export.save(update_fields=fields)
+            return
+    _delete_file(export)
+
+
+@dataclass
+class _Job:
+    """One build: the frozen export, and what each step of it needs or finds."""
+
+    export: SpaceExport
+    opps: list[Opportunity]
+    #: The visit columns and form fields that go out, and the case fields that do.
+    exported: list[dict]
+    case_fields: list[dict]
+    key: bytes
+    checks: _Checks
+    #: What identifies the people in the visits, held in memory to scan the output for.
+    scanner: leaks.LeakScanner = field(default_factory=leaks.LeakScanner)
+    #: Every ``(path, deliver unit)`` the visits carry.
+    seen_sources: set[tuple[str, str]] = field(default_factory=set)
+
+    @cached_property
+    def shift_days(self) -> int | None:
+        return _shift_days(self.export.entries)
+
+    @cached_property
+    def terms(self) -> frozenset[str]:
+        """The identifying words to scrub from text: read only once every visit is learned."""
+        return frozenset(self.scanner.words)
 
 
 def _build(export: SpaceExport) -> None:
-    opps = [
-        Opportunity(id=int(o["id"]), name=o.get("name") or "", llo=o.get("llo") or "") for o in export.opportunities
-    ]
-    entries = export.entries
+    """Learn the visits, refuse what the dictionary does not know, write each file checking
+    every cell as it goes, then keep the file only if nothing failed."""
     dictionary = export.space.dictionary
-    key = bytes(dictionary.secret)
-    allowed = [e for e in entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
+    allowed = [e for e in export.entries if dictionary_mod.effective(e) != transforms.DROP_SETTING]
     exported = [e for e in allowed if not cases.is_case_entry(e)]
-    case_fields = [e for e in allowed if cases.is_case_entry(e)]
+    job = _Job(
+        export=export,
+        opps=[
+            Opportunity(id=int(o["id"]), name=o.get("name") or "", llo=o.get("llo") or "")
+            for o in export.opportunities
+        ],
+        exported=exported,
+        case_fields=[e for e in allowed if cases.is_case_entry(e)],
+        key=bytes(dictionary.secret),
+        checks=_Checks(exported),
+    )
+    lost = _learn_sources(job)
+    missing = dictionary_mod.untagged(dictionary, job.seen_sources)
+    if missing:
+        _block_untagged(export, missing)
+        return
+    with (
+        tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as data,
+        tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as case_data,
+    ):
+        export.rows = _write_visits(job, data)
+        export.case_rows = _write_cases(job, case_data)
+        _finish(job, data, case_data, lost)
 
-    # Pass 1: every field the visits carry is one the dictionary knows (refuse untagged),
-    # and what identifies the people in them, held in memory to scan the output for.
-    scanner = leaks.LeakScanner()
-    seen_sources: set[tuple[str, str]] = set()
-    source_rows = 0
-    word_entries = [e for e in entries if not e["column"] and _learns_words(e)]
-    value_entries = [e for e in entries if not e["column"] and _learns_values(e)]
-    for page in _pages(opps, export.date_from, export.date_to):
+
+def _learn_sources(job: _Job) -> dict:
+    """Pass 1: every field the visits carry, and what identifies the people in them. Returns
+    the opportunities with fewer visits than when the export was asked for."""
+    export = job.export
+    read = 0
+    for page in _pages(job.opps, export.date_from, export.date_to):
         for row in page:
-            source_rows += 1
+            read += 1
             du = row.get("deliver_unit") or ""
             for path, value in fieldscan.answers(row.get("form_json")):
                 if value not in (None, ""):
-                    seen_sources.add((fieldscan.dotted(path), du))
-            for column in _NAME_COLUMNS:
-                scanner.learn(row.get(column))
-            for column in _ID_COLUMNS:
-                scanner.learn_value(row.get(column))
-            for e in word_entries:
-                for v in _source_values(e, row):
-                    scanner.learn(v)
-            for e in value_entries:
-                for v in _source_values(e, row):
-                    scanner.learn_value(v)
-    export.source_rows = _count(opps, export.date_from, export.date_to)
-    if export.source_rows != source_rows:
-        raise RuntimeError(f"read {source_rows} visits page by page but {export.source_rows} are in the window")
-    missing = dictionary_mod.untagged(dictionary, seen_sources)
-    if missing:
-        export.status = SpaceExport.BLOCKED
-        export.checks = {
-            "checks": [
-                {
-                    "name": "untagged",
-                    "status": FAIL,
-                    "summary": f"{len(missing)} field(s) in these visits are not in the dictionary. Scan the space "
-                    "and review them, then ask again.",
-                    "detail": {"fields": missing[:200]},
-                }
-            ]
-        }
-        export.built_at = timezone.now()
-        export.save(update_fields=["status", "checks", "source_rows", "built_at"])
-        return
+                    job.seen_sources.add((fieldscan.dotted(path), du))
+        _learn_people(job, page)
+    if job.case_fields and (export.date_from or export.date_to):
+        # A case is computed from every visit it had, so it can carry what one outside the
+        # window said: the people in those are looked for too.
+        for page in _pages(job.opps, None, None):
+            _learn_people(job, page)
+    counted = _count(job.opps, export.date_from, export.date_to)
+    export.source_rows = sum(counted.values())
+    if export.source_rows != read:
+        raise RuntimeError(f"read {read} visits page by page but {export.source_rows} are in the window")
+    # Asked before this was recorded: no count to hold it to.
+    asked = {int(o["id"]): o.get("visits", 0) for o in export.opportunities}
+    return {str(oid): {"asked": asked[oid], "now": n} for oid, n in counted.items() if n < asked[oid]}
 
-    # Pass 2: write the data, checking each cell as it goes.
-    terms = frozenset(scanner.words)
-    checks = _Checks(exported)
-    header = [e["label"] for e in exported]
+
+def _learn_people(job: _Job, page: list[dict]) -> None:
+    entries = [e for e in job.export.entries if not e["column"]]
+    word_entries = [e for e in entries if _learns_words(e)]
+    value_entries = [e for e in entries if _learns_values(e)]
+    for row in page:
+        for column in _NAME_COLUMNS:
+            job.scanner.learn(row.get(column))
+        for column in _ID_COLUMNS:
+            job.scanner.learn_value(row.get(column))
+        for e in word_entries:
+            for v in _source_values(e, row):
+                job.scanner.learn(v)
+        for e in value_entries:
+            for v in _source_values(e, row):
+                job.scanner.learn_value(v)
+
+
+def _block_untagged(export: SpaceExport, missing: list[dict]) -> None:
+    export.status = SpaceExport.BLOCKED
+    export.checks = {
+        "checks": [
+            {
+                "name": "untagged",
+                "status": FAIL,
+                "summary": f"{len(missing)} field(s) in these visits are not in the dictionary. Scan the space "
+                "and review them, then ask again.",
+                "detail": {"fields": missing[:200]},
+            }
+        ]
+    }
+    export.built_at = timezone.now()
+    _record(export, ["status", "checks", "source_rows", "built_at"])
+
+
+def _cell(job: _Job, entry: dict, values: list, case) -> str:
+    """One cell: every value it has through its entry's setting, scanned and counted."""
+    setting, params = entry["setting"], entry["params"]
+    if setting == transforms.SHIFT:
+        params = {"max_days": job.shift_days}
+    cells = []
+    for value in values:
+        if value in (None, ""):
+            continue
+        if isinstance(value, dict | list):
+            value = json.dumps(value, sort_keys=True, default=str)
+        if job.shift_days and setting in (transforms.KEEP, transforms.MONTH):
+            value = _move(job, entry, value, case)
+        done = value
+        if value is not transforms.DROP:
+            done = transforms.apply(setting, params, value, key=job.key, case=case, terms=job.terms)
+        if done is transforms.DROP:
+            job.checks.unreadable[entry["label"]] += 1
+            continue
+        cells.append(str(done))
+    _check_cell(job.checks, job.scanner, entry, cells)
+    return " | ".join(cells)
+
+
+def _move(job: _Job, entry: dict, value, case):
+    """A value that leaves as it is, or as its month, in an export that shifts dates."""
+    if case in (None, ""):
+        # Cutting to the month is all there is to do without a case.
+        return value if entry["setting"] == transforms.MONTH else transforms.move_dates(value, None)
+    moved = transforms.move_dates(value, transforms.offset_days(job.key, case, job.shift_days))
+    if moved is not value:
+        job.checks.moved.add(entry["label"])
+    return moved
+
+
+def _write_visits(job: _Job, out) -> int:
+    """Pass 2: one row per visit, its fields through their settings."""
+    exported, export = job.exported, job.export
     quasi = [i for i, e in enumerate(exported) if e["quasi"]]
-    case_out = next((i for i, e in enumerate(exported) if e["column"] == "entity_id"), None)
-    id_out = next((i for i, e in enumerate(exported) if e["column"] in ("visit_id", "user_visit_id")), None)
+    writer = csv.writer(out)
+    writer.writerow([e["label"] for e in exported])
     rows = 0
-    with tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as data:
-        writer = csv.writer(data)
-        writer.writerow(header)
-        for page in _pages(opps, export.date_from, export.date_to):
-            for row in page:
-                case = row.get("entity_id")
-                out = []
-                for e in exported:
-                    raw = [row.get(e["column"])] if e["column"] else _source_values(e, row)
-                    cells = []
-                    for value in raw:
-                        if value in (None, ""):
-                            continue
-                        if isinstance(value, dict | list):
-                            value = json.dumps(value, sort_keys=True)
-                        done = transforms.apply(e["setting"], e["params"], value, key=key, case=case, terms=terms)
-                        if done is transforms.DROP:
-                            checks.unreadable[e["label"]] += 1
-                            continue
-                        cells.append(str(done))
-                    cell = " | ".join(cells)
-                    out.append(cell)
-                    _check_cell(checks, scanner, e, cells)
-                _check_row(checks, out, case, rows, quasi, case_out, id_out)
-                writer.writerow([_guard(c) for c in out])
-                rows += 1
-        export.rows = rows
-        with tempfile.TemporaryFile(mode="w+", newline="", encoding="utf-8") as case_data:
-            case_count = _write_cases(export, case_fields, case_data, checks, scanner, key, terms)
-            export.case_rows = case_count
-            results = _results(checks, source_rows, rows, exported + case_fields, case_out, id_out)
-            if case_fields:
-                results.append(
-                    {
-                        "name": "cases",
-                        "status": PASS if case_count else WARN,
-                        "summary": f"{case_count} case rows with {len(case_fields)} case field(s).",
-                        "detail": {"case_rows": case_count, "fields": [e["label"] for e in case_fields]},
-                    }
-                )
-            export.checks = {"checks": results}
-            failed = any(c["status"] == FAIL for c in export.checks["checks"])
-            export.status = SpaceExport.BLOCKED if failed else SpaceExport.READY
-            export.built_at = timezone.now()
-            if not failed:
-                data.seek(0)
-                case_data.seek(0)
-                export.file_name = _store(export, data, exported, case_data if case_fields else None, case_fields)
-    export.save(update_fields=["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
+    for page in _pages(job.opps, export.date_from, export.date_to):
+        for row in page:
+            case = row.get("entity_id")
+            line = [
+                _cell(job, e, [row.get(e["column"])] if e["column"] else _source_values(e, row), case)
+                for e in exported
+            ]
+            _check_row(job.checks, line, case, rows, quasi, _case_out(exported), _id_out(exported))
+            writer.writerow([_guard(c) for c in line])
+            rows += 1
+    return rows
 
 
-def _write_cases(export, case_fields: list[dict], out, checks, scanner, key: bytes, terms) -> int:
+def _case_out(exported: list[dict]) -> int | None:
+    return next((i for i, e in enumerate(exported) if e["column"] == "entity_id"), None)
+
+
+def _id_out(exported: list[dict]) -> int | None:
+    return next((i for i, e in enumerate(exported) if e["column"] in ("visit_id", "user_visit_id")), None)
+
+
+def _write_cases(job: _Job, out) -> int:
     """One row per case of the registry's ``props``, its fields through their settings
     and the same leak scan; keyed by the same case code as the visit rows."""
-    if not case_fields or not export.case_query.get("sql"):
+    query = job.export.case_query
+    if not job.case_fields or not query.get("sql"):
         return 0
-    row_id = export.case_query["row_id"]
     writer = csv.writer(out)
-    writer.writerow(["case", *[e["label"] for e in case_fields]])
+    writer.writerow(["case", *[e["label"] for e in job.case_fields]])
     n = 0
-    for row in cases.rows(export.case_query["sql"]):
-        case = cases.case_key(row, row_id)
-        line = [transforms.pseudonym(case, key, "case") if case else ""]
-        for e in case_fields:
+    for row in cases.rows(query["sql"]):
+        case = cases.case_key(row, query["row_id"])
+        line = [transforms.pseudonym(case, job.key, "case") if case else ""]
+        for e in job.case_fields:
             value = row.get(e["key"][len(cases.PREFIX) :])
-            cell = ""
-            if value not in (None, ""):
-                if isinstance(value, dict | list):
-                    value = json.dumps(value, sort_keys=True, default=str)
-                elif isinstance(value, dt.date | dt.datetime):
-                    value = value.isoformat()[:10]
-                done = transforms.apply(e["setting"], e["params"], value, key=key, case=case, terms=terms)
-                if done is transforms.DROP:
-                    checks.unreadable[e["label"]] += 1
-                else:
-                    cell = str(done)
-            _check_cell(checks, scanner, e, [cell] if cell else [])
-            line.append(cell)
+            if isinstance(value, dt.date):  # a datetime too
+                value = value.isoformat()[:10]
+            line.append(_cell(job, e, [value], case))
         writer.writerow([_guard(c) for c in line])
         n += 1
     return n
+
+
+def _finish(job: _Job, data, case_data, lost: dict) -> None:
+    """The checks' results, and the file when none of them failed."""
+    export, exported, case_fields = job.export, job.exported, job.case_fields
+    results = _results(
+        job.checks,
+        export.source_rows,
+        export.rows,
+        exported + case_fields,
+        _case_out(exported),
+        _id_out(exported),
+        lost,
+    )
+    if case_fields:
+        results.append(
+            {
+                "name": "cases",
+                "status": PASS if export.case_rows else WARN,
+                "summary": f"{export.case_rows} case rows with {len(case_fields)} case field(s).",
+                "detail": {"case_rows": export.case_rows, "fields": [e["label"] for e in case_fields]},
+            }
+        )
+    if job.shift_days:
+        moved = sorted(job.checks.moved)
+        results.append({"name": "dates", "status": PASS, "summary": DATES_MOVE, "detail": {"moved": moved}})
+    export.checks = {"checks": results}
+    failed = any(c["status"] == FAIL for c in results)
+    export.status = SpaceExport.BLOCKED if failed else SpaceExport.READY
+    export.built_at = timezone.now()
+    if not failed:
+        data.seek(0)
+        case_data.seek(0)
+        export.file_name = _store(
+            export, data, exported, case_data if case_fields else None, case_fields, job.checks.moved
+        )
+    _record(export, ["status", "checks", "rows", "case_rows", "source_rows", "built_at", "file_name"])
 
 
 def _check_cell(checks: _Checks, scanner: leaks.LeakScanner, entry: dict, cells: list[str]) -> None:
@@ -499,14 +660,21 @@ def _coarse(cell: str) -> str:
 _ALWAYS_FAIL = {"phone", "email", "gps", "case_id", "known_value"}
 
 
-def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, id_out) -> list[dict]:
+def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, id_out, lost) -> list[dict]:
     out = []
+    gone = sum(v["asked"] - v["now"] for v in lost.values())
     out.append(
         {
             "name": "row_count",
-            "status": PASS if rows == source_rows else FAIL,
-            "summary": f"{rows} rows written for {source_rows} visits in the window.",
-            "detail": {"rows": rows, "source_rows": source_rows},
+            "status": PASS if rows == source_rows and not lost else FAIL,
+            "summary": f"{rows} rows written for {source_rows} visits in the window."
+            + (
+                f" {gone} visit(s) of opportunities {', '.join(lost)} are no longer loaded since this was asked "
+                "for: open the space to load them, then ask again."
+                if lost
+                else ""
+            ),
+            "detail": {"rows": rows, "source_rows": source_rows, "missing": lost},
         }
     )
     kinds = {e["label"]: e["kind"] for e in exported}
@@ -605,7 +773,7 @@ def _results(checks: _Checks, source_rows: int, rows: int, exported, case_out, i
 # --- the file -------------------------------------------------------------------------------
 
 
-def _dictionary_csv(exported: list[dict]) -> str:
+def _dictionary_csv(exported: list[dict], moved) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["column", "meaning", "level", "setting", "params", "kind", "sources"])
@@ -623,7 +791,8 @@ def _dictionary_csv(exported: list[dict]) -> str:
                 e["label"],
                 e["meaning"],
                 e["level"],
-                transforms.SETTING_LABELS.get(e["setting"], e["setting"]),
+                transforms.SETTING_LABELS.get(e["setting"], e["setting"])
+                + (" (its dates moved with the shifted dates)" if e["label"] in moved else ""),
                 json.dumps(e["params"]) if e["params"] else "",
                 e["kind"],
                 sources or (f"visits column {e['column']}" if e["column"] else ""),
@@ -646,7 +815,9 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
                 f"- cases.csv: {export.case_rows} cases, computed by the programme's indicator registry "
                 f"{(export.case_query.get('registry') or {}).get('registry_id') or ''} as of "
                 f"{export.date_to or 'the export date'}, one row per case, keyed by the same case codes as "
-                "data.csv. Each case field is at least as strict as the form fields it is computed from."
+                "data.csv. It holds every case of these opportunities, computed from all its visits up to then, "
+                "not only those with a visit in these dates. Each case field is at least as strict as the form "
+                "fields it is computed from."
             ]
             if export.case_rows
             else []
@@ -657,7 +828,7 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
         "- Every column is listed in dictionary.csv with its meaning and what was done to it.",
         "- Codes (pseudonyms) are keyed one-way: the same case has the same code in every export of this "
         "data space, and a code cannot be turned back into an id.",
-        "- Dates shifted per case keep the intervals within a case and lose the calendar date.",
+        *([f"- {DATES_MOVE}"] if _shift_days(export.entries) else []),
         "- Fields nobody reviewed were dropped, whatever the suggestion was.",
         "",
         "## Caveats",
@@ -672,7 +843,7 @@ def _readme(export: SpaceExport, exported: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case_fields=()) -> str:
+def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case_fields=(), moved=()) -> str:
     name = f"labsdata/exports/{export.pk}/{slugify(export.space.name)[:60] or 'space'}-export-{export.pk}.zip"
     with tempfile.TemporaryFile() as raw:
         with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -683,7 +854,7 @@ def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case
                 with z.open("cases.csv", "w") as out:
                     while chunk := case_data.read(1 << 20):
                         out.write(chunk.encode("utf-8"))
-            z.writestr("dictionary.csv", _dictionary_csv([*exported, *case_fields]))
+            z.writestr("dictionary.csv", _dictionary_csv([*exported, *case_fields], moved))
             z.writestr("README.md", _readme(export, [*exported, *case_fields]))
             z.writestr("checks.json", json.dumps(export.checks, indent=2))
         raw.seek(0)
@@ -693,10 +864,39 @@ def _store(export: SpaceExport, data, exported: list[dict], case_data=None, case
 # --- sign-off and download ------------------------------------------------------------------
 
 
+def _refuse_outdated(export: SpaceExport) -> None:
+    """Refuse a file built under settings a reviewer has since tightened, or that a rule made
+    since would not allow: the file still holds what they decided must not leave."""
+    if _shift_days(export.entries) and not any(c["name"] == "dates" for c in export.checks.get("checks", [])):
+        raise ExportError(
+            "built_before_dates_moved",
+            "This file was built before every date in an export moved together. Request a new export.",
+            status=409,
+        )
+    live = {e["key"]: e for e in dictionary_mod.snapshot(export.space.dictionary)}
+    tightened = []
+    for e in export.entries:
+        if dictionary_mod.effective(e) == transforms.DROP_SETTING:
+            continue
+        dictionary_mod.refuse_too_loose(e, e["setting"], e["params"])
+        now = live.get(e["key"])  # gone when it was merged into another
+        frozen = (e["setting"], e["params"])
+        setting = (dictionary_mod.effective(now), now["params"]) if now else (transforms.DROP_SETTING, {})
+        if transforms.stricter_of(frozen, setting) is setting:
+            tightened.append(e["label"])
+    if tightened:
+        raise ExportError(
+            "settings_tightened",
+            f"The dictionary is stricter now than this file on {', '.join(tightened)}. Request a new export.",
+            status=409,
+        )
+
+
+@transaction.atomic
 def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledge_warnings: bool) -> SpaceExport:
     """A manager who did not ask for it signs it off, with a note saying who it is for."""
     spaces.require_manager(opened)
-    export = _get(opened, export_id)
+    export = _get(opened, export_id, lock=True)
     if export.status != SpaceExport.READY:
         raise ExportError("not_ready", "Only a built export that passed its checks can be signed off.", status=409)
     if export.requested_by_id == opened.viewer_id:
@@ -704,6 +904,7 @@ def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledg
     note = (note or "").strip()
     if not note:
         raise ExportError("note_required", "Say who this export is for and why, in the sign-off note.")
+    _refuse_outdated(export)
     warned = [c["name"] for c in export.checks.get("checks", []) if c["status"] == WARN]
     if warned and not acknowledge_warnings:
         raise ExportError("warnings", f"Acknowledge the warnings first: {', '.join(warned)}.", status=409)
@@ -715,9 +916,10 @@ def sign_off(opened: spaces.OpenSpace, export_id, *, user, note: str, acknowledg
     return export
 
 
+@transaction.atomic
 def reject(opened: spaces.OpenSpace, export_id, *, user, note: str) -> SpaceExport:
     spaces.require_manager(opened)
-    export = _get(opened, export_id)
+    export = _get(opened, export_id, lock=True)
     if export.status not in (SpaceExport.READY, SpaceExport.BLOCKED, SpaceExport.APPROVED):
         raise ExportError("not_open", "This export cannot be rejected now.", status=409)
     _delete_file(export)
@@ -772,20 +974,28 @@ def sweep(now=None) -> int:
     stale = SpaceExport.objects.filter(status=SpaceExport.APPROVED, expires_at__lte=now) | SpaceExport.objects.filter(
         status=SpaceExport.READY, built_at__lte=now - UNSIGNED_EXPIRY
     )
-    for export in stale:
+    for export in _each_locked(stale):
         _delete_file(export)
         export.status = SpaceExport.EXPIRED
         export.save(update_fields=["status", "file_name"])
         n += 1
-    for export in SpaceExport.objects.filter(status=SpaceExport.BUILDING, created_at__lte=now - STUCK):
+    for export in _each_locked(SpaceExport.objects.filter(status=SpaceExport.BUILDING, created_at__lte=now - STUCK)):
         _delete_file(export)
         export.status, export.error = SpaceExport.FAILED, "The build stopped before it finished. Ask again."
         export.save(update_fields=["status", "error", "file_name"])
         n += 1
-    for export in SpaceExport.objects.exclude(status__in=[SpaceExport.APPROVED, SpaceExport.READY]).exclude(
-        file_name=""
-    ):
+    closed = SpaceExport.objects.exclude(status__in=[SpaceExport.APPROVED, SpaceExport.READY]).exclude(file_name="")
+    for export in _each_locked(closed):
         _delete_file(export)
         export.save(update_fields=["file_name"])
         n += 1
     return n
+
+
+def _each_locked(exports):
+    """Each of ``exports`` in its own transaction, locked, and only if it still matches."""
+    for pk in list(exports.values_list("pk", flat=True)):
+        with transaction.atomic():
+            export = exports.select_for_update().filter(pk=pk).first()
+            if export is not None:
+                yield export

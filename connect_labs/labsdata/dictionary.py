@@ -95,6 +95,31 @@ class DictionaryError(Exception):
         self.code, self.message = code, message
 
 
+def refuse_too_loose(entry: DictionaryEntry | dict, setting: str, params: dict | None) -> None:
+    """Raise ``DictionaryError`` when ``entry`` may not carry this setting, however it came to:
+    set by hand, accepted, or kept from before a rule existed."""
+    e = entry if isinstance(entry, dict) else vars(entry)
+    if e["key"].startswith(CASE_PREFIX) and not case_allowed(setting, e["inherits"]):
+        raise DictionaryError(
+            "looser_than_sources",
+            f"{e['label']} is computed from fields set to {e['inherits'] or 'unset'}: "
+            "it can be as strict as that or stricter, never looser.",
+        )
+    if setting == transforms.KEEP and (
+        e["column"] == "entity_name" or e["kind"] in (classify.IDENTIFIER, classify.MEDIA)
+    ):
+        raise DictionaryError(
+            "identifies",
+            f"{e['label']} names or pictures someone: it can be dropped, coded or scrubbed, never kept as is.",
+        )
+    if e["kind"] == classify.GPS and transforms.exact_location(setting, params):
+        raise DictionaryError(
+            "too_exact",
+            f"{e['label']} is a location: it can be dropped, coded, coarsened, or rounded to 0.01 of a degree "
+            "(about 1 km) or more, never finer.",
+        )
+
+
 def column_key(column: str) -> str:
     return f"@{column}"
 
@@ -503,18 +528,7 @@ def update_entry(opened: spaces.OpenSpace, key: str, change: dict, *, user) -> d
             params = transforms.validate_params(setting, change.get("params"))
         except ValueError as e:
             raise DictionaryError("bad_setting", str(e)) from e
-        if entry.key.startswith(CASE_PREFIX) and not case_allowed(setting, entry.inherits):
-            raise DictionaryError(
-                "looser_than_sources",
-                f"This case field is computed from fields set to {entry.inherits or 'unset'}: "
-                "it can be as strict as that or stricter, never looser.",
-            )
-        if entry.column == "entity_name" or entry.kind in (classify.IDENTIFIER, classify.MEDIA):
-            if setting == transforms.KEEP:
-                raise DictionaryError(
-                    "identifies",
-                    "This field names or pictures someone: it can be dropped, coded or scrubbed, never kept as is.",
-                )
+        refuse_too_loose(entry, setting, params)
         entry.setting, entry.params = setting, params
         entry.reviewed_by, entry.reviewed_at = user, timezone.now()
     if "meaning" in change:
@@ -539,6 +553,7 @@ def accept_suggestions(opened: spaces.OpenSpace, keys: list[str], *, user) -> in
     dictionary = for_space(opened)
     n = 0
     for entry in dictionary.entries.filter(key__in=list(keys or [])):
+        refuse_too_loose(entry, entry.suggested_setting, entry.suggested_params)
         before = _state(entry)
         entry.setting, entry.params = entry.suggested_setting, dict(entry.suggested_params or {})
         entry.reviewed_by, entry.reviewed_at = user, timezone.now()
@@ -553,8 +568,8 @@ def accept_suggestions(opened: spaces.OpenSpace, keys: list[str], *, user) -> in
 @transaction.atomic
 def merge(opened: spaces.OpenSpace, into: str, other: str, *, user) -> dict:
     """One question asked under two names (a rename between app versions): ``other``'s
-    spellings move into ``into``, which takes the stricter of the two settings and goes
-    back to unreviewed, since what it holds has changed (a manager)."""
+    spellings move into ``into``, which takes the stricter of the two settings, and of the
+    two suggestions, and goes back to unreviewed, since what it holds has changed (a manager)."""
     spaces.require_manager(opened)
     dictionary = for_space(opened)
     if into == other:
@@ -569,8 +584,10 @@ def merge(opened: spaces.OpenSpace, into: str, other: str, *, user) -> dict:
         else:
             source.entry = keep
             source.save(update_fields=["entry"])
-    keep.setting = transforms.stricter(keep.setting, gone.setting)
-    keep.params = keep.params if keep.setting != gone.setting else gone.params
+    keep.setting, keep.params = transforms.stricter_of((keep.setting, keep.params), (gone.setting, gone.params))
+    keep.suggested_setting, keep.suggested_params = transforms.stricter_of(
+        (keep.suggested_setting, keep.suggested_params), (gone.suggested_setting, gone.suggested_params)
+    )
     if _more_sensitive(gone.kind, keep.kind):
         keep.kind = gone.kind
     keep.quasi = keep.quasi or gone.quasi

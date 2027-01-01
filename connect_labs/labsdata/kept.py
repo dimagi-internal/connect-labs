@@ -102,8 +102,19 @@ def named_relations(sql: str) -> set[str]:
 # --- reading -------------------------------------------------------------------------------
 
 
+def _outside(opened: spaces.OpenSpace, item: KeptTable) -> list[int]:
+    """The opportunities ``item`` was built over that its space no longer reads."""
+    return sorted({int(o) for o in item.opportunity_ids} - {int(o) for o in opened.space.opportunity_ids})
+
+
+def readable(opened: spaces.OpenSpace, item: KeptTable) -> bool:
+    """Rows a query over the space may read now. The database hides a table built over an
+    opportunity the space gave up, which would read as an empty table, not a refused one."""
+    return item.has_rows and not _outside(opened, item)
+
+
 def relations(opened: spaces.OpenSpace, *, exclude: str | None = None) -> list[engine.KeptRelation]:
-    """The space's saved dataspace tables that hold rows, as relations its queries may name."""
+    """The space's saved dataspace tables that can be read, as relations its queries may name."""
     return [
         engine.KeptRelation(
             name=t.name,
@@ -112,7 +123,7 @@ def relations(opened: spaces.OpenSpace, *, exclude: str | None = None) -> list[e
             opportunity_ids=tuple(int(o) for o in t.opportunity_ids),
         )
         for t in spaces.kept_tables(opened)
-        if t.has_rows and t.name != exclude
+        if readable(opened, t) and t.name != exclude
     ]
 
 
@@ -179,7 +190,12 @@ def snapshot(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> d
             if rel.name in names
         },
         "tables": {t.name: t.built_at.isoformat() if t.built_at else None for t in upstream},
+        "sql_sha256": _sha256(sql),
     }
+
+
+def _sha256(sql: str) -> str:
+    return hashlib.sha256(sql.encode("utf-8")).hexdigest()
 
 
 def source_expiry(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> dt.datetime:
@@ -295,6 +311,14 @@ def stale_reasons(opened: spaces.OpenSpace, item: KeptTable, *, _seen=None, _vis
     reasons: list[str] = []
     if item.status == KeptTable.FAILED:
         reasons.append(f"its last rebuild failed ({item.error or 'see the space page'}), so it holds older rows")
+    if sources.get("sql_sha256", _sha256(item.sql)) != _sha256(item.sql):
+        reasons.append("its definition was changed since, and these rows are the old one's")
+    outside = _outside(opened, item)
+    if outside:
+        reasons.append(f"it was built over opportunities {outside}, which this space no longer reads")
+    added = sorted({int(o) for o in opened.space.opportunity_ids} - {int(o) for o in item.opportunity_ids})
+    if added:
+        reasons.append(f"this space also reads opportunities {added} now, which it does not cover")
     recorded = sources.get("visits") or {}
     now = _visits if _visits is not None else _visit_generations([int(o) for o in recorded])
     moved = sorted(
@@ -462,45 +486,58 @@ def _enqueue(table_id: int) -> None:
     transaction.on_commit(lambda: build_kept_table.delay(table_id))
 
 
-def _fail(table_id: int, code: str, message: str, *, user=None, opp_ids=()) -> None:
-    KeptTable.objects.filter(pk=table_id).update(status=KeptTable.FAILED, error=message[:300])
+def _fail(item: KeptTable, code: str, message: str, *, user=None, opp_ids=()) -> None:
+    """Mark the build ``item`` was claimed for as failed. One asked for since is left queued:
+    this failure is not its answer."""
+    KeptTable.objects.filter(pk=item.pk, requested_at=item.requested_at).update(
+        status=KeptTable.FAILED, error=message[:300]
+    )
     record(
         Action.CREATE,
         resource_type=RESOURCE_TYPE,
-        resource_id=table_id,
+        resource_id=item.pk,
         opportunity_id=(list(opp_ids) or [None])[0],
         outcome=Outcome.FAILURE,
-        metadata={"table_id": table_id, "error": code},
+        metadata={"table_id": item.pk, "error": code},
         user=user,
     )
 
 
 def run_build(table_id: int) -> dict | None:
     """The worker's half: claim the queued build, open the space as the person who asked, run
-    the SQL, replace the rows. Never leaves it marked building."""
+    the SQL, replace the rows. Whatever stops it is recorded on the table, never left as
+    building; only a worker that died leaves that (``BUILD_STUCK``)."""
     with transaction.atomic():
         item = KeptTable.objects.select_for_update().filter(pk=table_id).first()
         if item is None or item.status != KeptTable.QUEUED:
             return None
         item.status = KeptTable.BUILDING
         item.save(update_fields=["status"])
-        claimed_at = item.requested_at
-    user = item.requested_by
+    try:
+        return _build(item)
+    except Exception as e:
+        _fail(item, "error", f"the build stopped on an error in labs ({type(e).__name__}). Rebuild it to try again.")
+        raise
+
+
+def _build(item: KeptTable) -> dict | None:
+    table_id, user = item.pk, item.requested_by
     if user is None or not getattr(user, "is_active", False):
-        _fail(table_id, "no_person", "Nobody to build it as: whoever asked has left. Rebuild it yourself.")
+        _fail(item, "no_person", "Nobody to build it as: whoever asked has left. Rebuild it yourself.")
         return None
     caller = Caller(user=user, access_token=scopes._token_for(user))
     try:
         opened = spaces.open(caller, item.space_id)
     except (spaces.SpaceNotFound, spaces.SpaceChanged, scope.ScopeError) as e:
         message = getattr(e, "message", "") or "the space could not be opened"
-        _fail(table_id, "cannot_open", f"{user.username} could not open the space to build it: {message}"[:300])
+        _fail(item, "cannot_open", f"{user.username} could not open the space to build it: {message}"[:300])
         return None
     opps = opened.selection.opportunities
     upstream_items = [t for t in spaces.kept_tables(opened) if t.name in set(item.reads or [])]
-    not_ready = sorted(set(item.reads or []) - {t.name for t in upstream_items if t.has_rows})
+    not_ready = sorted(set(item.reads or []) - {t.name for t in upstream_items if readable(opened, t)})
     if not_ready:
-        _fail(table_id, "upstream_not_ready", f"it reads {', '.join(not_ready)}, which has no rows yet.", user=user)
+        message = f"it reads {', '.join(not_ready)}, which has no rows it can read yet."
+        _fail(item, "upstream_not_ready", message, user=user)
         return None
     upstream = [k for k in relations(opened, exclude=item.name) if k.name in set(item.reads or [])]
     sources = snapshot(opened, item.sql, upstream_items)
@@ -516,11 +553,11 @@ def run_build(table_id: int) -> dict | None:
             build_cap=limits.MAX_TABLE_ROWS,
         )
     except engine.QueryError as e:
-        _fail(table_id, e.code, f"the query failed: {e.message}", user=user, opp_ids=[o.id for o in opps])
+        _fail(item, e.code, f"the query failed: {e.message}", user=user, opp_ids=[o.id for o in opps])
         return None
     if result.truncated:
         _fail(
-            table_id,
+            item,
             "too_many_rows",
             f"it returns more than {limits.MAX_TABLE_ROWS:,} rows, the most a saved dataspace table holds: "
             "aggregate or filter.",
@@ -530,13 +567,13 @@ def run_build(table_id: int) -> dict | None:
         return None
     problem = _columns_problem(result.columns)
     if problem:
-        _fail(table_id, "bad_columns", problem, user=user)
+        _fail(item, "bad_columns", problem, user=user)
         return None
     encoded = [json.dumps(row, default=str) for row in result.rows]
     size = sum(len(r) for r in encoded)
     problem = _size_problem(opened, item, result.row_count, size)
     if problem:
-        _fail(table_id, "too_big", problem, user=user, opp_ids=[o.id for o in opps])
+        _fail(item, "too_big", problem, user=user, opp_ids=[o.id for o in opps])
         return None
     elapsed_ms = int((time.monotonic() - started) * 1000)
     with transaction.atomic():
@@ -554,7 +591,7 @@ def run_build(table_id: int) -> dict | None:
         current.size_bytes = size
         current.build_ms = elapsed_ms
         current.error = ""
-        asked_again = current.requested_at and claimed_at and current.requested_at > claimed_at
+        asked_again = current.requested_at and item.requested_at and current.requested_at > item.requested_at
         current.status = KeptTable.QUEUED if asked_again else KeptTable.READY
         current.save()
         if asked_again:
@@ -563,7 +600,7 @@ def run_build(table_id: int) -> dict | None:
     meta = {
         "space_id": opened.id,
         "table_id": table_id,
-        "sql_sha256": hashlib.sha256(item.sql.encode("utf-8")).hexdigest(),
+        "sql_sha256": _sha256(item.sql),
         "sql_length": len(item.sql),
         "row_count": result.row_count,
     }

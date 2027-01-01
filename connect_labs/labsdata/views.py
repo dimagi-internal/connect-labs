@@ -24,6 +24,7 @@ from . import display, kept, limits, loads, page_holds, scope, service, spaces
 from .engine import QueryError
 from .scope import ScopeError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
+from .workflow_context import WorkflowNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -354,6 +355,8 @@ class _JsonView(LoginRequiredMixin, View):
             return JsonResponse({"error": e.code, "message": e.message}, status=status)
         except spaces.SpaceNotFound as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=404)
+        except WorkflowNotFound as e:
+            return JsonResponse({"error": e.code, "message": str(e)}, status=404)
         except spaces.OutsideSpace as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=400)
         except spaces.NotManager as e:

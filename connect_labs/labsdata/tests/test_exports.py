@@ -557,3 +557,293 @@ def test_a_failed_scan_says_so_and_can_be_asked_again(people, space, monkeypatch
     d = _post(ann, _api(space, "dictionary/scan/")).json()["dictionary"]
     assert (d["scan_status"], d["scan_error"]) == ("failed", "RuntimeError")
     monkeypatch.undo()
+
+
+def test_a_merge_never_leaves_a_looser_suggestion_to_accept(people, space):
+    ann = _client(people["ann"])
+    _scan(ann, space)
+    _post(ann, _api(space, "dictionary/merge/"), {"into": "form.place", "other": "form.visit_note"})
+    d = _post(ann, _api(space, "dictionary/accept/"), {"keys": ["form.place"]}).json()["dictionary"]
+    place = _entry(d, "form.place")
+    assert (place["kind"], place["suggested_setting"], place["effective"]) == ("free_text", "drop", "drop")
+
+
+def test_a_merge_of_two_equal_settings_keeps_the_stricter_params(people, space):
+    from connect_labs.labsdata.models import DictionaryEntry
+
+    ann = _client(people["ann"])
+    _scan(ann, space)
+    for key, step in (("form.weight_g", 100), ("form.place", 25)):
+        _post(ann, _api(space, "dictionary/entry/"), {"key": key, "setting": "round", "params": {"step": step}})
+    merged = _post(ann, _api(space, "dictionary/merge/"), {"into": "form.weight_g", "other": "form.place"}).json()
+    assert merged["entry"]["params"] == {"step": 100}
+    # Accepting is held to the same rule as setting it by hand.
+    DictionaryEntry.objects.filter(key="form.mother_name").update(suggested_setting="keep")
+    res = _post(ann, _api(space, "dictionary/accept/"), {"keys": ["form.mother_name"]})
+    assert res.status_code == 400 and res.json()["error"] == "identifies"
+    assert "form.mother_name" in res.json()["message"]
+
+
+def _with_gps(**entry):
+    for row in RawVisitCache.objects.filter(opportunity_id=O1.id):
+        row.form_json["form"]["latitude"] = f"9.0{row.visit_id[-3:]}31"
+        row.save(update_fields=["form_json"])
+
+
+def test_a_location_is_never_exported_finer_than_a_kilometre(people, space):
+    from connect_labs.labsdata.models import DictionaryEntry
+
+    ann = _client(people["ann"])
+    _with_gps()
+    _ready_dictionary(ann, space)
+    url = _api(space, "dictionary/entry/")
+    for change in ({"setting": "keep"}, {"setting": "round", "params": {"step": 0.001}}, {"setting": "scrub"}):
+        res = _post(ann, url, {"key": "form.latitude", **change})
+        assert res.status_code == 400 and res.json()["error"] == "too_exact", change
+    ok = _post(ann, url, {"key": "form.latitude", "setting": "round", "params": {"step": 0.01}})
+    assert ok.status_code == 200
+    # Allowed before this rule existed: refused when an export is asked for, by name.
+    DictionaryEntry.objects.filter(key="form.latitude").update(setting="keep", params={})
+    res = _ask(ann, space)
+    assert res.status_code == 400 and res.json()["error"] == "too_exact"
+    assert "form.latitude" in res.json()["message"] and not SpaceExport.objects.exists()
+
+
+def test_a_property_inherits_from_the_paths_a_condition_reads_too():
+    from connect_labs.labs.analysis.config import FieldComputation
+    from connect_labs.labsdata import lineage
+
+    def entry(path, setting):
+        return {"column": None, "reviewed": True, "setting": setting, "sources": [{"path": path}]}
+
+    entries = [entry("form.place", "keep"), entry("form.ward", "drop"), entry("form.kind", "round")]
+    props_doc = {
+        "entity": {"name": "baby", "key": "baby_case_id"},
+        "pipelines": {"entity": "children"},
+        "aggregates": [{"name": "p", "sql": "MAX(place)"}, {"name": "q", "sql": "MAX(other)"}],
+        "properties": [{"name": "where", "sql": "p"}, {"name": "which", "sql": "q"}],
+    }
+
+    def field(name, when_path, path):
+        return FieldComputation(
+            name=name,
+            path="form.place",
+            aggregation="first",
+            conditional_paths=[{"when_path": when_path, "when_value": "x", "paths": [path]}],
+        )
+
+    # The form's own name chooses a path too: transport metadata, nothing anyone answered.
+    config = _Config(field("place", "form.@name", "form.ward"), field("other", "form.kind", "form.place"))
+    out = lineage.compute(entries, props_doc, {"children": config})
+    assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}
+
+    # A field counted only where another has some value says what that other one was.
+    def filtered(name, **by):
+        return FieldComputation(name=name, path="form.place", aggregation="first", filter_value="x", **by)
+
+    config = _Config(filtered("place", filter_path="form.ward"), filtered("other", filter_paths=["form.kind"]))
+    out = lineage.compute(entries, props_doc, {"children": config})
+    assert {p["name"]: p["inherits"] for p in out["properties"]} == {"where": "drop", "which": "round"}
+
+
+def _built(client, sid, capture) -> SpaceExport:
+    with capture(execute=True):
+        res = _ask(client, sid)
+    assert res.status_code == 200, res.content
+    export = _export(sid, res.json()["export"]["id"])
+    assert export.status == SpaceExport.READY, export.checks
+    return export
+
+
+def _sign(client, sid, pk):
+    return _post(client, _api(sid, f"exports/{pk}/sign-off/"), {"note": "n", "acknowledge_warnings": True})
+
+
+def test_a_file_built_before_a_setting_was_tightened_is_not_signed_off(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    url = _api(space, "dictionary/entry/")
+    _post(ann, url, {"key": "form.weight_g", "setting": "round", "params": {"step": 25}})
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    for key, tighter, back in (
+        ("form.place", {"setting": "drop"}, {"setting": "keep"}),
+        (
+            "form.weight_g",
+            {"setting": "round", "params": {"step": 100}},
+            {"setting": "round", "params": {"step": 10}},  # looser now: the file is stricter than it needs to be
+        ),
+    ):
+        _post(ann, url, {"key": key, **tighter})
+        res = _sign(ann, space, export.pk)
+        assert res.status_code == 409 and res.json()["error"] == "settings_tightened"
+        assert key in res.json()["message"] and "new export" in res.json()["message"]
+        _post(ann, url, {"key": key, **back})
+    assert _sign(ann, space, export.pk).status_code == 200
+
+
+def test_a_sign_off_and_a_build_read_the_status_under_a_lock(
+    people, space, django_capture_on_commit_callbacks, monkeypatch
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    with CaptureQueriesContext(connection) as queries:
+        assert _sign(ann, space, export.pk).status_code == 200
+    reads = [q["sql"] for q in queries if '"labsdata_spaceexport"."status"' in q["sql"]]
+    assert "FOR UPDATE" in reads[0]
+    # A build swept as dead while it still ran does not come back, and leaves no file.
+    real = exports._store
+
+    def swept_meanwhile(export, *a, **k):
+        SpaceExport.objects.filter(pk=export.pk).update(status=SpaceExport.FAILED)
+        return real(export, *a, **k)
+
+    monkeypatch.setattr(exports, "_store", swept_meanwhile)
+    with django_capture_on_commit_callbacks(execute=True):
+        pk = _ask(ben, space).json()["export"]["id"]
+    late = _export(space, pk)
+    assert late.status == SpaceExport.FAILED and not late.file_name
+    from django.core.files.storage import default_storage
+
+    assert len(default_storage.listdir(f"labsdata/exports/{export.pk}")[1]) == 1
+    assert default_storage.listdir(f"labsdata/exports/{pk}")[1] == []
+
+
+def test_warnings_must_be_acknowledged_and_a_rejected_export_is_gone(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    assert "warn" in {c["status"] for c in export.checks["checks"]}
+    refused = _post(ann, _api(space, f"exports/{export.pk}/sign-off/"), {"note": "n"})
+    assert refused.status_code == 409 and refused.json()["error"] == "warnings"
+    reject = _api(space, f"exports/{export.pk}/reject/")
+    assert _post(ben, reject, {"note": "no"}).status_code == 403  # not a manager
+    assert _sign(ann, space, export.pk).status_code == 200
+    # A manager can still take back what was signed off.
+    assert _post(ann, reject, {"note": "wrong dates"}).status_code == 200
+    export.refresh_from_db()
+    assert (export.status, export.file_name, export.signoff_note) == (SpaceExport.REJECTED, "", "wrong dates")
+    assert ben.get(_api(space, f"exports/{export.pk}/download/")).status_code == 403
+    assert _sign(ann, space, export.pk).json()["error"] == "not_ready"
+    assert _post(ann, reject, {"note": "again"}).json()["error"] == "not_open"
+
+
+def test_visits_that_left_the_cache_since_the_export_was_asked_for_block_it(people):
+    _load()
+    _load(opp=O2.id)
+    ann = _client(people["ann"])
+    body = {"name": "Two", "opportunity_ids": [O1.id, O2.id]}
+    sid = _post(ann, "/labs/data/api/spaces/", body).json()["space"]["id"]
+    _ready_dictionary(ann, sid)
+    pk = _ask(ann, sid).json()["export"]["id"]
+    RawVisitCache.objects.filter(opportunity_id=O2.id).delete()
+    exports.build(pk)
+    export = _export(sid, pk)
+    count = next(c for c in export.checks["checks"] if c["name"] == "row_count")
+    assert export.status == SpaceExport.BLOCKED and count["status"] == "fail" and not export.file_name
+    assert count["detail"]["missing"] == {str(O2.id): {"asked": 24, "now": 0}}
+
+
+def test_when_a_date_is_shifted_every_date_moves_by_the_same_days(people, space, django_capture_on_commit_callbacks):
+    import csv
+
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    for row in RawVisitCache.objects.filter(opportunity_id=O1.id):
+        row.form_json["form"].update(today=str(row.visit_date), next_visit=str(row.visit_date + timedelta(days=7)))
+        row.date_created = f"{row.visit_date}T09:00:00Z"
+        if row.visit_id.endswith("-005"):
+            row.entity_id = ""
+        row.save()
+    _ready_dictionary(ann, space, keys=("@visit_date", "@entity_id", "@date_created", "form.today"))
+    _post(
+        ann,
+        _api(space, "dictionary/entry/"),
+        {"key": "form.next_visit", "setting": "shift", "params": {"max_days": 30}},
+    )
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    assert any("moved" in n for n in ben.get(_api(space, "exports/")).json()["exports"][0]["notes"])
+    dates = next(c for c in export.checks["checks"] if c["name"] == "dates")
+    assert dates["status"] == "pass" and set(dates["detail"]["moved"]) >= {"visit_date", "form.today"}
+    assert _sign(ann, space, export.pk).status_code == 200
+    z = _zip(ben, space, export.pk)
+    rows = list(csv.DictReader(io.StringIO(z.read("data.csv").decode())))
+    assert "Every date in this export" in z.read("README.md").decode()
+    assert "moved with the shifted dates" in z.read("dictionary.csv").decode()
+    moved = set()
+    for i, row in enumerate(rows):
+        true = date(2026, 9, 1) + timedelta(days=i)
+        if i == 5:  # no case to move it by: its month at most
+            assert row["visit_date"] == row["form.today"] == "2026-09" and row["form.next_visit"] == ""
+            continue
+        out = date.fromisoformat(row["visit_date"])
+        assert row["form.today"] == row["visit_date"] and row["date_created"] == row["visit_date"][:7]
+        assert date.fromisoformat(row["form.next_visit"]) - out == timedelta(days=7)
+        moved.add((row["entity_id"], (out - true).days))
+    # One move per case, and it is a move.
+    assert len(moved) == 4 and any(days for _case, days in moved)
+
+
+def test_an_export_built_before_dates_moved_together_is_not_signed_off(
+    people, space, django_capture_on_commit_callbacks
+):
+    ann, ben = _client(people["ann"]), _client(people["ben"])
+    _ready_dictionary(ann, space)
+    _post(ann, _api(space, "dictionary/entry/"), {"key": "@visit_date", "setting": "shift"})
+    export = _built(ben, space, django_capture_on_commit_callbacks)
+    export.checks = {"checks": [c for c in export.checks["checks"] if c["name"] != "dates"]}
+    export.save(update_fields=["checks"])
+    res = _sign(ann, space, export.pk)
+    assert res.status_code == 409 and res.json()["error"] == "built_before_dates_moved"
+
+
+@pytest.mark.parametrize("why, status", [("deleted", 404), ("refused", 404), ("connect_down", 503)])
+def test_a_workflow_that_cannot_be_read_is_an_answer_on_every_route(people, space, monkeypatch, why, status):
+    from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+    from connect_labs.labsdata import pipelines, spaces
+    from connect_labs.labsdata.models import DataSpace
+    from connect_labs.labsdata.workflow_context import WorkflowNotFound
+
+    errors = {
+        "deleted": WorkflowNotFound("No workflow 5 readable in that scope."),
+        "refused": LabsAPIError("no", status_code=403),
+        "connect_down": LabsAPIError("bad gateway", status_code=502),
+    }
+
+    def unreadable(*a, **k):
+        raise errors[why]
+
+    monkeypatch.setattr(pipelines, "workflow_selection", unreadable)
+    DataSpace.objects.filter(pk=space).update(workflow={"id": 5, "opportunity_id": O1.id})
+    ann = _client(people["ann"])
+    for url in (
+        _api(space),
+        _api(space, "exports/"),
+        _api(space, "exports/1/download/"),
+        f"/labs/data/space/{space}/",
+        f"/labs/data/space/{space}/exports/",
+    ):
+        assert ann.get(url).status_code == status, url
+    # A selection nobody saved, read through the same workflow.
+    body = {"workflow": {"id": 5, "opportunity_id": O1.id}, "sql": "SELECT 1"}
+    assert _post(ann, "/labs/data/api/query/", body).status_code == status
+    assert spaces._passes_data_rule(DataSpace.objects.get(pk=space), people["ann"]) is False
+
+
+def test_the_exports_page_says_when_the_spaces_workflow_moved(people, space, monkeypatch):
+    from connect_labs.labsdata import spaces
+
+    def moved(*a, **k):
+        raise spaces.SpaceChanged([O2.id], [])
+
+    monkeypatch.setattr(spaces, "open", moved)
+    ann = _client(people["ann"])
+    for url in (f"/labs/data/space/{space}/exports/", _api(space, "exports/1/download/")):
+        res = ann.get(url)
+        assert res.status_code == 409 and "Update the space's sources" in res.content.decode()

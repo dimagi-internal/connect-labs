@@ -10,15 +10,23 @@ Changing the dictionary and signing off are a manager's, checked in ``dictionary
 from __future__ import annotations
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.views.generic import TemplateView
 
 from . import dictionary, exports, spaces
+from .scope import ScopeError
 from .views import _audit_space, _caller, _Invalid, _JsonView
 
 
 def _opened(request, space_id) -> spaces.OpenSpace:
     return spaces.open(_caller(request), space_id)
+
+
+def _not_now(e: ScopeError | spaces.SpaceChanged) -> HttpResponse:
+    """A page for a space that cannot be opened just now: its workflow moved (409), or
+    Connect could not say what the person holds (503)."""
+    status = 409 if isinstance(e, spaces.SpaceChanged) else 503
+    return HttpResponse(e.message, status=status, content_type="text/plain")
 
 
 class _SpaceJson(_JsonView):
@@ -41,6 +49,8 @@ class ExportsPageView(LoginRequiredMixin, TemplateView):
             self.opened = _opened(request, kwargs["space_id"])
         except spaces.SpaceNotFound as e:
             raise Http404(e.message) from e
+        except (ScopeError, spaces.SpaceChanged) as e:
+            return _not_now(e)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -227,6 +237,8 @@ class ExportDownloadView(LoginRequiredMixin, TemplateView):
             export, handle = exports.open_file(opened, kwargs["pk"])
         except spaces.SpaceNotFound as e:
             raise Http404(e.message) from e
+        except (ScopeError, spaces.SpaceChanged) as e:
+            return _not_now(e)
         except exports.ExportError as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=e.status)
         from connect_labs.audit_trail.service import record
