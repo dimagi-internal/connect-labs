@@ -2323,7 +2323,7 @@ pipelines:
   lookups: # another SOURCE's own rows (CommCare HQ forms), joined per opportunity on a key
     reg:
       pipeline: registrations
-      on: entity_id
+      'on': entity_id # in quotes: YAML reads a bare on as true
       key: case_id
       fields: { eligible: eligible_flag }
       pick: latest
