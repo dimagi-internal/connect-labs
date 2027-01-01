@@ -46,8 +46,8 @@ data it was built from.
 2. **The visits, with only the fields the query needs.**
 3. **The visits, with every field.**
 
-Over 60,000 visits the first takes about a second; the second one to seven, by how many form fields the
-indicators named read; the third about ten. `data_explain` (**Estimate** on the page) counts those fields and
+Over 60,000 visits the first takes about a second; the second one to five, by how many form fields the
+indicators named read; the third longer still. `data_explain` (**Estimate** on the page) counts those fields and
 says so before the query runs (`explain.IndicatorReads`; its constants are measured, so time them again after
 changing how the indicators are worked out).
 
