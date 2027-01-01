@@ -14,7 +14,7 @@ confines to the rows granted to that one statement (`reader_login.py`). What it 
 |---|---|
 | `visits` | visit, with every raw column and the full `form_json` |
 | `p_<alias>` | row of one of the workflow's pipelines |
-| `sem_<entity>`, `sem_indicators` | entity (a baby, a household); indicator and grain |
+| `sem_<entity>`, `sem_indicators` | entity (whatever the program follows); indicator and grain |
 | `t_<name>` | row of a table a space keeps (`kept.py`) |
 
 `service.py` is the door for the page and the `data_*` MCP tools alike. Each result says where it came from

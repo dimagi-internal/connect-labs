@@ -58,7 +58,11 @@ INDICATOR_COLUMNS: list[tuple[str, str, str]] = [
     ("username", "text", "The worker, on flw and worker rows"),
     ("cohort_month", "date", "The cohort month, on month rows"),
     ("n_cases", "integer", "Entities in the row"),
-    ("indicator", "text", "The indicator's id (e.g. C09): select one with WHERE indicator = '...'"),
+    (
+        "indicator",
+        "text",
+        "The indicator's id (`semantic.indicators` lists them): select one with WHERE indicator = '...'",
+    ),
     ("measure", "text", "The registry measure that computes it"),
     ("title", "text", "The indicator's title"),
     ("unit", "text", "Its unit; a '%' indicator's value is a fraction (0.253)"),
