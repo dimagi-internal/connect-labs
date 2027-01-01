@@ -23,6 +23,9 @@ With migrations:
 gh workflow run "Deploy to AWS Labs" -R dimagi-internal/connect-labs --ref main -f run_migrations=true
 ```
 
+The run's `Main's tests passed` job refuses a commit whose tests fail on `main` and names the run: fix `main` and deploy again.
+It may start CI and wait about 5 minutes. Only for an emergency: `-f skip_tests_reason='<why it cannot wait>'`.
+
 ## Monitor Progress
 
 ```powershell
