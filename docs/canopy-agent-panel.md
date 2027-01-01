@@ -411,7 +411,7 @@ widget's own pin snaps it into the page, its expand control grows it). The panel
 (`outside_space`). The real-row rules (`agent_sees_sensitive_rows`, `Canopy-Execution`) are
 unchanged.
 
-**Page actions** (registered by `static/labsdata/data.js`, so the agent sees `page_<name>`; each
+**Page actions** (registered by `static/labsdata/data_actions.js`, so the agent sees `page_<name>`; each
 runs in the person's tab, as them, checks its input and throws to refuse, and returns an
 acknowledgement only -- never rows, counts or a query's error text):
 `showQuery {sql, title, display}` runs a query in a new canvas tab; `openItem {kind: "query", id}`

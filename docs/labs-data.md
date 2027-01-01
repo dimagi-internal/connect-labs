@@ -94,7 +94,9 @@ days once a manager other than the requester signs it off. Design:
 
 ## On the screen
 
-`static/labsdata/data.js` is the page and its page actions, which return no rows. A saved query's chart is drawn
+`static/labsdata/data.js` is the page: the selection, the canvas and running a query. It puts the `data_*.js`
+files beside it together (`page`, near its end), each one area of the page; the page actions, which return no
+rows, are in `data_actions.js`. A saved query's chart is drawn
 by `static/labsdata/result_chart.js`, which the results card shares (`mcp/ui/__init__.py` inlines it): change a
 chart in one place.
 

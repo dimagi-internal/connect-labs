@@ -76,7 +76,15 @@ MANAGEMENT = {
 }
 #: Words a tool or page action that changed sources, audience or managers would carry.
 MANAGEMENT_WORDS = ("source", "audience", "manager", "archive", "timeout")
-DATA_JS = LABS / "static" / "labsdata" / "data.js"
+
+
+def _page_js() -> str:
+    """The Data page's own script: every file of it."""
+    return "\n".join(
+        p.read_text() for p in sorted((LABS / "static" / "labsdata").glob("data*.js")) if ".test." not in p.name
+    )
+
+
 TOOLS = LABS / "mcp" / "tools" / "labsdata.py"
 
 
@@ -360,7 +368,7 @@ def test_saved_conversations_go_through_the_gate_and_no_agent_surface_saves_one(
     assert "NotThisSpace" in _called_names(save), "save_conversation must refuse another page's conversation"
     assert not _spaces_calls(_tree(TOOLS)) & {"save_conversation", "delete_conversation", "conversations"}
     assert "conversations/" not in TOOLS.read_text()
-    js = DATA_JS.read_text()
+    js = _page_js()
     actions = js[js.index("const ACTIONS = {") : js.index("window.LABSDATA_ACTIONS")]
     assert "conversation" not in actions.lower(), "a page action reaches saved conversations"
 
@@ -382,7 +390,7 @@ def test_no_agent_surface_can_change_sources_audience_or_managers():
     for url in ("/sources/", "/audience/", "/timeout/", "/managers/", "/archive/"):
         assert url not in tools_src
 
-    js = DATA_JS.read_text()
+    js = _page_js()
     start, end = js.index("const ACTIONS = {"), js.index("window.LABSDATA_ACTIONS")
     actions = js[start:end]
     names = re.findall(r"^    (\w+): \[", actions, flags=re.M)
@@ -522,7 +530,7 @@ def test_no_agent_surface_saves_an_artifact_or_reads_its_rows():
     tool = _fn(tools, "data_artifact")
     assert not _called_names(tool) & {"query", "run_artifact", "visits", "validate_selected"}
     assert "artifacts/" not in TOOLS.read_text()
-    js = DATA_JS.read_text()
+    js = _page_js()
     actions = js[js.index("const ACTIONS = {") : js.index("window.LABSDATA_ACTIONS")]
     assert {"showArtifactDraft", "proposeSave", "openItem"} <= set(re.findall(r"^    (\w+): \[", actions, flags=re.M))
     for forbidden in ("post(", "'artifacts/'", "confirmSave", "sendSave", "fetch("):
@@ -533,4 +541,4 @@ def test_no_agent_surface_saves_an_artifact_or_reads_its_rows():
     assert [re.findall(r"function (\w+)\(", js[: m.start()])[-1] for m in callers] == ["confirmSave"]
     for m in re.finditer(r"post\(\s*spaceApi\([^)]*'artifacts/'\)", js):
         enclosing = re.findall(r"function (\w+)\(", js[: m.start()])[-1]
-        assert enclosing == "sendSave", f"data.js saves an artifact from {enclosing}"
+        assert enclosing == "sendSave", f"the page saves an artifact from {enclosing}"

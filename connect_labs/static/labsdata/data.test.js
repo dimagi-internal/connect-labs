@@ -7,7 +7,16 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 
-const SCRIPT = readFileSync(new URL('./data.js', import.meta.url), 'utf8');
+const read = (name) =>
+  readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+// The page's own files, in the order the template loads them.
+const FILES = [
+  ...readFileSync(
+    new URL('../../templates/labsdata/index.html', import.meta.url),
+    'utf8',
+  ).matchAll(/'labsdata\/(data\w*\.js)'/g),
+].map((m) => m[1]);
+const ACTIONS_FILE = read('data_actions.js');
 // The chart module the page loads before data.js (the results card's own, inlined there).
 const CHART = readFileSync(
   new URL('./result_chart.js', import.meta.url),
@@ -131,7 +140,7 @@ function mount({
     <div id="ex-tabs"></div>
     <div id="ex-panes"><div id="ex-pane-editor" data-tab="editor">
       <textarea id="ex-sql">SELECT 1</textarea>
-      <button id="ex-run">Run</button><input id="ex-max" value="500">
+      <button id="ex-run">Run</button><button id="ex-explain">Estimate</button><input id="ex-max" value="500">
       <button id="ex-save" class="ex-btn ghost">Save query</button>
       <button id="ex-csv" class="ex-btn ghost" disabled>Download CSV</button>
       <div id="ex-result"></div>
@@ -149,6 +158,7 @@ function mount({
     describeUrl: '/d',
     pipelineFieldsUrl: '/pf',
     queryUrl: '/q',
+    explainUrl: '/ex',
     visitsUrl: '/v',
     questionLabelsUrl: '/ql',
     savedUrl: '/s/',
@@ -259,6 +269,11 @@ function mount({
           message: 'invalid input syntax for type numeric: "a secret"',
         }),
       };
+    if (url === '/ex')
+      return ok({
+        estimate: { verdict: 'fits', seconds: 0, time_limit_seconds: 30 },
+        relations: ['visits'],
+      });
     if (url === '/v') return ok({ visits: [visit], not_found: [] });
     if (url === '/ql')
       return labels
@@ -310,7 +325,7 @@ function mount({
   };
   window.eval(CHART);
   window.eval(VISIT_VIEW);
-  window.eval(SCRIPT);
+  for (const name of FILES) window.eval(read(name));
   return {
     window,
     document,
@@ -787,9 +802,9 @@ describe("the page's agent reads what is on screen", () => {
 
   it('no page action reaches the selection: none touches it or reports it', () => {
     // Structural: the page actions' code never names what changes or reports the selection.
-    const actions = SCRIPT.slice(
-      SCRIPT.indexOf('const ACTIONS = {'),
-      SCRIPT.indexOf('window.LABSDATA_ACTIONS ='),
+    const actions = ACTIONS_FILE.slice(
+      ACTIONS_FILE.indexOf('const ACTIONS = {'),
+      ACTIONS_FILE.indexOf('window.LABSDATA_ACTIONS ='),
     );
     expect(actions.length).toBeGreaterThan(1000);
     for (const forbidden of [
@@ -1490,6 +1505,41 @@ describe("a saved query's chart, on the canvas", () => {
     expect(plain.document.querySelector('.ex-viewtabs')).toBeNull();
     expect(plain.document.querySelector('.ex-chart')).toBeNull();
     expect(plain.document.querySelector('.ex-table-wrap').hidden).toBe(false);
+  });
+});
+
+describe('an estimate over opportunities that are not loaded', () => {
+  const opp = (id, cached_visits) => ({
+    opportunity_id: id,
+    opportunity_name: `Opp ${id}`,
+    cached_visits,
+  });
+  const estimateFor = async (options) => {
+    const { document } = mount(options);
+    await settle();
+    document.getElementById('ex-explain').click();
+    await settle();
+    return document.getElementById('ex-result').textContent;
+  };
+
+  it('says there is nothing to estimate yet, not that the query is quick', async () => {
+    const text = await estimateFor({ cached: 0 });
+    expect(text).toContain('None of this data is loaded yet');
+    expect(text).not.toContain('Should fit the time limit');
+  });
+
+  it('says which opportunities the figure leaves out when some are loaded', async () => {
+    const text = await estimateFor({
+      describes: { opportunities: [opp(7, 40), opp(8, 0)] },
+    });
+    expect(text).toContain('Should fit the time limit');
+    expect(text).toContain('leaves out 1 opportunity not loaded yet');
+  });
+
+  it('adds nothing when everything is loaded', async () => {
+    const text = await estimateFor({ cached: 40 });
+    expect(text).toContain('Should fit the time limit');
+    expect(text).not.toContain('not loaded');
   });
 });
 

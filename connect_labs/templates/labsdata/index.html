@@ -14,7 +14,7 @@
        (display: contents) so they can be ordered around the canvas. */
     @media (max-width: 640px) {
       #ex-page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-bottom: 112px; }
-      .ex-grid { display: flex; flex-direction: column; }
+      .ex-grid { display: flex; flex-direction: column; align-items: stretch; }
       #ex-rail { display: contents; }
       #ex-rail > * { order: 3; }
       #ex-sources-card { order: 1; }
@@ -380,6 +380,15 @@
   {{ open_intent|json_script:"ex-open-intent" }}
   <script src="{% static 'labsdata/result_chart.js' %}"></script>
   <script src="{% static 'labsdata/visit_view.js' %}"></script>
+  {# data.js puts the data_* files together, so it comes last. #}
+  <script src="{% static 'labsdata/data_format.js' %}"></script>
+  <script src="{% static 'labsdata/data_origin.js' %}"></script>
+  <script src="{% static 'labsdata/data_results.js' %}"></script>
+  <script src="{% static 'labsdata/data_artifacts.js' %}"></script>
+  <script src="{% static 'labsdata/data_space_items.js' %}"></script>
+  <script src="{% static 'labsdata/data_space.js' %}"></script>
+  <script src="{% static 'labsdata/data_save.js' %}"></script>
+  <script src="{% static 'labsdata/data_actions.js' %}"></script>
   <script src="{% static 'labsdata/data.js' %}"></script>
   {% if artifact_sandbox %}<script src="{% static 'bundles/js/space-artifact-bundle.js' %}" defer></script>{% endif %}
   {% if canopy_panel %}{% include "canopy_host/panel.html" %}{% endif %}
