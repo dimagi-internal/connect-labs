@@ -805,7 +805,8 @@ def test_an_indicator_over_the_visits_is_not_estimated_as_a_bare_count(selection
 
 
 def test_the_estimate_is_close_to_what_was_measured(selection):
-    """Seconds measured on labs over 60,622 visits, 2027-01-01 (two runs each, within a tenth)."""
+    """Seconds measured on labs over 60,622 visits, 2027-01-01. Its program's pipeline reads about half
+    the fields this registry's does, so the estimate here sits above them."""
     measured = {
         "SELECT value FROM sem_indicators WHERE indicator = 'birth_copy_rate'": 1.7,
         "SELECT COUNT(*) FROM sem_baby": 1.4,
