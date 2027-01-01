@@ -57,6 +57,9 @@ Things that are easy to get wrong:
   time: a pipeline takes the *first value present*, the registry the value at the *earliest visit*. One entity
   that differs keeps the query on the visits. The fix is in the workflow's pipeline, which belongs to its
   owners: the page suggests fields, and only their confirmed click adds one (`pipeline_fields.py`).
+- **The report hides small numbers; the Data page does not.** Below an indicator's `min_denominator` the report
+  shows `n<20` where `sem_indicators` still gives the value, beside the denominator that says it is small. A
+  percentage is a fraction there (`0.8`, unit `%`).
 - **Two visits on one day.** A query takes them in visit-id order, so it always answers the same. A saved run
   takes whichever Postgres meets first, so the two can differ for an entity with two visits on its latest day.
 - **A stored row is only as current as its pipeline's config hash** (`labs/analysis/utils.get_config_hash`).

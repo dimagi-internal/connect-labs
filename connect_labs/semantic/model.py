@@ -31,7 +31,7 @@ engine with a registry attached. A registry now declares it, in `properties_doc`
       lookups:                    # fields from ANOTHER pipeline's rows, joined on a key
         registration:             #   (an HQ form pipeline, say) -- see `Lookup`
           pipeline: registrations
-          on: mother_case_id      #   Layer-1 column of the visit
+          "on": mother_case_id    #   Layer-1 column of the visit
           key: mother_case_id     #   field (or base column) of the lookup pipeline
           fields: {eligible_at_reg: eligible_full_intervention_bonus}
           pick: latest            #   latest | earliest | max | min | count

@@ -203,7 +203,7 @@ def bind(
     read as the person (``read_pipeline``), so nothing is read twice and nothing they could
     not read is used. Mirrors ``snapshot_builders._resolve_semantic`` -- the registry the
     run grades from, in the owner's scope. Raises ``NotOffered`` with the reason when the
-    workflow is graded by a registry whose relations cannot be served here.
+    workflow names a registry whose relations cannot be served here.
     """
     from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
     from connect_labs.semantic.model import resolve_model
@@ -217,6 +217,11 @@ def bind(
 
         definition = SimpleNamespace(id=getattr(definition, "id", None), registry_source=dict(registry))
     elif not is_semantic_report(definition):
+        if getattr(definition, "registry_source", None):
+            raise NotOffered(
+                "the workflow names a registry (registry_source) but is not set up as an indicator report: "
+                "its snapshot_inputs need the builder semantic_snapshot, or its template type one that has it"
+            )
         return None
     try:
         props_doc, indicators_doc, llo_map, settings, _deployment, _source = resolve_registry_for(
