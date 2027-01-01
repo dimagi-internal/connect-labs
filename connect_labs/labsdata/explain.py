@@ -195,6 +195,11 @@ def form_unpacks(sql: str) -> int:
     return refs
 
 
+#: One field read in the SQL labs writes: from the form, from a section of it taken out once, or by
+#: jsonpath (``query_builder``).
+_FIELD_READ_RE = re.compile(r"\b(?:form_json|labs_form_section_\d+)(?:->'(?:[^']|'')*')*->>|\(form_json,")
+
+
 @dataclass(frozen=True)
 class IndicatorReads:
     """What labs reads to work out the ``sem_*`` relations a query names."""
@@ -204,7 +209,7 @@ class IndicatorReads:
 
     @classmethod
     def of(cls, semantic_sql: str) -> IndicatorReads:
-        return cls(len(re.findall(r"\bform_json\b", semantic_sql)))
+        return cls(len(_FIELD_READ_RE.findall(semantic_sql)))
 
     @property
     def seconds_per_visit(self) -> float:
