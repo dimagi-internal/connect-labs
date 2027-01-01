@@ -567,6 +567,7 @@ def check(src: Sources, opps) -> dict:
 
     sem, rid = src.sem, src.model.row_id
     now = timezone.now()
+    today = semantic_relations.as_of_sql(None)
     head, params = engine.visits_cte(opps)
     rows_sql, rows_params = rows_cte(src, opps, now)
     raw_cte = ",\nlabs_raw_visit_cache AS NOT MATERIALIZED (SELECT * FROM public.labs_raw_visit_cache)"
@@ -575,7 +576,7 @@ def check(src: Sources, opps) -> dict:
     visit_sql = build_visit_sql(
         sem.pipeline_config, [o.id for o in opps], extra_fields=dict(sem.extra_fields or {}), props_doc=sem.props_doc
     )
-    chain, _compiled = _build_ctes(sem.props_doc, sem.indicators_doc, visit_sql, "CURRENT_DATE", sem.llo_map or None)
+    chain, _compiled = _build_ctes(sem.props_doc, sem.indicators_doc, visit_sql, today, sem.llo_map or None)
     names = {leaf: f"c{i}" for i, leaf in enumerate(src.leaves)}
     read = {
         leaf: "v.username" if leaf == USERNAME else f"{'w' if leaf in src.derived else 'v'}.{leaf}"
@@ -587,7 +588,7 @@ def check(src: Sources, opps) -> dict:
     )
 
     def C(sql: str) -> str:
-        return _subst_constants(sql, _constants(sem, "CURRENT_DATE"))
+        return _subst_constants(sql, _constants(sem, today))
 
     def work(cursor) -> dict:
         def run(sql: str):
