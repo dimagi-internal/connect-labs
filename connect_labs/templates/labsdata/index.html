@@ -380,6 +380,15 @@
   {{ open_intent|json_script:"ex-open-intent" }}
   <script src="{% static 'labsdata/result_chart.js' %}"></script>
   <script src="{% static 'labsdata/visit_view.js' %}"></script>
+  {# data.js puts the data_* files together, so it comes last. #}
+  <script src="{% static 'labsdata/data_format.js' %}"></script>
+  <script src="{% static 'labsdata/data_origin.js' %}"></script>
+  <script src="{% static 'labsdata/data_results.js' %}"></script>
+  <script src="{% static 'labsdata/data_artifacts.js' %}"></script>
+  <script src="{% static 'labsdata/data_space_items.js' %}"></script>
+  <script src="{% static 'labsdata/data_space.js' %}"></script>
+  <script src="{% static 'labsdata/data_save.js' %}"></script>
+  <script src="{% static 'labsdata/data_actions.js' %}"></script>
   <script src="{% static 'labsdata/data.js' %}"></script>
   {% if artifact_sandbox %}<script src="{% static 'bundles/js/space-artifact-bundle.js' %}" defer></script>{% endif %}
   {% if canopy_panel %}{% include "canopy_host/panel.html" %}{% endif %}

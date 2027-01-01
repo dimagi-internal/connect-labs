@@ -266,11 +266,12 @@ def test_the_data_page_draws_artifacts_only_in_the_workflow_sandbox(people, sett
 
 
 def test_the_data_page_script_never_runs_an_artifacts_code_itself():
-    """data.js hands code only to the sandbox host (window.LabsArtifact.mount); it has no
+    """The page hands code only to the sandbox host (window.LabsArtifact.mount); it has no
     eval, no Function, no Babel and no same-origin frame of its own."""
     import pathlib
 
-    js = (pathlib.Path(__file__).resolve().parents[2] / "static" / "labsdata" / "data.js").read_text()
+    static = pathlib.Path(__file__).resolve().parents[2] / "static" / "labsdata"
+    js = "\n".join(p.read_text() for p in static.glob("data*.js") if ".test." not in p.name)
     for forbidden in ("eval(", "new Function", "Babel", "srcdoc", "allow-same-origin", "createElement('iframe'"):
         assert forbidden not in js, forbidden
     assert "LabsArtifact" in js and "host.mount(" in js

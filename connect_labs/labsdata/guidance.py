@@ -126,7 +126,7 @@ sees the result there.
    You will not see the numbers; do not guess them.
 """
 
-#: The Data page's page actions (registered by static/labsdata/data.js; canopy names them
+#: The Data page's page actions (registered by static/labsdata/data_actions.js; canopy names them
 #: page_<name>). Returned by data_describe to an agent calling through canopy, which is the
 #: only caller that has them.
 PAGE_ACTIONS = """\

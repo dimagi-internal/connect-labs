@@ -7,7 +7,16 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 
-const SCRIPT = readFileSync(new URL('./data.js', import.meta.url), 'utf8');
+const read = (name) =>
+  readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+// The page's own files, in the order the template loads them.
+const FILES = [
+  ...readFileSync(
+    new URL('../../templates/labsdata/index.html', import.meta.url),
+    'utf8',
+  ).matchAll(/'labsdata\/(data\w*\.js)'/g),
+].map((m) => m[1]);
+const ACTIONS_FILE = read('data_actions.js');
 // The chart module the page loads before data.js (the results card's own, inlined there).
 const CHART = readFileSync(
   new URL('./result_chart.js', import.meta.url),
@@ -310,7 +319,7 @@ function mount({
   };
   window.eval(CHART);
   window.eval(VISIT_VIEW);
-  window.eval(SCRIPT);
+  for (const name of FILES) window.eval(read(name));
   return {
     window,
     document,
@@ -787,9 +796,9 @@ describe("the page's agent reads what is on screen", () => {
 
   it('no page action reaches the selection: none touches it or reports it', () => {
     // Structural: the page actions' code never names what changes or reports the selection.
-    const actions = SCRIPT.slice(
-      SCRIPT.indexOf('const ACTIONS = {'),
-      SCRIPT.indexOf('window.LABSDATA_ACTIONS ='),
+    const actions = ACTIONS_FILE.slice(
+      ACTIONS_FILE.indexOf('const ACTIONS = {'),
+      ACTIONS_FILE.indexOf('window.LABSDATA_ACTIONS ='),
     );
     expect(actions.length).toBeGreaterThan(1000);
     for (const forbidden of [
