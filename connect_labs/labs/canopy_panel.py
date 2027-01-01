@@ -296,7 +296,7 @@ def data_page_agent(reads: Reads = None, opportunity_ids=(), prefer_synthetic: b
 def synthetic_data_page_agent(opportunity_ids, *, ticks=None, listing=_UNSET) -> Availability:
     """The Data page's agent on an ordinary runner, for a page opened on opportunities that
     all hold GENERATED synthetic data (``labs/synthetic/provenance.py``): the agent named by
-    ``settings.LABS_SYNTHETIC_DATA_AGENT`` (labsdata-nozdr, labsdata's repo and skills), shown
+    ``settings.LABS_SYNTHETIC_DATA_AGENT`` (labsdata-nozdr, a copy of labsdata: docs/labs-data.md), shown
     in labs and ready in canopy like any agent.
 
     Safe because the page is not what keeps production rows from it: every ``data_*`` call
