@@ -1031,7 +1031,8 @@ def _indicator_reads(opps, sql: str, semantic, stored):
     if isinstance(stored, stored_indicators.Plan):
         return explaining.IndicatorReads()
     sem = stored.sem if stored is not None else semantic
-    return explaining.IndicatorReads.of(semantic_relations.ctes(sem, [o.id for o in opps]))
+    today = semantic_relations.as_of_sql(None)
+    return explaining.IndicatorReads.of(semantic_relations.ctes(sem, [o.id for o in opps], as_of=today))
 
 
 def explain(
