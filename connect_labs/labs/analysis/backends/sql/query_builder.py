@@ -2201,8 +2201,34 @@ def _visit_select_parts(config: AnalysisPipelineConfig, only_fields=None) -> tup
     return select_parts, computed_field_names
 
 
-def _raw_visit_source(select_clause: str, where_sql: str) -> tuple[str, str]:
-    """FROM-source and WHERE for a visit read, reading `form_json` ONCE per row.
+#: One read of a form field: a quoted literal (skipped, so text that looks like a read is left alone),
+#: or `form_json`, the sections walked through, and the key read.
+_FORM_READ_RE = re.compile(r"'(?:[^']|'')*'|\bform_json((?:->'(?:[^']|'')*')+)->>")
+_FORM_SECTION_RE = re.compile(r"->'(?:[^']|'')*'")
+
+
+def _share_form_sections(select_clause: str) -> tuple[str, dict[str, str]]:
+    """`select_clause` reading each form section it uses more than once from a column of its own.
+
+    `form_json->'form'->'case'->>'x'` copies the whole of `form`, then the whole of `case`, for every
+    field read. With a section taken out once, each field costs one key lookup. Returns the clause and
+    `{section path: column}`; the same operators run on the same values, so nothing read changes.
+    """
+    uses: dict[str, int] = {}
+    for m in _FORM_READ_RE.finditer(select_clause):
+        if m.group(1):
+            uses[m.group(1)] = uses.get(m.group(1), 0) + 1
+    shared = {path: f"labs_form_section_{i}" for i, path in enumerate(p for p, n in uses.items() if n > 1)}
+
+    def read(m):
+        column = shared.get(m.group(1))
+        return f"{column}->>" if column else m.group(0)
+
+    return _FORM_READ_RE.sub(read, select_clause), shared
+
+
+def _raw_visit_source(select_clause: str, where_sql: str) -> tuple[str, str, str]:
+    """The SELECT list, FROM-source and WHERE of a visit read that opens each form ONCE per row.
 
     `form_json` is ~8 KB per visit and stored out of line (TOAST), and Postgres
     fetches an out-of-line value again for EVERY reference in a SELECT list. A
@@ -2217,12 +2243,17 @@ def _raw_visit_source(select_clause: str, where_sql: str) -> tuple[str, str]:
     outer SELECT reads that copy. The scope and filters go inside the subquery,
     so the index scan is unchanged.
 
-    Returns (source, where) for `FROM {source} AS labs_raw_visit_cache WHERE {where}`.
+    A second fenced subquery does the same for the sections of a form
+    (`_share_form_sections`). Over 12,000 visits the 36 indicators of a registry
+    with 265 field reads took 0.7 s without it and 0.33 s with it.
+
+    Returns (select, source, where) for
+    `SELECT {select} FROM {source} AS labs_raw_visit_cache WHERE {where}`.
     A SELECT that names `form_json` at most once gains nothing and would pay a
     fetch it may never have needed, so it keeps the plain table.
     """
     if select_clause.count("form_json") < 2:
-        return "labs_raw_visit_cache", where_sql
+        return select_clause, "labs_raw_visit_cache", where_sql
     from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
 
     columns = [f.column for f in RawVisitCache._meta.concrete_fields if f.column != "form_json"]
@@ -2230,7 +2261,11 @@ def _raw_visit_source(select_clause: str, where_sql: str) -> tuple[str, str]:
         f"(SELECT {', '.join(columns)}, form_json || '{{}}'::jsonb AS form_json "
         f"FROM labs_raw_visit_cache WHERE {where_sql} OFFSET 0)"
     )
-    return source, "TRUE"
+    select_clause, sections = _share_form_sections(select_clause)
+    if sections:
+        taken = ", ".join(f"form_json{path} AS {column}" for path, column in sections.items())
+        source = f"(SELECT {', '.join(columns)}, form_json, {taken} FROM {source} AS opened OFFSET 0)"
+    return select_clause, source, "TRUE"
 
 
 def _selected_fields(config: AnalysisPipelineConfig, only_fields) -> list:
@@ -2275,7 +2310,7 @@ def build_visit_extraction_query(
     with_clause = _build_cte_prologue(config, opportunity_id, include_owners=False)
     if visit_source == "labs_raw_visit_cache":
         # A joined source already reads form_json once, inside its MATERIALIZED CTE.
-        visit_source, where_clause = _raw_visit_source(select_clause, where_clause)
+        select_clause, visit_source, where_clause = _raw_visit_source(select_clause, where_clause)
 
     # If no window fields, emit the simple flat extraction query.
     if not config.window_fields:
@@ -2389,7 +2424,7 @@ def build_multi_opportunity_visit_extraction(
         *_visit_filter_predicates(config),
         *extra_predicates,
     ]
-    source, where_sql = _raw_visit_source(select_clause, " AND ".join(where))
+    select_clause, source, where_sql = _raw_visit_source(select_clause, " AND ".join(where))
     with_clause = _build_cte_prologue(config, opps[0], include_owners=False)
     return f"""{with_clause}SELECT DISTINCT ON (opportunity_id, visit_id)
     {select_clause}

@@ -74,7 +74,9 @@ def _shared_hits(sql):
 
 def _plain(monkeypatch):
     """Build the pre-change query shape: form_json referenced straight off the table."""
-    monkeypatch.setattr(query_builder, "_raw_visit_source", lambda select, where: ("labs_raw_visit_cache", where))
+    monkeypatch.setattr(
+        query_builder, "_raw_visit_source", lambda select, where: (select, "labs_raw_visit_cache", where)
+    )
 
 
 class TestSqlShape:
@@ -124,3 +126,71 @@ class TestAgainstPostgres:
         plain = _rows(build_multi_opportunity_visit_extraction(cfg, [40030, 40031]))
         assert fenced == plain
         assert len(fenced) == 40
+
+
+SECTIONED = {
+    "one": "form.case.update.one",
+    "two": "form.case.update.two",
+    "id": "form.case.@id",
+    "own": "form.it's.own",
+    "own_2": "form.it's.own_2",
+    "top": "form.top",
+    "top_2": "form.top_2",
+    "outside": "meta.device",
+}
+#: A section can be any JSON at all, or not there; a field read through it is then absent, never an error.
+FORMS = [
+    {"form": {"case": {"@id": "c1", "update": {"one": "1", "two": "2"}}, "it's": {"own": "a", "own_2": "b"}}},
+    {"form": {"case": {"@id": "c2", "update": ["one", "two"]}, "top": {"one": 1}}, "meta": {"device": "d"}},
+    {"form": {"case": "text", "it's": None, "top": 0}, "meta": []},
+    {"form": [{"case": {"update": {"one": "in a list"}}}]},
+    {"form": "text"},
+    {"form": None},
+    {"form": {"case": {"update": {"one": "", "two": False}}}},
+    {},
+]
+
+
+def _sectioned_config():
+    config = _config(40040, fields=[])
+    config.fields = [FieldComputation(name=n, path=p, aggregation="first") for n, p in SECTIONED.items()]
+    return config
+
+
+@pytest.mark.django_db
+def test_sections_taken_out_once_read_what_walking_to_them_reads(monkeypatch):
+    for i, form in enumerate(FORMS):
+        RawVisitCache.objects.create(
+            opportunity_id=40040,
+            pipeline_id=_sectioned_config().raw_slot_id,
+            visit_count=len(FORMS),
+            expires_at=timezone.now() + timezone.timedelta(days=1),
+            visit_id=f"v{i}",
+            username="flw_a",
+            visit_date="2026-08-01",
+            status="approved",
+            form_json=form,
+        )
+    builds = (
+        lambda: build_visit_extraction_query(_sectioned_config(), opportunity_id=40040)[0],
+        lambda: build_multi_opportunity_visit_extraction(_sectioned_config(), [40040]),
+    )
+    shared = [build() for build in builds]
+    for sql in shared:
+        assert sql.count("->'update'") == 1, "taken out once, then read from"
+    once = [_rows(sql) for sql in shared]
+    _plain(monkeypatch)
+    assert once == [_rows(build()) for build in builds]
+    assert [(r["one"], r["two"], r["id"], r["own"]) for r in once[0][:2]] == [
+        ("1", "2", "c1", "a"),
+        (None, None, "c2", None),
+    ]
+
+
+def test_text_that_looks_like_a_field_read_is_left_alone():
+    text = "'form_json->''a''->>''b'''"
+    rewritten, _source, _where = query_builder._raw_visit_source(
+        f"form_json->'a'->>'b' AS x, form_json->'a'->>'c' AS y, {text} AS z", "TRUE"
+    )
+    assert rewritten.endswith(f", {text} AS z")
+    assert rewritten.count("form_json->'a'") == 0
