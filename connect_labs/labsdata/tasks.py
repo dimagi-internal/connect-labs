@@ -3,7 +3,11 @@ loads of missing data, and the upkeep of spaces someone is working in."""
 
 from __future__ import annotations
 
+import logging
+
 from config import celery_app
+
+logger = logging.getLogger(__name__)
 
 
 @celery_app.task(acks_late=True)
@@ -54,7 +58,12 @@ def check_stored_indicators(user_id: int, ref: dict) -> dict:
 
     user = get_user_model().objects.get(pk=user_id, is_active=True)
     with mcp_caller(user):
-        opened = spaces.from_request(scopes.Caller(user=user, access_token=scopes._token_for(user)), **ref)
+        try:
+            opened = spaces.from_request(scopes.Caller(user=user, access_token=scopes._token_for(user)), **ref)
+        except (spaces.SpaceNotFound, spaces.SpaceChanged) as e:
+            # The read that asked had it open: archived, or its sources moved, before this ran.
+            logger.info("labsdata: stored indicators not checked, the space does not open (%s)", type(e).__name__)
+            return {"skipped": "cannot_open"}
         return run_check(opened.selection)
 
 
