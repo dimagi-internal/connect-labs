@@ -22,7 +22,7 @@ from django.core.cache import cache as django_cache
 from django.utils import timezone
 
 from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
-from connect_labs.labsdata import kept, pipelines, service, spaces, upkeep
+from connect_labs.labsdata import kept, loads, pipelines, service, spaces, stored_indicators, tasks, upkeep
 from connect_labs.labsdata.models import DataSpace, KeptTable
 
 from .test_kept_tables import HOLDS, O1, O2, _caller, _keep, _q, _space, _visit, cache, connect, people  # noqa: F401
@@ -74,6 +74,20 @@ def test_upkeep_stops_when_its_holder_can_no_longer_open_the_space(people, cache
     # A space nobody holds is not kept up.
     DataSpace.objects.filter(pk=opened.id).update(held_until=timezone.now() - timedelta(minutes=1))
     assert upkeep.run(opened.id)["skipped"] == "not_held"
+
+
+def test_a_queued_check_is_skipped_once_its_space_no_longer_opens(people, cache, monkeypatch):  # noqa: F811
+    opened = _space(people)
+    ref = loads._reference(opened)
+    checked = []
+    monkeypatch.setattr(stored_indicators, "run_check", lambda selection: checked.append(selection) or {"kept": 0})
+    assert tasks.check_stored_indicators(people["bob"].pk, ref) == {"kept": 0}
+    with monkeypatch.context() as lost:
+        lost.setitem(HOLDS, "bob", {O1.id})  # bob lost O2
+        assert tasks.check_stored_indicators(people["bob"].pk, ref) == {"skipped": "cannot_open"}
+    DataSpace.objects.filter(pk=opened.id).update(archived_at=timezone.now())
+    assert tasks.check_stored_indicators(people["bob"].pk, ref) == {"skipped": "cannot_open"}
+    assert len(checked) == 1
 
 
 def test_a_table_whose_visits_moved_is_rebuilt_and_what_reads_it_follows(people, cache, monkeypatch):  # noqa: F811
